@@ -48,7 +48,7 @@ function named(text) {
   let fence = false
   for (const l of text.split('\n')) { if (/^\s*```/.test(l)) { fence = !fence; continue } if (fence) code.push(l) }
   const out = new Set()
-  for (const c of code) for (const m of c.replace(/\s+/g, ' ').matchAll(/(?:^|[\s;&|(])dctr ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/g)) out.add(m[2] ? `${m[1]} ${m[2]}` : m[1])
+  for (const c of code) for (const m of c.replace(/\s+/g, ' ').matchAll(/(?:^|[\s;&|(])(?:["'][^"'\s]*\/dctr["']|[^\s"';&|()]*\/dctr|dctr) ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/g)) out.add(m[2] ? `${m[1]} ${m[2]}` : m[1])
   return [...out]
 }
 // A named use answers when `dctr w1 w2 --help` exits 0, or `dctr w1 --help` does and its usage takes an argument there.
@@ -67,13 +67,13 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e
 const HEADER_WORDS = fs.readdirSync(path.join(ROOT, 'hooks')).filter((f) => /^dctr-[a-z]+\.mjs$/.test(f)).flatMap((f) =>
   [...fs.readFileSync(path.join(ROOT, 'hooks', f), 'utf8').split('\n').slice(0, 30).join('\n').matchAll(new RegExp(`^//\\s+node hooks/${f.replace('.', '\\.')} ([a-z][a-z-]*)`, 'gm'))]
     .map((m) => [f.replace(/^dctr-|\.mjs$/g, ''), m[1]]))
-const missingWords = (file) => HEADER_WORDS.filter(([s, w]) => run(file, [s, w, '--help']).code !== 0).map((x) => x.join(' '))
+const missingWords = (file) => HEADER_WORDS.filter(([s, w]) => { const h = run(file, [s, w, '--help']); return h.code !== 0 || !h.stdout.includes(`dctr ${s} ${w}`) }).map((x) => x.join(' '))
 // A code span or fenced line that runs a runtime script by its file name: the name followed by an argument.
 const runsScript = (text) => {
   const code = [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
   let fence = false
   for (const l of text.split('\n')) { if (/^\s*```/.test(l)) { fence = !fence; continue } if (fence) code.push(l) }
-  return code.filter((c) => /(?:^|[\s/'"])dctr-[a-z]+\.mjs\s+\S/.test(c))
+  return code.filter((c) => /(?:^|[\s;&|(])node\s+(?:-\S+\s+)*["']?[^\s"']*dctr-[a-z]+\.mjs\b/.test(c) || /^\s*["']?[^\s"']*dctr-[a-z]+\.mjs["']?\s+[a-z<'"]/.test(c))
 }
 const HOOKPATH = /(<plugin-root>|CLAUDE_PLUGIN_ROOT\}?|PLUGIN_ROOT\}?)\/hooks\/|\bhooks\/dctr-/
 
@@ -115,6 +115,26 @@ clause('2c the usage lists exactly the eleven subcommands, and each with its sec
 fs.rmSync(trip, { force: true })
 const pass = run(FAKE, ['project', 'check', '/a b', '--x'])
 clause('2d a run passes argv and exit code through', pass.code === 7 && JSON.stringify(ran()) === JSON.stringify([['dctr-project.mjs', 'check', '/a b', '--x']]), JSON.stringify({ pass, ran: ran() }))
+const SUBNAMES = ['codex', 'doctor', 'gate', 'lane', 'lanewatch', 'notify', 'orchestrate', 'pane', 'project', 'send', 'token']
+const wordOf = Object.fromEntries(HEADER_WORDS.map(([s, w]) => [s, w]))
+const routed = SUBNAMES.map((s) => { fs.rmSync(trip, { force: true }); const r = run(FAKE, wordOf[s] ? [s, wordOf[s]] : [s]); return [s, r.code, ran()[0]?.[0]] }).filter(([s, code, script]) => code !== 7 || script !== `dctr-${s}.mjs`)
+clause('2d2 every subcommand runs its own script', !routed.length, JSON.stringify(routed))
+const plain = spawnSync(process.execPath, ['--no-experimental-detect-module', DCTR, '--version'], { encoding: 'utf8' })
+clause('2d3 bin/dctr runs on a Node that does not detect ES modules (it is CommonJS)', plain.status === 0 && plain.stdout.trim() === runtimeV, JSON.stringify({ status: plain.status, err: (plain.stderr || '').slice(0, 200) }))
+{
+  // A stub that announces itself, records a SIGTERM it receives, and waits: the doctor's shape.
+  const ready = path.join(tmp, 'ready'), got = path.join(tmp, 'got')
+  fs.writeFileSync(path.join(tmp, 'hooks', 'dctr-doctor.mjs'), `import fs from 'node:fs'\nprocess.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(got)}, 'TERM'); process.exit(0) })\nfs.writeFileSync(${JSON.stringify(ready)}, 'up')\nsetInterval(() => {}, 1000)\n`)
+  const { spawn } = await import('node:child_process')
+  const child = spawn(process.execPath, [FAKE, 'doctor'], { stdio: 'ignore' })
+  const until = async (f, ms) => { for (let i = 0; i < ms / 50 && !fs.existsSync(f); i++) await new Promise((r) => setTimeout(r, 50)); return fs.existsSync(f) }
+  const up = await until(ready, 5000)
+  child.kill('SIGTERM')
+  const forwarded = await until(got, 5000)
+  await new Promise((r) => (child.exitCode !== null || child.signalCode !== null ? r() : child.on('exit', r)))
+  clause('2d4 a SIGTERM to dctr reaches the script it runs', up && forwarded, JSON.stringify({ up, forwarded }))
+  fs.writeFileSync(path.join(tmp, 'hooks', 'dctr-doctor.mjs'), `import fs from 'node:fs'\nfs.appendFileSync(${JSON.stringify(trip)}, JSON.stringify(['dctr-doctor.mjs', ...process.argv.slice(2)]) + '\\n')\nprocess.exit(7)\n`)
+}
 const uses = new Map()
 for (const f of walk(SKILLS)) for (const u of named(fs.readFileSync(f, 'utf8'))) if (!uses.has(u)) uses.set(u, path.relative(ROOT, f))
 const dead = [...uses].filter(([u]) => !answers(DCTR, u))
@@ -127,15 +147,22 @@ const wakeHelp = run(DCTR, ['send', 'wake', '--help'])
 clause('2h a second word\'s --help prints that word\'s usage alone, not a longer word it prefixes', wakeHelp.code === 0 && wakeHelp.stdout.trim().split('\n').length === 1 && !wakeHelp.stdout.includes('wake-all'), JSON.stringify(wakeHelp))
 
 // ---- clause 3: the fixtures carry their defects, proved without the command
+const SCRIPTS = fs.readdirSync(path.join(ROOT, 'hooks')).filter((f) => /^dctr-[a-z-]+\.mjs$/.test(f) && !f.includes('selftest')).sort()
+const fakes = fs.readdirSync(path.join(tmp, 'hooks')).sort()
+clause('3a0 the fake hooks folder holds exactly one stub per runtime script, each a tripwire and none the real one', JSON.stringify(fakes) === JSON.stringify(SCRIPTS) && fakes.every((f) => /process\.exit\(7\)/.test(fs.readFileSync(path.join(tmp, 'hooks', f), 'utf8')) && fs.readFileSync(path.join(tmp, 'hooks', f), 'utf8') !== fs.readFileSync(path.join(ROOT, 'hooks', f), 'utf8')), JSON.stringify({ fakes: fakes.length, scripts: SCRIPTS.length }))
 clause('3a the fake hooks folder holds a script per runtime script and no real one', fs.readdirSync(path.join(tmp, 'hooks')).some((f) => f === 'dctr-project.mjs') && !fs.readFileSync(path.join(tmp, 'hooks', 'dctr-project.mjs'), 'utf8').includes('PROJECT.md'), 'the fake is not a tripwire')
 clause('3b the typo fixture names a word no runtime script header lists', !fs.readFileSync(path.join(ROOT, 'hooks', 'dctr-project.mjs'), 'utf8').includes('dctr-project.mjs chek') && named('run `dctr project chek`').includes('project chek'), 'the reader or the fixture is wrong')
 clause('3c the reader finds a fenced use and an inline one', JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')) === JSON.stringify(['gate x', 'send report']), JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')))
 clause('3e the script-call reader finds a call by file name however it is spelled, and not a file named alone',
-  runsScript('run `dctr-send.mjs wake <role>`').length === 1 && runsScript('run `node dctr-send.mjs wake lane`').length === 1 && runsScript('```\nnode x/hooks/dctr-lane.mjs reset a b\n```').length === 1 &&
+  runsScript('run `dctr-send.mjs wake <role>`').length === 1 && runsScript('run `node dctr-send.mjs wake lane`').length === 1 && runsScript('`node "dctr-send.mjs" wake lane`').length === 1 && runsScript('`node dctr-doctor.mjs`').length === 1 && !runsScript('`ls dctr-send.mjs dctr-lane.mjs`').length && runsScript('```\nnode x/hooks/dctr-lane.mjs reset a b\n```').length === 1 &&
     !runsScript('in the runtime\'s `dctr-lib.mjs`').length && !runsScript('`dctr send wake <role>`').length, 'reader')
 const dropped = path.join(tmp, 'bin', 'dctr-dropped')
-fs.writeFileSync(dropped, fs.readFileSync(DCTR, 'utf8').replace("['open', 'read', 'profile', 'type', 'enter', 'own']", "['open', 'read', 'profile', 'type', 'enter']"))
+fs.writeFileSync(dropped, fs.readFileSync(DCTR, 'utf8').replace(/,\s*'own'\s*\]/, ']'))
 clause('3f a launcher copy with pane own dropped from its words is caught by the header-word check', fs.readFileSync(dropped, 'utf8') !== fs.readFileSync(DCTR, 'utf8') && missingWords(dropped).includes('pane own'), JSON.stringify(missingWords(dropped)))
+const noLine = path.join(tmp, 'bin', 'dctr-noline')
+fs.writeFileSync(noLine, fs.readFileSync(DCTR, 'utf8').replace(/,\s*'dctr pane own <tee-file> agent\|user'/, ''))
+clause('3g a launcher copy with the pane own usage line deleted is caught by the header-word check', fs.readFileSync(noLine, 'utf8') !== fs.readFileSync(DCTR, 'utf8') && missingWords(noLine).includes('pane own'), JSON.stringify(missingWords(noLine)))
+clause('3h the dctr reader finds a dctr reached by a quoted path', JSON.stringify(named('`node "${CODEX_HOME:-$HOME/.codex}/plugins/x/bin/dctr" codex install`')) === JSON.stringify(['codex install']), JSON.stringify(named('`node "${CODEX_HOME:-$HOME/.codex}/plugins/x/bin/dctr" codex install`')))
 clause('3d the hooks-path pattern matches the forms it is for', ['`node <plugin-root>/hooks/dctr-gate.mjs`', 'node hooks/dctr-send.mjs', '${CLAUDE_PLUGIN_ROOT}/hooks/x'].every((l) => HOOKPATH.test(l)) && !HOOKPATH.test('`dctr gate`'), 'pattern')
 
 if (bad) { console.log(`${bad} clause(s) failed`); process.exit(1) }

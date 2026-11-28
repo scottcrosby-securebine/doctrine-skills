@@ -406,6 +406,15 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
   const rootLabelDead = run(clone(), rootLabelDeadDocs)
   clause('clause 1ag — a root-prefixed label reports against the document it names, not silence', rootLabelDead.length === 1 && rootLabelDead[0].includes('skills/doctrine/SKILL.md'), JSON.stringify(rootLabelDead).slice(0, 120))
 
+  // The skills moved under plugins/doctrine/ (E19); a label with the new repo-root prefix names the same document.
+  const newRootDeadDocs = [
+    { name: 'doctrine/SKILL.md', text: 'This document carries nothing resembling the quotation at all.' },
+    { name: 'doctrine-gauntlet/SKILL.md', text: nulQuote },
+    { name: 'c.md', text: '`plugins/doctrine/skills/doctrine/SKILL.md`\'s "' + nulQuote + '".' },
+  ]
+  const newRootDead = run(clone(), newRootDeadDocs)
+  clause('clause 1ah — a label carrying the plugins/doctrine/skills/ prefix reports against the document it names, not silence', newRootDead.length === 1 && newRootDead[0].includes('plugins/doctrine/skills/doctrine/SKILL.md'), JSON.stringify(newRootDead).slice(0, 160))
+
   // The roster rule's own dedupe had no clause; clause 1af covers the dangling loop's.
   const rosterRepeatText = 'The fixtures are `alpha-one`, `alpha-one`, `beta-two` and `beta-two` in one sentence.'
   const rosterRepeat = run(rosterKeys(), [{ name: 'r.md', text: rosterRepeatText }])

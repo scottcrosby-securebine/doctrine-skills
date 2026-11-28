@@ -1,6 +1,6 @@
 {
   "name": "doctrine-runtime",
-  "description": "The doctrine skills' runtime: the hooks (seat panes, the gate launcher, the restore after /clear, the context gauge, auto-cycle, the round and write guards, the doctrine band) and the dctr command the skills call. Installed with the doctrine skills plugin, which depends on it.",
+  "description": "The doctrine skills' runtime: the hooks (seat panes, the gate launcher, the restore after /clear, the context gauge, auto-cycle, the round and write guards, the doctrine band) and the dctr command the skills call. On Claude Code it installs with the doctrine skills plugin, which depends on it. On Codex add it with `codex plugin add doctrine-runtime@doctrine-skills`, then run its Codex install, `bin/dctr codex install`, which places dctr and the hooks.",
   "version": "3.0.0",
   "author": {
     "name": "Scott Crosby"

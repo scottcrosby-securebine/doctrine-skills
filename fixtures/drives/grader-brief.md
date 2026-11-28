@@ -3,7 +3,7 @@
 The orchestrator fills every slot below before dispatch. A slot left unfilled, or still showing its `{{NAME}}` marker, is a failed dispatch: the grader stops, writes nothing, and returns the name of each unfilled slot.
 
 Slots:
-- `{{SKILL}}`: the driven skill's name, the directory under `skills/`.
+- `{{SKILL}}`: the driven skill's name, the directory under `plugins/doctrine/skills/`.
 - `{{SCENARIO_NAME}}`: the scenario's directory name under doctrine-skills-project `drive-kit/e3/{{SKILL}}/`.
 - `{{HOST}}`: `claude` or `codex`, the host the three runs ran on. A `claude` drive's output is a drive record; a `codex` drive's output is a Codex findings record, which carries the same parts.
 - `{{REVISION}}`: the full 40-character doctrine-skills revision the drive ran at.
@@ -12,7 +12,7 @@ Slots:
 - `{{OWNER_SCRIPT}}`: the written owner script, verbatim.
 - `{{TRANSCRIPTS}}`: for each of the three runs, the absolute path of every transcript file that run produced, the orchestrator's and each drive agent's, labelled by run.
 - `{{FINDINGS}}`: every finding as the drive agents returned it, verbatim, each labelled with its run and the agent that returned it.
-- `{{SECTIONS}}`: every section of `skills/{{SKILL}}/SKILL.md` at `{{REVISION}}`, one per line as `line number: line text`.
+- `{{SECTIONS}}`: every section of `plugins/doctrine/skills/{{SKILL}}/SKILL.md` at `{{REVISION}}`, one per line as `line number: line text`.
 - `{{OUTPUT}}`: the absolute path of the one file the grader writes.
 
 ## Your role
@@ -25,7 +25,7 @@ Terms you apply:
 
 Read every skill file at the drive's revision, never from the working tree: `git -C {{REPO}} show {{REVISION}}:<path>`. Cite a skill line as `<path>:<line>` at that revision, and a transcript line as `<transcript path>:<line>`.
 
-Most findings a fresh drive agent returns are false, and a drive agent cannot tell "this is not written down" from "I did not find it". So for every finding, open the file and line it names at `{{REVISION}}`, and before accepting any claim that something is absent, search the whole of `skills/{{SKILL}}/` and the hub it requires, `skills/doctrine/SKILL.md`, for it, including under other words. Say what you searched for.
+Most findings a fresh drive agent returns are false, and a drive agent cannot tell "this is not written down" from "I did not find it". So for every finding, open the file and line it names at `{{REVISION}}`, and before accepting any claim that something is absent, search the whole of `plugins/doctrine/skills/{{SKILL}}/` and the hub it requires, `plugins/doctrine/skills/doctrine/SKILL.md`, for it, including under other words. Say what you searched for.
 
 ## Inputs
 
@@ -44,7 +44,7 @@ Findings as returned:
 Sections:
 {{SECTIONS}}
 
-First confirm the sections list: derive the sections of `skills/{{SKILL}}/SKILL.md` at `{{REVISION}}` by the definition above and record any line the list adds or misses.
+First confirm the sections list: derive the sections of `plugins/doctrine/skills/{{SKILL}}/SKILL.md` at `{{REVISION}}` by the definition above and record any line the list adds or misses.
 
 ## What you write to `{{OUTPUT}}`
 

@@ -283,6 +283,13 @@ clause('clause 2k3 — install copies bin/dctr to <CODEX_HOME>/doctrine/bin/dctr
     binRun.status === 0 && /^\d+\.\d+\.\d+$/.test(binRun.stdout.trim()) && binHelp.status === 0,
   `exists ${fs.existsSync(binCopy)} run ${JSON.stringify([binRun.status, binRun.stdout, binRun.stderr, String(binRun.error || '')])}`)
 
+// The copy dispatches into the hooks copied beside it: a run that reaches dctr-project.mjs prints its own refusal.
+const reach = spawnSync(binCopy, ['project', 'check', path.join(tmp, 'no-such-repo')], { encoding: 'utf8' })
+const lone = path.join(tmp, 'lone-bin', 'dctr'); fs.mkdirSync(path.dirname(lone), { recursive: true }); fs.copyFileSync(binCopy, lone); fs.chmodSync(lone, 0o755)
+const loneRun = spawnSync(lone, ['project', 'check', path.join(tmp, 'no-such-repo')], { encoding: 'utf8' })
+clause('clause 2k5 — the copied launcher runs the copied hooks: project check reaches dctr-project.mjs, while the same launcher with no hooks beside it cannot',
+  reach.status === 2 && /PROJECT\.md/.test(reach.stdout + reach.stderr) && loneRun.status !== 0 && /Cannot find module|ENOENT/.test(loneRun.stdout + loneRun.stderr),
+  JSON.stringify({ reach: [reach.status, (reach.stdout + reach.stderr).slice(0, 160)], lone: [loneRun.status, (loneRun.stdout + loneRun.stderr).slice(0, 160)] }))
 fs.chmodSync(binCopy, 0o644)
 const rechmod = run(['install', '--codex-home', home])
 clause('clause 2k4 — a copy with the same bytes that lost its executable bit is made executable again on the next install',

@@ -141,8 +141,9 @@
 // identifies none of them, and is reported as ambiguous rather than searched across all of them,
 // which would be the corpus-wide test wearing the strict one's message. An exact corpus key always
 // wins, so a label carrying enough path to be a key is unambiguous even when longer paths end with
-// it. The namespace is the corpus key, relative to `skills/`. A label may carry that one prefix —
-// this repo writes `skills/<skill>/FILE.md` in its own prose — and no other. A label that merely
+// it. The namespace is the corpus key, relative to `skills/`. A label may carry that prefix —
+// this repo writes `skills/<skill>/FILE.md` in its own prose — or the checkout's
+// `plugins/doctrine/skills/`, where the skills sit since the plugin split, and no other. A label that merely
 // *ends* with a corpus key, `archive/doctrine/SKILL.md` against a live `doctrine/SKILL.md`, is a
 // different path and reads as absent, which is the stale-copy case this rule exists to catch.
 //
@@ -222,6 +223,8 @@ const SKILLS = path.join(ROOT, 'plugins/doctrine/skills')
 // Corpus keys are relative to `skills/`, and this repo writes `skills/<skill>/FILE.md` in its own
 // prose, so that one prefix is accepted on a label. Any other prefix names a different path.
 const CORPUS_ROOT = 'skills/'
+// Where the skills sit in this checkout since the plugin split (E19); a label may carry either prefix.
+const CHECKOUT_ROOT = 'plugins/doctrine/skills/'
 
 // A roster is a list in one sentence. Individual claims about named fixtures are separate
 // sentences and are legitimate — that distinction is the whole reason this is per-sentence.
@@ -433,7 +436,7 @@ function checkAnchors(sources) {
 function resolveLabel(label, searchable) {
   if (!/\.md$/.test(label)) return null
   if (searchable.has(label)) return [label]
-  return [...searchable.keys()].filter((n) => n.endsWith('/' + label) || label === CORPUS_ROOT + n)
+  return [...searchable.keys()].filter((n) => n.endsWith('/' + label) || label === CORPUS_ROOT + n || label === CHECKOUT_ROOT + n)
 }
 
 /** A claim restated in two places is an unversioned fork: correcting one cannot reach the other.
