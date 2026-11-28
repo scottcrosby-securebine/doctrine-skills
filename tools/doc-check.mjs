@@ -221,7 +221,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const GAUNTLET = path.join(ROOT, 'plugins/doctrine/skills/doctrine-gauntlet')
 const SKILLS = path.join(ROOT, 'plugins/doctrine/skills')
 // Corpus keys are relative to `skills/`, and this repo writes `skills/<skill>/FILE.md` in its own
-// prose, so that one prefix is accepted on a label. Any other prefix names a different path.
+// prose, so that prefix is accepted on a label, and so is CHECKOUT_ROOT below. Any other prefix names a different path.
 const CORPUS_ROOT = 'skills/'
 // Where the skills sit in this checkout since the plugin split (E19); a label may carry either prefix.
 const CHECKOUT_ROOT = 'plugins/doctrine/skills/'

@@ -6,7 +6,7 @@ Slots:
 - `{{SKILL}}`: the driven skill's name, the directory under `plugins/doctrine/skills/`.
 - `{{SCENARIO_NAME}}`: the scenario's directory name under doctrine-skills-project `drive-kit/e3/{{SKILL}}/`.
 - `{{HOST}}`: `claude` or `codex`, the host the three runs ran on. A `claude` drive's output is a drive record; a `codex` drive's output is a Codex findings record, which carries the same parts.
-- `{{REVISION}}`: the full 40-character doctrine-skills revision the drive ran at.
+- `{{REVISION}}`: the full 40-character doctrine-skills revision the drive ran at. At a revision before 3.0.0, when the skills had not yet moved into their own plugin, they sit under `skills/`: wherever this brief names `plugins/doctrine/skills/`, read `skills/` at such a revision.
 - `{{REPO}}`: an absolute path to a doctrine-skills checkout that holds `{{REVISION}}`.
 - `{{SCENARIO}}`: the written scenario, verbatim, with its steps numbered and each negative step marked as one and naming the behaviour that must not happen.
 - `{{OWNER_SCRIPT}}`: the written owner script, verbatim.

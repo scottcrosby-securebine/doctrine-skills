@@ -430,7 +430,7 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
   const quotedTable = run(rosterKeys(), [{ name: 't.md', text: quotedTableText }])
   clause('clause 2ad — a table inside a block quote is not a roster', quotedTable.length === 0, JSON.stringify(quotedTable))
 
-  // Only the corpus root is a prefix a label may carry. Any other prefix names a different path, and
+  // Only the corpus root and the checkout's plugins/doctrine/skills/ are prefixes a label may carry. Any other prefix names a different path, and
   // accepting it resolved a stale archived path against the live document it was copied from.
   const stalePathDocs = [
     { name: 'doctrine/SKILL.md', text: 'This live document carries nothing resembling the quotation at all.' },
