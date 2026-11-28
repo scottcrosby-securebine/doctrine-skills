@@ -72,7 +72,7 @@ try {
   // The runtime's dctr beside the hooks copy, so its ../hooks resolves to that copy.
   const dctr = path.join(src, '..', 'bin', 'dctr'), dctrCopy = path.join(home, 'doctrine', 'bin', 'dctr')
   const runnable = (f) => { try { return (fs.statSync(f).mode & 0o111) !== 0 } catch { return false } }
-  if (!fs.existsSync(dctr)) console.log(`no dctr at ${dctr}: the skills' dctr commands will take the host reference's fallback`)
+  if (!fs.existsSync(dctr)) console.log(`no dctr at ${dctr}: ${dctrCopy} is left as it was, and where none is there the skills' dctr commands take the host reference's fallback`)
   else if (!same(dctr, dctrCopy) || !runnable(dctrCopy)) {
     fs.mkdirSync(path.dirname(dctrCopy), { recursive: true })
     fs.copyFileSync(dctr, `${dctrCopy}.tmp.${process.pid}`)

@@ -62,6 +62,19 @@ function answers(file, use) {
   return run(file, [w1, '--help']).code === 0
 }
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]))
+// Every second word a runtime script's own header lists (`//   node hooks/dctr-X.mjs <word> ...`, one space after
+// the file name), read from the script and never from the launcher, so a word the launcher drops is still expected.
+const HEADER_WORDS = fs.readdirSync(path.join(ROOT, 'hooks')).filter((f) => /^dctr-[a-z]+\.mjs$/.test(f)).flatMap((f) =>
+  [...fs.readFileSync(path.join(ROOT, 'hooks', f), 'utf8').split('\n').slice(0, 30).join('\n').matchAll(new RegExp(`^//\\s+node hooks/${f.replace('.', '\\.')} ([a-z][a-z-]*)`, 'gm'))]
+    .map((m) => [f.replace(/^dctr-|\.mjs$/g, ''), m[1]]))
+const missingWords = (file) => HEADER_WORDS.filter(([s, w]) => run(file, [s, w, '--help']).code !== 0).map((x) => x.join(' '))
+// A code span or fenced line that runs a runtime script by its file name: the name followed by an argument.
+const runsScript = (text) => {
+  const code = [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
+  let fence = false
+  for (const l of text.split('\n')) { if (/^\s*```/.test(l)) { fence = !fence; continue } if (fence) code.push(l) }
+  return code.filter((c) => /(?:^|[\s/'"])dctr-[a-z]+\.mjs\s+\S/.test(c))
+}
 const HOOKPATH = /(<plugin-root>|CLAUDE_PLUGIN_ROOT\}?|PLUGIN_ROOT\}?)\/hooks\/|\bhooks\/dctr-/
 
 // ---- clause 1: it trips
@@ -96,6 +109,8 @@ const subs = [...help.stdout.matchAll(/^\s*dctr ([a-z][a-z-]*)(?: ([a-z][a-z-]*|
 const fails = subs.filter(([a, b]) => run(DCTR, b && !b.startsWith('<') ? [a, b, '--help'] : [a, '--help']).code !== 0)
 const WANT = ['codex', 'doctor', 'gate', 'lane', 'lanewatch', 'notify', 'orchestrate', 'pane', 'project', 'send', 'token']
 const listed = [...new Set(subs.map(([a]) => a))].sort()
+const gone = missingWords(DCTR)
+clause('2c2 every second word a runtime script\'s own header lists answers --help in the launcher', HEADER_WORDS.length >= 20 && !gone.length, JSON.stringify({ n: HEADER_WORDS.length, gone }))
 clause('2c the usage lists exactly the eleven subcommands, and each with its second words answers --help', help.code === 0 && JSON.stringify(listed) === JSON.stringify(WANT) && !fails.length, JSON.stringify({ code: help.code, listed, fails }))
 fs.rmSync(trip, { force: true })
 const pass = run(FAKE, ['project', 'check', '/a b', '--x'])
@@ -106,8 +121,7 @@ const dead = [...uses].filter(([u]) => !answers(DCTR, u))
 clause('2e every dctr use the skills name answers --help', uses.size > 0 && !dead.length, JSON.stringify({ n: uses.size, dead }))
 const paths = walk(SKILLS).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => HOOKPATH.test(l)).map(([f, i]) => `${path.relative(ROOT, f)}:${i}`))
 clause('2f no skill line names a path into hooks/', !paths.length, paths.join(', '))
-const SCRIPT_CALL = /`dctr-[a-z]+\.mjs [^`]+`/
-const calls = walk(SKILLS).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => SCRIPT_CALL.test(l)).map(([f, i]) => `${path.relative(ROOT, f)}:${i}`))
+const calls = walk(SKILLS).flatMap((f) => runsScript(fs.readFileSync(f, 'utf8')).map((c) => `${path.relative(ROOT, f)}: ${c}`))
 clause('2g no skill code span runs a runtime script by its file name (`dctr-send.mjs wake ...`) in place of its dctr subcommand', !calls.length, calls.join(', '))
 const wakeHelp = run(DCTR, ['send', 'wake', '--help'])
 clause('2h a second word\'s --help prints that word\'s usage alone, not a longer word it prefixes', wakeHelp.code === 0 && wakeHelp.stdout.trim().split('\n').length === 1 && !wakeHelp.stdout.includes('wake-all'), JSON.stringify(wakeHelp))
@@ -116,7 +130,12 @@ clause('2h a second word\'s --help prints that word\'s usage alone, not a longer
 clause('3a the fake hooks folder holds a script per runtime script and no real one', fs.readdirSync(path.join(tmp, 'hooks')).some((f) => f === 'dctr-project.mjs') && !fs.readFileSync(path.join(tmp, 'hooks', 'dctr-project.mjs'), 'utf8').includes('PROJECT.md'), 'the fake is not a tripwire')
 clause('3b the typo fixture names a word no runtime script header lists', !fs.readFileSync(path.join(ROOT, 'hooks', 'dctr-project.mjs'), 'utf8').includes('dctr-project.mjs chek') && named('run `dctr project chek`').includes('project chek'), 'the reader or the fixture is wrong')
 clause('3c the reader finds a fenced use and an inline one', JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')) === JSON.stringify(['gate x', 'send report']), JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')))
-clause('3e the script-call pattern matches a call by file name and not a file named alone', SCRIPT_CALL.test('run `dctr-send.mjs wake <role>`') && !SCRIPT_CALL.test('in the runtime\'s `dctr-lib.mjs`'), 'pattern')
+clause('3e the script-call reader finds a call by file name however it is spelled, and not a file named alone',
+  runsScript('run `dctr-send.mjs wake <role>`').length === 1 && runsScript('run `node dctr-send.mjs wake lane`').length === 1 && runsScript('```\nnode x/hooks/dctr-lane.mjs reset a b\n```').length === 1 &&
+    !runsScript('in the runtime\'s `dctr-lib.mjs`').length && !runsScript('`dctr send wake <role>`').length, 'reader')
+const dropped = path.join(tmp, 'bin', 'dctr-dropped')
+fs.writeFileSync(dropped, fs.readFileSync(DCTR, 'utf8').replace("['open', 'read', 'profile', 'type', 'enter', 'own']", "['open', 'read', 'profile', 'type', 'enter']"))
+clause('3f a launcher copy with pane own dropped from its words is caught by the header-word check', fs.readFileSync(dropped, 'utf8') !== fs.readFileSync(DCTR, 'utf8') && missingWords(dropped).includes('pane own'), JSON.stringify(missingWords(dropped)))
 clause('3d the hooks-path pattern matches the forms it is for', ['`node <plugin-root>/hooks/dctr-gate.mjs`', 'node hooks/dctr-send.mjs', '${CLAUDE_PLUGIN_ROOT}/hooks/x'].every((l) => HOOKPATH.test(l)) && !HOOKPATH.test('`dctr gate`'), 'pattern')
 
 if (bad) { console.log(`${bad} clause(s) failed`); process.exit(1) }

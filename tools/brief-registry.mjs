@@ -3,7 +3,7 @@
 //   node tools/brief-registry.mjs              # exit 0 clean, 1 on any finding
 //   node tools/brief-registry.mjs --selftest   # its three-clause tamper test, exit 2 if the sidecar is missing
 //
-// `skills/doctrine-gauntlet/harness/round.workflow.mjs` files every reason a round is not clean
+// `plugins/doctrine/skills/doctrine-gauntlet/harness/round.workflow.mjs` files every reason a round is not clean
 // through `malformed()` (a defect in a report, unwaivable) or `block()` (a defect in the work,
 // waivable). A seat can only obey a rule its prompt states, and the script holds no brief text, so a
 // rule the script enforces and no brief states is a block nobody was told to avoid. The registry
