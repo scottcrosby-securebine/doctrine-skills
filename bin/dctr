@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // dctr: the doctrine runtime's one entry command. Each subcommand runs one script in ../hooks with the arguments
-// after the subcommand name, stdio inherited, and exits with that script's code. `--help` anywhere after the
-// subcommand prints its usage and runs nothing. On Claude Code this file is on the Bash tool's PATH through the
+// after the subcommand name, stdio inherited, and exits with that script's code. `--help` right after the subcommand,
+// or after its second word, prints that usage and runs nothing; a `--help` later in the line is passed through. On Claude Code this file is on the Bash tool's PATH through the
 // runtime plugin's bin/; on Codex, `dctr codex install` copies it beside the hooks it copies.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,8 +35,11 @@ else if (!Object.hasOwn(SUBS, sub)) fail(`unknown subcommand ${sub}; dctr --help
 else {
   const [script, words, usage] = SUBS[sub]
   const word = args[0]
-  if (words && words.length && word && !word.startsWith('-') && !words.includes(word)) fail(`unknown ${sub} subcommand ${word}; dctr ${sub} --help lists them`)
-  else if ((args.includes('--') ? args.slice(0, args.indexOf('--')) : args).includes('--help')) out(usage.filter((l) => !words?.length || !word || word.startsWith('-') || (l + ' ').startsWith(`dctr ${sub} ${word} `)).join('\n'))
+  // words: the second words a subcommand takes ([] for none), or null where its second word is an argument.
+  const named = words?.includes(word)
+  if (words && word && !word.startsWith('-') && !named) fail(`unknown ${sub} subcommand ${word}; dctr ${sub} --help lists them`)
+  // --help is answered right after the subcommand, or after its second word; anywhere later it is an argument.
+  else if (word === '--help' || (args[1] === '--help' && (named || !words))) out(usage.filter((l) => !named || (l + ' ').startsWith(`dctr ${sub} ${word} `)).join('\n'))
   else {
     const hooks = path.join(path.dirname(fs.realpathSync(process.argv[1])), '..', 'hooks')
     const r = spawnSync(process.execPath, [path.join(hooks, script), ...args], { stdio: 'inherit' })

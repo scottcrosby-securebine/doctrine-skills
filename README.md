@@ -218,7 +218,7 @@ Codex loads no plugin hooks, so the seat panes, the restore after `/clear`, the 
 auto-cycle need one install command, run again after each plugin update:
 
 ```text
-node ~/.codex/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr codex install
+node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install
 ```
 
 It copies the hooks and the `dctr` command to `~/.codex/doctrine/`, writes the hook entries into `~/.codex/hooks.json`
@@ -253,7 +253,7 @@ record gets a paused line saying the doctrine could not tell. On macOS `ps` show
 system binary such as `/bin/sleep` or `/bin/zsh`, so a background command run through one always reads
 that way and pauses after 60 seconds rather than waiting quietly for it to finish.
 
-After a Codex, Claude Code or herdr update, run `dctr doctor`, with
+After a Codex, Claude Code or herdr update, run the runtime's doctor from your shell, where `dctr` is not on the PATH: `"${CODEX_HOME:-$HOME/.codex}/doctrine/bin/dctr" doctor` once the Codex install has run, or `~/.claude/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr doctor` from the Claude Code install, with
 `--host codex` or `--host claude` to check one. Without `--host` it drives both hosts, and either one
 missing makes it exit 2. It drives them in scratch homes under its own herdr server, copies your
 Claude Code login and `~/.codex/auth.json` into them, never writes `~/.codex` or `~/.claude`, and prints a row for each host signal

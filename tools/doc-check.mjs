@@ -17,7 +17,7 @@
 //
 // What this does NOT catch, stated because a silent limitation is worse than a small one.
 //
-// The corpus is every `.md` under `skills/` **plus the prose inside `round.tamper.json`** — its
+// The corpus is every `.md` under the skills plugin's `plugins/doctrine/skills/` (called `skills/` below) **plus the prose inside `round.tamper.json`** — its
 // `_readme` and every fixture `_note`. That second half is not incidental: the echo defect this
 // tool was built after happened there, in seven fixture notes. The hub and the wrappers were
 // added because the hub is the widest-reaching file in the repo and was the one with no
@@ -322,7 +322,7 @@ const fixtureShaped = (t) => /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(t)
 const fixtureKeys = (tamper) => Object.keys(tamper).filter((k) => k !== '_readme')
 
 /** Assembles what every check runs against, from the corpus the header defines: `.md` under
-    `skills/`, plus the `_note` and `_readme` prose inside the fixture file. Root files such as
+    `plugins/doctrine/skills/`, plus the `_note` and `_readme` prose inside the fixture file. Root files such as
     CLAUDE.md and README.md are outside it. */
 function buildCorpus(keys, tamper, docs) {
   const noted = keys.filter((k) => tamper[k]._note).map((k) => ({

@@ -70,8 +70,14 @@ clause('1a an unknown subcommand exits 2 naming it', unk.code === 2 && /frobnica
 const unk2 = run(FAKE, ['project', 'chek', '--help'])
 clause('1b an unknown second word of a subcommand with listed words exits 2 naming it', unk2.code === 2 && /chek/.test(unk2.out), JSON.stringify(unk2))
 const before = ran().length
-for (const a of [['gate', '--help'], ['project', 'check', '--help'], ['send', 'report', '--help'], ['codex', 'install', '--help']]) run(FAKE, a)
-clause('1c --help runs no script', ran().length === before, JSON.stringify(ran()))
+const helps = [['gate', '--help'], ['gate', 'lbl', '--help'], ['project', 'check', '--help'], ['send', 'report', '--help'], ['codex', 'install', '--help'], ['doctor', '--help']].map((a) => run(FAKE, a))
+clause('1c --help runs no script, and each help exits 0 printing usage', fs.existsSync(FAKE) && helps.every((h) => h.code === 0 && /^dctr /m.test(h.stdout)) && ran().length === before, JSON.stringify({ helps, ran: ran() }))
+fs.rmSync(trip, { force: true })
+const typed = run(FAKE, ['pane', 'type', '/t', '--help'])
+const said = run(FAKE, ['send', 'report', 'report', '--help'])
+clause('1e a --help that is an argument past the subcommand and its word is passed through, not answered', typed.code === 7 && said.code === 7 && JSON.stringify(ran()) === JSON.stringify([['dctr-pane.mjs', 'type', '/t', '--help'], ['dctr-send.mjs', 'report', 'report', '--help']]), JSON.stringify({ typed, said, ran: ran() }))
+const doc = run(FAKE, ['doctor', 'typo', '--help'])
+clause('1f a subcommand that takes no second word refuses one', doc.code === 2 && /typo/.test(doc.out), JSON.stringify(doc))
 clause('1d a skill text naming a subcommand the command lacks is caught', fs.existsSync(DCTR) && !answers(DCTR, 'project chek') && !answers(DCTR, 'frobnicate'), 'answers() accepted a use the command lacks')
 
 // ---- clause 2: quiet on the real thing
@@ -88,7 +94,9 @@ clause('2b every manifest carries the runtime version (one release)', vs.every((
 const help = run(DCTR, ['--help'])
 const subs = [...help.stdout.matchAll(/^\s*dctr ([a-z][a-z-]*)(?: ([a-z][a-z-]*|<[^>]+>))?/gm)].map((m) => [m[1], m[2]])
 const fails = subs.filter(([a, b]) => run(DCTR, b && !b.startsWith('<') ? [a, b, '--help'] : [a, '--help']).code !== 0)
-clause('2c every subcommand and second word the usage lists answers --help', help.code === 0 && subs.length >= 11 && !fails.length, JSON.stringify({ code: help.code, n: subs.length, fails }))
+const WANT = ['codex', 'doctor', 'gate', 'lane', 'lanewatch', 'notify', 'orchestrate', 'pane', 'project', 'send', 'token']
+const listed = [...new Set(subs.map(([a]) => a))].sort()
+clause('2c the usage lists exactly the eleven subcommands, and each with its second words answers --help', help.code === 0 && JSON.stringify(listed) === JSON.stringify(WANT) && !fails.length, JSON.stringify({ code: help.code, listed, fails }))
 fs.rmSync(trip, { force: true })
 const pass = run(FAKE, ['project', 'check', '/a b', '--x'])
 clause('2d a run passes argv and exit code through', pass.code === 7 && JSON.stringify(ran()) === JSON.stringify([['dctr-project.mjs', 'check', '/a b', '--x']]), JSON.stringify({ pass, ran: ran() }))

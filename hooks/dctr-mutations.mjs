@@ -6274,6 +6274,8 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-mutations-'))
 // link will do; rmSync below removes the link, never what it points at.
 fs.mkdirSync(path.join(work, 'plugins', 'doctrine'), { recursive: true })
 fs.symlinkSync(path.join(HERE, '..', 'plugins', 'doctrine', 'skills'), path.join(work, 'plugins', 'doctrine', 'skills'))
+// The Codex install suite copies ../bin/dctr beside the hooks it copies, so each copy sees the runtime's bin/ too.
+fs.symlinkSync(path.join(HERE, '..', 'bin'), path.join(work, 'bin'))
 const execFileAsync = promisify(execFile)
 
 /** How many mutations run at once. Each works on its own copy of the tree and touches nothing

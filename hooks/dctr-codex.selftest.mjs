@@ -283,6 +283,11 @@ clause('clause 2k3 — install copies bin/dctr to <CODEX_HOME>/doctrine/bin/dctr
     binRun.status === 0 && /^\d+\.\d+\.\d+$/.test(binRun.stdout.trim()) && binHelp.status === 0,
   `exists ${fs.existsSync(binCopy)} run ${JSON.stringify([binRun.status, binRun.stdout, binRun.stderr, String(binRun.error || '')])}`)
 
+fs.chmodSync(binCopy, 0o644)
+const rechmod = run(['install', '--codex-home', home])
+clause('clause 2k4 — a copy with the same bytes that lost its executable bit is made executable again on the next install',
+  rechmod.status === 0 && (fs.statSync(binCopy).mode & 0o111) !== 0, `status ${rechmod.status} mode ${(fs.statSync(binCopy).mode & 0o777).toString(8)}`)
+
 // CODEX_HOME resolved as Codex resolves it: $CODEX_HOME when no flag, canonicalized, and ~/.codex otherwise.
 const realHome = fs.mkdtempSync(path.join(tmp, 'real-')), link = path.join(tmp, 'link-home')
 fs.symlinkSync(realHome, link)
