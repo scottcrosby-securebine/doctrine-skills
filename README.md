@@ -205,6 +205,10 @@ is everything else that runs: the hooks and the `dctr` command the skills call. 
 `doctrine-runtime`, so installing `doctrine` installs the runtime too, and so does
 `/plugin update doctrine@doctrine-skills` from a release before 3.0.0, when both were one plugin.
 
+The doctrine band's on/off setting moved with its code to `doctrine-runtime` in 3.0.0. If you had
+turned the band off, it shows again after updating: turn it off once more in `/config`, under
+`doctrine-runtime`.
+
 In Codex CLI:
 
 ```text
