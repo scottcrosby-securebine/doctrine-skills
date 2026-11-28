@@ -98,11 +98,17 @@ const dead = [...uses].filter(([u]) => !answers(DCTR, u))
 clause('2e every dctr use the skills name answers --help', uses.size > 0 && !dead.length, JSON.stringify({ n: uses.size, dead }))
 const paths = walk(SKILLS).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => HOOKPATH.test(l)).map(([f, i]) => `${path.relative(ROOT, f)}:${i}`))
 clause('2f no skill line names a path into hooks/', !paths.length, paths.join(', '))
+const SCRIPT_CALL = /`dctr-[a-z]+\.mjs [^`]+`/
+const calls = walk(SKILLS).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => SCRIPT_CALL.test(l)).map(([f, i]) => `${path.relative(ROOT, f)}:${i}`))
+clause('2g no skill code span runs a runtime script by its file name (`dctr-send.mjs wake ...`) in place of its dctr subcommand', !calls.length, calls.join(', '))
+const wakeHelp = run(DCTR, ['send', 'wake', '--help'])
+clause('2h a second word\'s --help prints that word\'s usage alone, not a longer word it prefixes', wakeHelp.code === 0 && wakeHelp.stdout.trim().split('\n').length === 1 && !wakeHelp.stdout.includes('wake-all'), JSON.stringify(wakeHelp))
 
 // ---- clause 3: the fixtures carry their defects, proved without the command
 clause('3a the fake hooks folder holds a script per runtime script and no real one', fs.readdirSync(path.join(tmp, 'hooks')).some((f) => f === 'dctr-project.mjs') && !fs.readFileSync(path.join(tmp, 'hooks', 'dctr-project.mjs'), 'utf8').includes('PROJECT.md'), 'the fake is not a tripwire')
 clause('3b the typo fixture names a word no runtime script header lists', !fs.readFileSync(path.join(ROOT, 'hooks', 'dctr-project.mjs'), 'utf8').includes('dctr-project.mjs chek') && named('run `dctr project chek`').includes('project chek'), 'the reader or the fixture is wrong')
 clause('3c the reader finds a fenced use and an inline one', JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')) === JSON.stringify(['gate x', 'send report']), JSON.stringify(named('a `dctr gate x y -- t` b\n```\ndctr send report r t\n```')))
+clause('3e the script-call pattern matches a call by file name and not a file named alone', SCRIPT_CALL.test('run `dctr-send.mjs wake <role>`') && !SCRIPT_CALL.test('in the runtime\'s `dctr-lib.mjs`'), 'pattern')
 clause('3d the hooks-path pattern matches the forms it is for', ['`node <plugin-root>/hooks/dctr-gate.mjs`', 'node hooks/dctr-send.mjs', '${CLAUDE_PLUGIN_ROOT}/hooks/x'].every((l) => HOOKPATH.test(l)) && !HOOKPATH.test('`dctr gate`'), 'pattern')
 
 if (bad) { console.log(`${bad} clause(s) failed`); process.exit(1) }

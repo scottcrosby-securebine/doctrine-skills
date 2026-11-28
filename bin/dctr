@@ -15,7 +15,7 @@ const SUBS = {
   gate: ['dctr-gate.mjs', null, ['dctr gate <label> <out-file> -- <command...>']],
   token: ['dctr-token.mjs', null, ['dctr token <round> <exit-count> <valve> [--epic <ID>] [--phase <name>] [--owed]']],
   notify: ['dctr-notify.mjs', null, ['dctr notify <phase> <reason...>']],
-  pane: ['dctr-pane.mjs', ['open', 'read', 'profile', 'type', 'enter', 'own'], ['dctr pane open <label> [<tee-file>] <connect-command>', 'dctr pane read <tee-file>', 'dctr pane profile <tee-file> <description>', 'dctr pane type <tee-file> <text>', 'dctr pane enter <tee-file>', 'dctr pane own <tee-file>']],
+  pane: ['dctr-pane.mjs', ['open', 'read', 'profile', 'type', 'enter', 'own'], ['dctr pane open <label> [<tee-file>] <connect-command>', 'dctr pane read <tee-file>', 'dctr pane profile <tee-file> <description>', 'dctr pane type <tee-file> <text>', 'dctr pane enter <tee-file>', 'dctr pane own <tee-file> agent|user']],
   project: ['dctr-project.mjs', ['check', 'status', 'board'], ['dctr project check [<repo-root>]', 'dctr project status [<repo-root>]', 'dctr project board [<repo-root>]']],
   lane: ['dctr-lane.mjs', ['create', 'reset', 'archive', 'remove'], ['dctr lane create <role> <repo> <base> <handoff>', 'dctr lane reset <role> <revision>', 'dctr lane archive <role>', 'dctr lane remove <role>']],
   lanewatch: ['dctr-lanewatch.mjs', ['start', 'stop'], ['dctr lanewatch start', 'dctr lanewatch stop']],
@@ -36,7 +36,7 @@ else {
   const [script, words, usage] = SUBS[sub]
   const word = args[0]
   if (words && words.length && word && !word.startsWith('-') && !words.includes(word)) fail(`unknown ${sub} subcommand ${word}; dctr ${sub} --help lists them`)
-  else if ((args.includes('--') ? args.slice(0, args.indexOf('--')) : args).includes('--help')) out(usage.filter((l) => !words?.length || !word || word.startsWith('-') || l.startsWith(`dctr ${sub} ${word}`)).join('\n'))
+  else if ((args.includes('--') ? args.slice(0, args.indexOf('--')) : args).includes('--help')) out(usage.filter((l) => !words?.length || !word || word.startsWith('-') || (l + ' ').startsWith(`dctr ${sub} ${word} `)).join('\n'))
   else {
     const hooks = path.join(path.dirname(fs.realpathSync(process.argv[1])), '..', 'hooks')
     const r = spawnSync(process.execPath, [path.join(hooks, script), ...args], { stdio: 'inherit' })
