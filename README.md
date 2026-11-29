@@ -1,6 +1,6 @@
 # Doctrine Skills
 
-Fifteen skills for Claude Code that put an agent's work through a real gate: every check your project
+Skills for Claude Code that put an agent's work through a real gate: every check your project
 documents, an adversary that did not write the code, and a review that ends on a clean pass or stops
 and tells you what is left.
 
@@ -18,7 +18,7 @@ attention you had that day. The failures that survive it do not look like failur
 
 ## What the doctrine does
 
-Seven rules, applied to every job the hub and its nine wrappers run. Rules 3 to 6 are a loop rather than a sequence, which is the
+Seven rules, applied to every job the hub and its wrappers run. Rules 3 to 6 are a loop rather than a sequence, which is the
 point of rule 6.
 
 1. **Ask first.** Questions reach you before work is aimed, and your answers go verbatim to every
@@ -284,11 +284,11 @@ have not answered, or close a prose job with a list of what it did not fix. The 
 the line always does is distinguish a clean pass from an ending without one, and name what is still
 open.
 
-## The fifteen skills
+## The skills
 
 | Skill | Use it for |
 |---|---|
-| [`doctrine`](docs/skills/doctrine.md) | The shared posture. The nine wrappers invoke it, and it also applies before merging, pushing or deploying work no phase reviewed. |
+| [`doctrine`](docs/skills/doctrine.md) | The shared posture. The wrappers invoke it, and it also applies before merging, pushing or deploying work no phase reviewed. |
 | [`doctrine-code`](docs/skills/doctrine-code.md) | Features, specs and tickets. |
 | [`doctrine-debug`](docs/skills/doctrine-debug.md) | Anything broken, throwing, failing or slow. |
 | [`doctrine-audit`](docs/skills/doctrine-audit.md) | Bug hunts and deep code audits. |
@@ -331,11 +331,11 @@ Claude Code's own `/code-review`. This plugin does not bundle it.
 
 ## Requirements
 
-**Twelve of the fifteen skills need nothing installed** beyond `node` on your `PATH`, which the plugin's hooks run under. `doctrine-gauntlet` judges rendered pages, so it
+**Every skill but those below needs nothing installed** beyond `node` on your `PATH`, which the plugin's hooks run under. `doctrine-gauntlet` judges rendered pages, so it
 needs a browser, and without one its harness refuses to run rather than report a pass.
 `doctrine-pane` needs [herdr](https://herdr.dev) 0.8.2 or later or Herdr.app, and outside a pane of either its launcher refuses. In Herdr.app (herdr-core) it also needs python3.
 `doctrine-orchestrate` needs herdr too, with every session of the run in a herdr pane, and runs on Claude Code only in a repo carrying `docs/PROJECT.md`: without herdr it refuses to start a run and says why.
-None of the three degrades into a weaker version of itself.
+None of them degrades into a weaker version of itself.
 
 Optional, each with a fallback: Matt Pocock's engineering skills, superpowers, the OpenAI codex
 plugin on Claude Code, the Claude Code CLI (`claude`, signed in) on Codex, ponytail, writing-clearly-and-concisely, Claude Code's `deep-research`
