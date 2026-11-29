@@ -39,7 +39,7 @@ The file formats, and the rule for when a return counts, are in `formats.md` bes
 
 This procedure applies to every phase in a repo that carries `docs/PROJECT.md`, whichever wrapper runs the phase.
 
-**In an orchestrated run** (a `doctrine-orchestrate` run, its sessions started with `DCTR_ROLE` set), only the orchestrator writes `docs/PROJECT.md` and the epic records. A lane that needs a lifecycle write, such as the epic leaving Not started, its own Members line or `Current epic:`, sends the orchestrator a `request` report naming it (`dctr send report request '<text>'`, the text in single quotes with each `'` written as `'\''`, so the shell expands nothing in it), and takes no step that needs the write until the orchestrator's answer is in its held folder. The orchestrator makes the write, runs `check`, commits, and answers through that held folder. The lane keeps its own record and its review duties. Without an orchestrator session, this procedure is unchanged: each phase writes its own state moves, as below.
+**In an orchestrated run** (a `doctrine-orchestrate` run, its sessions started with `DCTR_ROLE` set), only the orchestrator writes `docs/PROJECT.md` and the epic records. A lane that needs a lifecycle write, such as the epic leaving Not started, its own Members line or `Current epic:`, sends the orchestrator a `request` report naming it (`dctr send report request '<text>'`, the text in single quotes with each `'` written as `'\''`, so the shell expands nothing in it), and takes no step that needs the write until the orchestrator's answer is in its held folder. The hub's host reference says how the lane's host finds `dctr` to send that report. The orchestrator makes the write, runs `check`, commits, and answers through that held folder. The lane keeps its own record and its review duties. Without an orchestrator session, this procedure is unchanged: each phase writes its own state moves, as below.
 
 ### The format check
 
@@ -105,7 +105,7 @@ Inside herdr, publish the phase's counters with `dctr token <round> <exit-count>
 
 ## Red team axes
 
-Hand the red team these, per doctrine step 4:
+Hand the red team these, per doctrine step 4, dispatched as the hub's host reference says for your host:
 
 - An end-state item with no live satisfy epic, or a Superseded epic's successor counted before it is Done.
 - An item that fails the admission test typed T1 to T3, or a conjunction left unsplit.

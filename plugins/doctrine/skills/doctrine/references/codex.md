@@ -90,4 +90,4 @@ The hub's Fallbacks section then routes it: a missing `claude` command is the to
 
 ## herdr TUI and herdr-core
 
-Which terminal host the session is in, what does not run in herdr-core, and where to go instead are as the Claude Code reference's "herdr TUI and herdr-core" section gives them (`claude-code.md` beside this file). Codex has a requirement of its own for running inside an hc terminal, which `hc --skill` states.
+Which terminal host the session is in, what does not run in herdr-core, and where to go instead are as the Claude Code reference's "herdr TUI and herdr-core" section gives them (`claude-code.md` beside this file). That section also says which herdr text to follow when you start, prompt, message or wait on another agent in each host: `herdr --skill` in the herdr TUI, `hc --skill` and `herdr-app --skill` in herdr-core, each with what to do where its command is missing. Codex has a requirement of its own for running inside an hc terminal, which `hc --skill` states. Where `hc` is not on the machine, tell the user it is missing and do not start Codex in an hc terminal.

@@ -19,7 +19,8 @@ be a fork the restatement law forbids. You assemble every prompt exactly as the 
 require — the critic brief's eight items and the not-gradeable table's lines, the red
 team brief's six, the builder's `## The brief`, the ledger pasted in, the settled list —
 and pass them in `args`; the rule in `SKILL.md`'s workflow paragraph about what you leave
-out applies to the script exactly as to you. The only prose the script adds is handover
+out applies to the script exactly as to you. How your host then
+dispatches those agents and waits on them is in the hub's host reference. The only prose the script adds is handover
 glue — a line saying what it attached and which lines to answer, and the retry framing the
 deviation paragraph below discloses — never a brief item.
 
@@ -64,7 +65,8 @@ brief, and its reply goes verbatim into the answer file like any other. Never an
 ## On Codex
 
 `harness/round.codex.mjs` runs `round.workflow.mjs` unchanged and hands every agent call to you,
-since only you can dispatch a seat. The `args` are the table below, assembled exactly as for the
+since only you can dispatch a seat. The hub's host reference for Codex (`codex.md`) says
+how: `spawn_agent` for each seat, `wait_agent` for its return. The `args` are the table below, assembled exactly as for the
 Workflow tool.
 
 1. Write `args` to a JSON file, and pick a journal directory that outlives the session (never the
@@ -121,6 +123,8 @@ The script enforces a JSON schema on every agent it dispatches **except the sect
 whose return is free text and is interpolated straight into its critic's prompt. For the other
 five, a prompt that does not ask for the shape gets a retry loop instead of a return. Ask for
 exactly these.
+How your host dispatches each agent and
+receives its return is in the hub's host reference.
 
 | agent | shape | notes |
 |---|---|---|
@@ -243,7 +247,7 @@ Write the returned counters and every roll call to the ledger's run-state block,
 that it is still out — and the per-finding lines doctrine step 5 requires: the script returns
 `blocking[]` but never the artifact a finding landed in, what the class question found, what
 cleared it, or whether a check was built for its class, because all four are round history
-and the script carries none. Without them the valve stop above has nothing to diagnose from. Run the blast-radius check on any shared token or stylesheet the round touched — the
+and the script carries none. Without them the valve stop above has nothing to diagnose from. The hub's host reference says how your host waits on a seat still out. Run the blast-radius check on any shared token or stylesheet the round touched — the
 script does not render sibling pages. The script resets `cleanPasses` on a round that was not clean and on a round that
 rebuilt any section; reset it yourself for an accepted diff between rounds —
 simplification included — and for a broken instrument voiding a round it passed, both of
@@ -316,7 +320,7 @@ passed with the floor's check deleted. **The deadlock threshold is not pinned**:
 `rejections >= 3` to any larger number and every fixture still passes, because the section
 deadlocks eventually either way and no fixture bounds the loop; pinning it needs a fixture that
 rejects until the mutated bound is reached, which would dispatch dozens of agents, and it was
-judged not worth that. **Per-check unwaivability is only partly pinned**: several broken
+judged not worth that. How a host dispatches agents is in the hub's host reference. **Per-check unwaivability is only partly pinned**: several broken
 fixtures name their own axis or item in `waived` so that routing *those* checks back through
 `block()` fails their own fixture, but most `malformed()` sites carry no such guard.
 

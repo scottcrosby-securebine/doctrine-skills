@@ -203,7 +203,7 @@ having two writers on one session, not on looking.
 
 Inside a doctrine run, only the orchestrator opens panes — never a dispatched seat, which runs
 unattended and already has a pane of its own — and not while a wave that touches that device is
-still out.
+still out. The hub's host reference says where your host places a seat's own pane.
 
 ## Lifetime
 
