@@ -2,7 +2,7 @@
 
 ## The gate
 
-The README summarises the gate in seven rules. The specification is [`plugins/doctrine/skills/doctrine/SKILL.md`](../plugins/doctrine/skills/doctrine/SKILL.md), which is the file the agent actually loads, so it is the one that stays correct. Each wrapper sits beside it under [`skills/`](../plugins/doctrine/skills/) and states only its own task shape.
+The README summarises the gate in seven rules. The specification is [`plugins/doctrine/skills/doctrine/SKILL.md`](../plugins/doctrine/skills/doctrine/SKILL.md), which is the file the agent actually loads, so it is the one that stays correct. Each wrapper sits beside it under [`plugins/doctrine/skills/`](../plugins/doctrine/skills/) and states only its own task shape.
 
 Four things worth knowing before you rely on the gate:
 
