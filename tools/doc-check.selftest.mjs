@@ -960,20 +960,22 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
   const withDocs = (root, extra = []) => check({ tamper: clone(), docs: [...skillDocs.filter((d) => !extra.some((e) => e.name === d.name)), ...extra], root })
   const inReadme = (text) => withDocs([{ name: 'README.md', text }])
   const one = (fs, prefix) => fs.length === 1 && fs[0].startsWith(prefix)
+  // Every number word the rule counts, written out here and never taken from the checker.
+  const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
   const COUNT_TRIPS = [
     ['This plugin ships fifteen skills.', 'fifteen skills'],
     ['It has 15 skills.', '15 skills'],
     ['Seven rules, applied to every job the hub and its nine wrappers run.', 'nine wrappers'],
     ['Fourteen of the fifteen skills are named for the doctrine.', 'fifteen skills'],
     ['Each skill is named for the doctrine; the nine **wrappers** each read the hub first.', 'nine wrappers'],
-    ['It ships sixteen skills.', 'sixteen skills'],
-    ['It ships seventeen skills.', 'seventeen skills'],
-    ['It ships eighteen skills.', 'eighteen skills'],
-    ['It ships nineteen skills.', 'nineteen skills'],
-    ['It ships twenty skills.', 'twenty skills'],
+    ...WORDS.map((w) => [`It ships ${w} skills.`, `${w} skills`]),
     ['This plugin ships fifteen\nskills, wrapped.', 'fifteen skills'],
     ['This plugin ships fifteen\r\nskills, wrapped.', 'fifteen skills'],
     ['Run `pip` first; the plugin has nine skills.', 'nine skills'],
+    ['Type \\` for a literal backtick.\n\nThis release ships fifteen skills. Use `dctr` to list them.', 'fifteen skills'],
+    ['#123 adds fifteen\nskills to the plugin.', 'fifteen skills'],
+    ['Type \\` then ship fifteen skills with `dctr`.', 'fifteen skills'],
+    ['A lone ` mark.\n\nThis ships fifteen skills. Use `dctr` to list them.', 'fifteen skills'],
   ]
   const COUNT_QUIET = [
     ['Install the 3.0.0 skills plugin.', /3\.0\.0 skills/],
@@ -981,6 +983,9 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
     ['Options for step two\n\nSkills are loaded lazily.', /two\n\nSkills/],
     ['## Step 2\nSkills load lazily.', /^## Step 2\nSkills/],
     ['Read part two\n## Skills\nText.', /two\n## Skills/],
+    ['Complete step 2\n* Skills load automatically.', /step 2\n\* Skills/],
+    ['- ## Step 2\n  Skills are discovered automatically.', /^- ## Step 2\n {2}Skills/],
+    ['Read the two skills/*/SKILL.md files.', /two skills\/\*\/SKILL/],
     ['Run `head -n 2 skills/example.md` to see it.', /`head -n 2 skills\/example\.md`/],
     ['Run ``head -n 2 skills/example.md`` to see it.', /``head -n 2 skills\/example\.md``/],
     ['Python 3 `pip` wrappers inherit the environment.', /3 `pip` wrappers/],
@@ -1002,6 +1007,8 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
     ['Type /doctrine:doctrine-code, /doctrine:doctrine-debug or /doctrine:doctrine-audit.', '/doctrine:doctrine-code, /doctrine:doctrine-debug or /doctrine:doctrine-audit'],
     ['Code work runs under doctrine-code,\ndoctrine-debug and doctrine-audit, wrapped across a line.', 'doctrine-code,\ndoctrine-debug and doctrine-audit'],
     ['Use doctrine-code doctrine-debug doctrine-audit here.', 'doctrine-code doctrine-debug doctrine-audit'],
+    ['Use doctrine, doctrine-code and doctrine-debug.', 'doctrine, doctrine-code and doctrine-debug'],
+    ['#123 adds doctrine-code,\ndoctrine-debug and doctrine-audit.', 'doctrine-code,\ndoctrine-debug and doctrine-audit'],
   ]
   const ROSTER_QUIET = [
     ['`doctrine-resume` and `doctrine-primer` read the kickoff.', /^`doctrine-resume` and `doctrine-primer` read/],
@@ -1014,18 +1021,21 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
     ['See `doctrine-code`, `doctrine-debug` and `doctrine-audit.md`.', /`doctrine-debug` and `doctrine-audit\.md`/],
     ['See doctrine-code, doctrine-debug and doctrine-audit/SKILL.md.', /doctrine-debug and doctrine-audit\/SKILL\.md/],
     ['Try doctrine-code, doctrine-debug or doctrine:external.', /doctrine-debug or doctrine:external/],
+    ['See `doctrine-code`, `doctrine-debug` and `doctrine-audit/*.md`.', /`doctrine-audit\/\*\.md`/],
+    ['- ## doctrine-code\n  doctrine-debug and doctrine-audit handle failures.', /^- ## doctrine-code\n {2}doctrine-debug and doctrine-audit/],
     ['The fixtures `alpha-one`, `alpha-two` and `alpha-three` are not skills.', /`alpha-one`, `alpha-two` and `alpha-three`/],
     [['Intro.', '', '```', '`doctrine-code`, `doctrine-debug` and `doctrine-audit`', '```'].join('\n'), /```\n`doctrine-code`, `doctrine-debug` and `doctrine-audit`\n```/],
   ]
   const countTrips = COUNT_TRIPS.map(([text]) => inReadme(text)), countQuiet = COUNT_QUIET.map(([text]) => inReadme(text))
   const rosterTrips = ROSTER_TRIPS.map(([text]) => inReadme(text)), rosterQuiet = ROSTER_QUIET.map(([text]) => inReadme(text))
   const tableSizes = [COUNT_TRIPS.length, COUNT_QUIET.length, ROSTER_TRIPS.length, ROSTER_QUIET.length].join()
-  clause('clause 2sz — the four rule tables hold the rows they were written with (13, 16, 8, 12), so a row cannot leave silently', tableSizes === '13,16,8,12', tableSizes)
+  const distinct = [COUNT_TRIPS, COUNT_QUIET, ROSTER_TRIPS, ROSTER_QUIET].every((tb) => new Set(tb.map((row) => row[0])).size === tb.length)
+  clause('clause 2sz — the four rule tables hold the rows they were written with (32, 19, 10, 14), each row distinct, so a row cannot leave or be swapped for a copy silently', tableSizes === '32,19,10,14' && distinct, tableSizes + ' distinct=' + distinct)
   clause('clause 1sc — every row of the count table trips once, as a skill-count quoting its own match',
     countTrips.every((f, i) => one(f, 'skill-count:') && f[0].includes(`says "${COUNT_TRIPS[i][1]}"`)), JSON.stringify(countTrips).slice(0, 300))
   clause('clause 2sc — every row of the count quiet table is silent', countQuiet.every((f) => f.length === 0), JSON.stringify(countQuiet).slice(0, 300))
   clause('clause 1se — every row of the roster table trips once, as a skill-roster naming its own run',
-    rosterTrips.every((f, i) => one(f, 'skill-roster:') && f[0].includes(`(${ROSTER_TRIPS[i][1].match(/doctrine-[a-z]+/g).join(', ')})`)), JSON.stringify(rosterTrips).slice(0, 300))
+    rosterTrips.every((f, i) => one(f, 'skill-roster:') && f[0].includes(`(${ROSTER_TRIPS[i][1].replace(/doctrine:/g, '').match(/doctrine(?:-[a-z]+)?/g).join(', ')})`)), JSON.stringify(rosterTrips).slice(0, 300))
   clause('clause 2se — every row of the roster quiet table is silent', rosterQuiet.every((f) => f.length === 0), JSON.stringify(rosterQuiet).slice(0, 300))
   const hubFix = { name: 'doctrine/SKILL.md', text: 'Intro line.\n\nIt is cited by `doctrine-backup`, `doctrine-handoff` and `doctrine-resume`.' }
   const sidecarFix = { name: 'doctrine-code/contract.md', text: 'Uses four skills.' }
@@ -1044,13 +1054,15 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
   clause('clause 2sd — with no SKILL.md supplied, no name is a skill name and no roster is reported', noSkills.length === 0, JSON.stringify(noSkills))
   const freshFix = { name: 'doctrine-zeta-probe/SKILL.md', text: '# a skill this file names nowhere else' }
   const freshText = 'Use doctrine-zeta-probe, doctrine-code and doctrine-debug.'
+  const handed = []
+  const seen = (args) => { handed.push(args); return check(args) }
   const freshDocs = [...skillDocs, freshFix]
-  const fresh = check({ tamper: clone(), docs: freshDocs, root: [{ name: 'README.md', text: freshText }] })
+  const fresh = seen({ tamper: clone(), docs: freshDocs, root: [{ name: 'README.md', text: freshText }] })
   clause('clause 1sf — a skill added later is a skill name the moment its SKILL.md exists', one(fresh, 'skill-roster:') && fresh[0].includes('(doctrine-zeta-probe, doctrine-code, doctrine-debug)'), JSON.stringify(fresh))
   const dottedFix = { name: 'doctrine-v2.0/SKILL.md', text: '# v2' }
   const dottedText = 'Use doctrine-v2x0, doctrine-code and doctrine-debug.'
   const dottedDocs = [...skillDocs, dottedFix]
-  const dotted = check({ tamper: clone(), docs: dottedDocs, root: [{ name: 'README.md', text: dottedText }] })
+  const dotted = seen({ tamper: clone(), docs: dottedDocs, root: [{ name: 'README.md', text: dottedText }] })
   clause('clause 2sf — a skill name is matched literally, so a dot in it matches only a dot', dotted.length === 0, JSON.stringify(dotted))
   const echoLine = 'This guard is per-check and no single fixture anywhere covers the whole class of them.'
   const rootNotEchoed = withDocs([{ name: 'CLAUDE.md', text: echoLine }], [{ name: 'doctrine/notes.md', text: echoLine }])
@@ -1065,17 +1077,21 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
     'node_modules/x/plugin.json': JSON.stringify({ description: 'Dependency.' }),
     '.scratch/copy/plugin.json': JSON.stringify({ description: 'Ignored copy.' }),
     'gone/plugin.json': null,
+    'new/plugin.json': JSON.stringify({ description: 'Not yet staged.' }),
   }
   const readFake = (rel) => MANIFESTS[rel] ?? null
-  const tracked = ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.github/extra/plugin.json', 'docs/guide/plugin.json', 'gone/plugin.json', 'README.md']
+  const tracked = ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.github/extra/plugin.json', 'docs/guide/plugin.json', 'gone/plugin.json', 'node_modules/x/plugin.json', 'README.md']
+  const untracked = ['new/plugin.json'], ignored = ['.scratch/copy/plugin.json']
+  // Answers like git: --cached lists tracked files, --others adds untracked ones, and --exclude-standard
+  // keeps the ignored ones out of what --others adds.
   const fakeGit = (args) => args[0] === 'rev-parse' ? { status: 0, stdout: '/repo\n' }
-    : { status: 0, stdout: [...tracked, ...(args.includes('--exclude-standard') ? [] : ['.scratch/copy/plugin.json'])].join('\0') }
+    : { status: 0, stdout: [...(args.includes('--cached') ? tracked : []), ...(args.includes('--others') ? [...untracked, ...(args.includes('--exclude-standard') ? [] : ignored)] : [])].join('\0') }
   const gitSys = { git: fakeGit, realpath: (p) => p, exists: () => true, readdir: () => [] }
   const fromGit = rootManifests('/repo', gitSys, readFake).map((d) => `${d.name}=${d.text}`)
-  const WANT = ['.claude-plugin/plugin.json description=Top.', '.claude-plugin/marketplace.json plugins[0] description=Entry zero.', '.claude-plugin/marketplace.json plugins[1] description=Entry one.', '.github/extra/plugin.json description=Hidden folder.', 'docs/guide/plugin.json description=Under docs.']
-  clause('clause 1sh — at a checkout\'s top, manifests come from git\'s tracked and unignored files: a hidden folder and docs/ read, an ignored copy and a deleted file not, top-level and plugins[] descriptions only',
+  const WANT = ['.claude-plugin/plugin.json description=Top.', '.claude-plugin/marketplace.json plugins[0] description=Entry zero.', '.claude-plugin/marketplace.json plugins[1] description=Entry one.', '.github/extra/plugin.json description=Hidden folder.', 'docs/guide/plugin.json description=Under docs.', 'new/plugin.json description=Not yet staged.']
+  clause('clause 1sh — at a checkout\'s top, manifests come from git\'s tracked and unignored files: a hidden folder, docs/ and a new unstaged manifest read, an ignored copy, a deleted file and node_modules not, top-level and plugins[] descriptions only',
     JSON.stringify(fromGit) === JSON.stringify(WANT), JSON.stringify(fromGit))
-  const TREE = { '/a': ['.git', 'node_modules', 'nested', 'p', 'plugin.json'], '/a/nested': ['.git', 'plugin.json'], '/a/p': ['plugin.json'], '/a/node_modules': ['plugin.json'] }
+  const TREE = { '/a': ['.git', 'node_modules', 'nested', 'p', 'plugin.json'], '/a/.git': ['plugin.json'], '/a/nested': ['.git', 'plugin.json'], '/a/p': ['plugin.json'], '/a/node_modules': ['plugin.json'] }
   const walkSys = (gitOk, hasGit) => ({
     git: () => ({ status: gitOk ? 0 : 128, stdout: '/elsewhere\n' }), realpath: (p) => p,
     exists: (p) => (p === '/a/.git' && hasGit) || p === '/a/nested/.git',
@@ -1091,12 +1107,13 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
   // clauses above ran, never on copies and never through the checker.
   const SEPS = /^[\s,()[\]`/]*(?:(?:and|or)[\s,()[\]`/]*)?$/
   clause('clause 3sc — each count trip row really holds its expected match, number then noun, and each quiet row really holds its near-miss',
-    COUNT_TRIPS.every(([text, said]) => text.replace(/\*\*/g, '').replace(/\r?\n/g, ' ').includes(said) && /^\S+ (skills|wrappers)$/.test(said)) &&
+    COUNT_TRIPS.every(([text, said]) => text.replace(/\*\*/g, '').replace(/\r?\n/g, ' ').includes(said) && new RegExp(`^(?:${WORDS.join('|')}|\\d+) (?:skills|wrappers)$`).test(said)) &&
     COUNT_QUIET.every(([text, near]) => near.test(text)),
     'a trip row that lacks its match, or a quiet row that lacks its near-miss, proves nothing')
   clause('clause 3sd — each roster trip row really holds its run, three or more supplied skill names with only separators between, and each quiet row really holds its near-miss',
-    ROSTER_TRIPS.every(([text, run]) => text.includes(run) && run.match(/doctrine-[a-z]+/g).length >= 3 && run.match(/doctrine-[a-z]+/g).every((n) => SKILL_NAMES.includes(n)) &&
-      run.split(/(?:doctrine:)?doctrine-[a-z]+/).slice(1, -1).every((g) => SEPS.test(g))) &&
+    ROSTER_TRIPS.every(([text, run]) => text.includes(run) && run.match(/doctrine(?:-[a-z]+)?/g).filter((n) => n !== 'doctrine' || !/doctrine:/.test(run)).length >= 3 &&
+      run.replace(/doctrine:/g, '').match(/doctrine(?:-[a-z]+)?/g).every((n) => SKILL_NAMES.includes(n)) &&
+      run.replace(/doctrine:/g, '').split(/doctrine(?:-[a-z]+)?/).slice(1, -1).every((g) => SEPS.test(g))) &&
     ROSTER_QUIET.every(([text, near]) => near.test(text)),
     'a trip row that is not a run, or a quiet row that is one, makes its clause pass for the wrong reason')
   clause('clause 3se — the location fixtures really sit where clause 1sd says: the hub SKILL.md, a sidecar beside a SKILL.md, a skill SKILL.md, CLAUDE.md and a manifest description',
@@ -1105,12 +1122,14 @@ export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATIO
     hubFix.text.split('\n')[2].includes('`doctrine-backup`') && /four skills/.test(sidecarFix.text),
     'a location fixture moved to another file would let a rule that skips that file pass clause 1sd')
   clause('clause 3sf — the fresh and dotted skills really are among the documents check() was handed, and each text really names what its clause says',
-    freshDocs.includes(freshFix) && !SKILL_NAMES.includes('doctrine-zeta-probe') && freshText.includes('doctrine-zeta-probe') &&
-    dottedDocs.includes(dottedFix) && dottedText.includes('doctrine-v2x0') && !dottedText.includes('doctrine-v2.0'),
+    handed.length === 2 && handed[0].docs.includes(freshFix) && handed[0].root[0].text === freshText && !SKILL_NAMES.includes('doctrine-zeta-probe') && freshText.includes('doctrine-zeta-probe') &&
+    handed[1].docs.includes(dottedFix) && handed[1].root[0].text === dottedText && dottedFix.name === 'doctrine-v2.0/SKILL.md' && dottedText.includes('doctrine-v2x0') && !dottedText.includes('doctrine-v2.0'),
     'a fixture left out of the documents check() saw proves nothing about it')
-  clause('clause 3sh — the fake tree really holds an ignored copy, a deleted manifest, a userConfig description and a dependency manifest, which the wanted list leaves out',
+  clause('clause 3sh — the fake tree really holds an ignored copy, a deleted manifest, a userConfig description, a listed dependency manifest and a manifest inside .git, which the wanted lists leave out, and a new unstaged manifest, which they keep',
     tracked.includes('gone/plugin.json') && MANIFESTS['gone/plugin.json'] === null && /Fourteen skills/.test(MANIFESTS['.claude-plugin/plugin.json']) &&
-    !tracked.includes('.scratch/copy/plugin.json') && !WANT.some((w) => /Fourteen|Dependency|Ignored|gone/.test(w)) && TREE['/a/node_modules'].includes('plugin.json') && TREE['/a/nested'].includes('.git'),
+    ignored.includes('.scratch/copy/plugin.json') && tracked.includes('node_modules/x/plugin.json') && untracked.includes('new/plugin.json') && !tracked.includes('new/plugin.json') &&
+    !WANT.some((w) => /Fourteen|Dependency|Ignored|gone/.test(w)) && WANT.some((w) => /Not yet staged/.test(w)) &&
+    TREE['/a/node_modules'].includes('plugin.json') && TREE['/a/nested'].includes('.git') && TREE['/a/.git'].includes('plugin.json'),
     'a fake tree without the cases it claims would make clauses 1sh and 1si pass for the wrong reason')
 
   return bad ? 1 : 0

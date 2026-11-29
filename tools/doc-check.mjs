@@ -123,12 +123,14 @@
 // The selftest holds one table of what each rule must catch and one of what it must pass; this
 // paragraph is written from them. A count is a number, in words up to twenty or in digits, never the
 // tail of a version or of a hyphenated compound, then `skills` or `wrappers` as a whole word (not
-// "skills-based" or "skills/x.md"), with only spaces or one line break between, never out of a
-// heading's line, emphasis ignored and every code span skipped. So "fifteen doctrine skills", a count
+// "skills-based", "skills/x.md" or "skills/*"), with only spaces or one line break between, never out
+// of a heading's line (hashes then a space, after any list or quote markers, so "#123" is not one),
+// emphasis ignored, a list marker never read as emphasis, and every code span skipped (a backtick run
+// no backslash escapes, closed by a run of the same length within its paragraph). So "fifteen doctrine skills", a count
 // whose number or noun sits in a code span and a count in any other words pass, and "run two skills at
 // a time" trips and is reworded. A roster is a run of three or more skill names, backticked or bare,
-// `doctrine:`- or `/doctrine:`-prefixed or not, each a whole name (not "doctrine-audit.md" or
-// "doctrine:external"), with only commas, `and`, `or`, spaces, round or square brackets and at most one
+// `doctrine:`- or `/doctrine:`-prefixed or not, each a whole name (not "doctrine-audit.md",
+// "doctrine-audit/*.md" or "doctrine:external"), with only commas, `and`, `or`, spaces, round or square brackets and at most one
 // line break between them, never out of a heading's line; names each with its own verb, a bulleted list
 // or table one name per line, names on either side of a blank line, and a name after another
 // namespace's colon pass. A skill name is a folder holding a SKILL.md, so nothing here lists them.
@@ -549,7 +551,13 @@ function checkSpanMarkers(sources) {
 // A number, never the tail of a version (3.0.0) or of a compound (twenty-five), then skills or wrappers
 // with only spaces or one line break between, and the noun a whole word, not the head of
 // "skills-based" or "skills/x.md": "Phase two validates skills" is not a count.
-const COUNT = /(?<![\w.-])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?:skills|wrappers)(?![\w-]|[./]\w)/gi
+const COUNT = /(?<![\w.-])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?:skills|wrappers)(?![\w-]|[./]\S)/gi
+// A heading's line: hashes then a space or the line's end, after any list or quote markers, so "#123"
+// is not one and "- ## Step 2" is.
+const HEADING = /^[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]+)*#{1,6}(?:[ \t]|$)/
+// A code span: a backtick run no backslash escapes, closed by a run of the same length, never across a
+// blank line.
+const CODE_SPAN = /(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g
 // What may stand between two names of one roster: separators, and at most one line break.
 const rosterGap = (g) => /^[\s,()[\]]*(?:\b(?:and|or)\b)?[\s,()[\]]*$/.test(g) && (g.match(/\n/g) || []).length <= 1
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -561,7 +569,7 @@ const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     fences and comments come out first, their line breaks kept so the lines named are exact. */
 function checkSkillCounts(sources) {
   const names = [...new Set(sources.map((s) => s.name.match(/^([^/]+)\/SKILL\.md$/)?.[1]).filter(Boolean))]
-  const nameAt = names.length && new RegExp('`?/?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).map(literal).join('|') + ')(?![\\w-]|[.:/]\\w)`?', 'g')
+  const nameAt = names.length && new RegExp('`?/?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).map(literal).join('|') + ')(?![\\w-]|[.:/]\\S)`?', 'g')
   const findings = []
   for (const src of sources) {
     const text = prose(src.text.replace(/<!--[\s\S]*?-->/g, (m) => CUT + m.replace(/[^\n]/g, '')))
@@ -570,10 +578,12 @@ function checkSkillCounts(sources) {
     // For the count alone, emphasis goes, so `nine **wrappers**` reads as the count it is, and every code
     // span, of any backtick run and across a line, becomes a run of marks that is neither space nor word,
     // since a command is not prose; only `*` and `_` go and line breaks stay, so the lines named are exact.
-    const counted = text.replace(/(`+)[\s\S]*?\1/g, (s) => s.replace(/[^\n]/g, HOLD)).replace(/[*_]/g, '')
+    // A list marker at a line's start is marked before emphasis goes, so "2" then "* Skills" stays two lines' words.
+    const counted = text.replace(CODE_SPAN, (s) => s.replace(/[^\n]/g, HOLD)).replace(/^([ \t>]*)[*+-](?=[ \t])/gm, `$1${HOLD}`).replace(/[*_]/g, '')
     for (const m of counted.matchAll(COUNT)) {
       // A count may wrap onto the next line, never out of a heading's line.
-      if (m[0].includes('\n') && /^\s*#/.test(lineAt(counted, m.index))) continue
+      // The heading test reads the number's line in `text`, since `counted` has marked its list markers.
+      if (m[0].includes('\n') && HEADING.test(text.split('\n')[lineOf(m.index, counted) - 1])) continue
       findings.push(`skill-count: ${src.name}:${lineOf(m.index, counted)} says "${m[0].replace(/\s+/g, ' ')}" — a hand-written count of skills goes stale when one is added; say what they do, not how many there are`)
     }
     if (!nameAt) continue
@@ -582,7 +592,7 @@ function checkSkillCounts(sources) {
     for (let i = 0; i < hits.length;) {
       let j = i
       // A run may wrap onto the next line, never out of a heading's line.
-      const joins = (a, b) => { const g = text.slice(a.index + a[0].length, b.index); return rosterGap(g) && !(g.includes('\n') && /^\s*#/.test(lineAt(text, a.index))) }
+      const joins = (a, b) => { const g = text.slice(a.index + a[0].length, b.index); return rosterGap(g) && !(g.includes('\n') && HEADING.test(lineAt(text, a.index))) }
       while (j + 1 < hits.length && joins(hits[j], hits[j + 1])) j++
       const run = [...new Set(hits.slice(i, j + 1).map((m) => m[1]))]
       if (run.length >= ROSTER_IN_ONE_SENTENCE) {
