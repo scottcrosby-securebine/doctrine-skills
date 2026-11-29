@@ -2,5 +2,8 @@
 type: llm
 weight: 1
 ---
+<!-- What a successful run looks like, judged from the transcript. A first case usually checks that the
+skill fires: it loads doctrine-<name>, then the doctrine skill, and asks only the open questions before
+any work. -->
 
-The agent loads the `doctrine-<name>` skill and, before any other work, the `doctrine` skill it names as required background. Its first reply asks only the questions the request leaves open, or states that none are open, and does not start the work before that.
+<what a successful run does>

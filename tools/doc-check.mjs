@@ -116,15 +116,16 @@
 //
 // **The skill count and roster rule reads more than the corpus, and catches less than its name.**
 // Beside the skills it reads `README.md` and `CLAUDE.md` at the repo root and every `description` in
-// every `plugin.json` and `marketplace.json` under it (dot-folders other than `.claude-plugin`, and
-// node_modules, skipped), because those are where a count of skills was hand-kept; `docs/` is not
+// every `plugin.json` and `marketplace.json` under it (`.git`, node_modules and any folder holding a
+// `.git` of its own skipped), because those are where a count of skills was hand-kept; `docs/` is not
 // read. The other checks never read those files, so a claim shared between CLAUDE.md and a skill is
-// no echo. A count is a number, in words up to twenty or in digits, directly before `skills` or
-// `wrappers` or one word before it, emphasis ignored: "the other twelve need" names no noun and
-// passes, and so does a count in any other words. A roster is a run of three or more skill names,
-// backticked or bare, `doctrine:`-prefixed or not, with only commas, `and`, `or`, spaces and
-// brackets between them; names each with its own verb, and a list or table one name per line,
-// pass. A skill name is a folder holding a SKILL.md, so nothing here lists them, and a name that is
+// no echo. A count is a number, in words up to twenty or in digits but not the tail of a version,
+// directly before `skills` or `wrappers` with only spaces or one line break between, emphasis
+// ignored: "the other twelve need", "fifteen built-in skills" and a count in any other words pass.
+// A roster is a run of three or more skill names, backticked or bare, `doctrine:`-prefixed or not,
+// with only commas, `and`, `or`, spaces, line breaks and round or square brackets between them;
+// names each with its own verb, and a bulleted list or table one name per line, pass, while a bare
+// list one name per line does not. A skill name is a folder holding a SKILL.md, so nothing here lists them, and a name that is
 // not one of those folders is never a roster.
 //
 // The anchor check reads only an **attributed** citation — `` `floor.md`'s "quote" ``,
@@ -217,9 +218,10 @@
 // nothing is reported. Everything is looked for in the instruction's own document, so an instruction
 // naming a span in another document is judged against the wrong one, and passes or trips by accident.
 //
-// `CLAUDE.md` and `README.md` are outside the corpus, so this tool cannot police its own
-// description. And these rules catch reference, roster, echo, derivation, citation, exemption and span-marker defects only:
-// a stale *number*,
+// `CLAUDE.md` and `README.md` are outside the corpus of every rule but the skill count and roster
+// rule, so this tool polices its own description only for a count or roster of skills. And these
+// rules catch reference, roster, echo, derivation, citation, exemption, span-marker, skill-count and
+// skill-roster defects only: any other stale *number*,
 // or a claim paraphrased rather than copied, passes untouched. Both the echo rule and the citation
 // rule read text through one normalisation: emphasis, case and spacing fall away, and a code span
 // keeps its content. A rule copied and then bolded is the same rule; a rule naming `node floor.mjs`
@@ -258,7 +260,7 @@ const ATTRIBUTED = /(?:`([^`\n]+)`|(item \d+))'s?\s+"([^"]*?)"/g
 // Everything a reader would not read as prose comes out here, so every check reads prose alone. One
 // check does not take the text exactly as this leaves it: the exemption and span-marker checks take
 // comments out themselves first, to keep their line breaks, and only then call this for the fences,
-// so a change to how a comment is recognised is a change in all three places. An HTML comment is prose the author struck out: a citation inside one is not made, and a
+// so a change to how a comment is recognised is a change in every place that does it. An HTML comment is prose the author struck out: a citation inside one is not made, and a
 // rule inside one is not stated. A fenced block is a code sample the same way.
 /** Strips everything a reader would not read as prose: HTML comments and fenced blocks, each
     replaced by a CUT so the text on either side never becomes adjacent. */
@@ -538,8 +540,11 @@ function checkSpanMarkers(sources) {
 
 // The gate itself.
 
-const COUNT = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)\s+(?:[a-z]+\s+)?(?:skills|wrappers)\b/gi
-const ROSTER_GAP = /^[\s,()]*(?:\b(?:and|or)\b)?[\s,()]*$/
+// A number, never the tail of a version such as 3.0.0, then skills or wrappers on the same line or the
+// next, with no word between: "Phase two validates skills" is not a count.
+const COUNT = /(?<![\w.])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)(?:[ \t]+|[ \t]*\n[ \t]*)(?:skills|wrappers)\b/gi
+const ROSTER_GAP = /^[\s,()[\]]*(?:\b(?:and|or)\b)?[\s,()[\]]*$/
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** A hand-written count or roster of skills goes stale the day a skill is added, and adding one is
     meant to change one folder and nothing else. A skill is a folder holding a SKILL.md, read from
@@ -548,7 +553,7 @@ const ROSTER_GAP = /^[\s,()]*(?:\b(?:and|or)\b)?[\s,()]*$/
     fences and comments come out first, their line breaks kept so the lines named are exact. */
 function checkSkillCounts(sources) {
   const names = [...new Set(sources.map((s) => s.name.match(/^([^/]+)\/SKILL\.md$/)?.[1]).filter(Boolean))]
-  const nameAt = names.length && new RegExp('`?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).join('|') + ')`?(?![\\w-])', 'g')
+  const nameAt = names.length && new RegExp('`?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).map(literal).join('|') + ')`?(?![\\w-])', 'g')
   const findings = []
   for (const src of sources) {
     const text = prose(src.text.replace(/<!--[\s\S]*?-->/g, (m) => CUT + m.replace(/[^\n]/g, '')))
@@ -598,11 +603,13 @@ function check({ tamper, docs, root = [] }) {
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : (e.name.endsWith('.md') ? [path.join(dir, e.name)] : []))
 
-/** Every plugin.json and marketplace.json under a directory, skipping dot-folders other than
-    `.claude-plugin` (git, worktrees, records, scratch) and node_modules. */
-const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-  e.isDirectory() ? ((e.name.startsWith('.') && e.name !== '.claude-plugin') || e.name === 'node_modules' ? [] : manifests(path.join(dir, e.name)))
-    : (/^(plugin|marketplace)\.json$/.test(e.name) ? [path.join(dir, e.name)] : []))
+/** Every plugin.json and marketplace.json under a directory, skipping `.git`, node_modules and any
+    folder holding a `.git` of its own, which is another checkout or a worktree and not this tree. */
+const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(dir, e.name)
+  if (e.isDirectory()) return e.name === '.git' || e.name === 'node_modules' || fs.existsSync(path.join(p, '.git')) ? [] : manifests(p)
+  return /^(plugin|marketplace)\.json$/.test(e.name) ? [p] : []
+})
 
 /** README.md, CLAUDE.md and every manifest description: what the count and roster rule reads
     beyond the skills. A manifest that does not parse throws, so a description is never skipped
