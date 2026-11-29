@@ -108,4 +108,4 @@ If you see one of these, the run has left its own rules:
 - Hypothesis waves keep failing, nobody counts them, and you are never asked whether to go on.
 - `matts-code-review` runs against `main` and re-files findings from work that shipped long ago.
 
-The specification is [`skills/doctrine-debug/SKILL.md`](../../skills/doctrine-debug/SKILL.md). Where this page and it disagree, trust the specification.
+The specification is [`plugins/doctrine/skills/doctrine-debug/SKILL.md`](../../plugins/doctrine/skills/doctrine-debug/SKILL.md). Where this page and it disagree, trust the specification.

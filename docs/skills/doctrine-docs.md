@@ -112,4 +112,4 @@ Signs a run went wrong:
 - A correct "stale" claim was rewritten.
 - CLAUDE.md or AGENTS.md changed with nothing flagging it.
 
-The specification is [`skills/doctrine-docs/SKILL.md`](../../skills/doctrine-docs/SKILL.md). Where this page and it disagree, trust the specification.
+The specification is [`plugins/doctrine/skills/doctrine-docs/SKILL.md`](../../plugins/doctrine/skills/doctrine-docs/SKILL.md). Where this page and it disagree, trust the specification.

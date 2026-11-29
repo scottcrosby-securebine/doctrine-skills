@@ -159,4 +159,4 @@ Signs a run has gone wrong:
 - Lenses were invented to reach two dry rounds.
 - `matts-code-review` was pointed at `main` and re-filed findings from fix phases that already closed.
 
-The specification is [`skills/doctrine-audit/SKILL.md`](../../skills/doctrine-audit/SKILL.md). Where this page and the specification disagree, trust the specification.
+The specification is [`plugins/doctrine/skills/doctrine-audit/SKILL.md`](../../plugins/doctrine/skills/doctrine-audit/SKILL.md). Where this page and the specification disagree, trust the specification.

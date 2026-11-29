@@ -48,7 +48,7 @@ pushes or opens a PR only if that is your documented norm or you asked for one. 
 to a file as it goes, so a run that is interrupted or compacted resumes from disk rather than from
 whatever the conversation still remembers.
 
-**Hooks.** On Claude Code the plugin also adds hooks to every session, listed in `hooks/hooks.json`:
+**Hooks.** On Claude Code the `doctrine-runtime` plugin also adds hooks to every session, listed in `hooks/hooks.json`:
 the seat panes (`dctr-seat.mjs`), the restore after `/clear` (`dctr-restore.mjs`), the context gauge
 (`dctr-gauge.mjs`), auto-cycle (`dctr-cycle.mjs`, which starts `dctr-typer.mjs`), the prompt gate
 (`dctr-promptgate.mjs`), the round guard (`dctr-roundguard.mjs`) and the orchestrator's write guard
@@ -331,7 +331,7 @@ Claude Code's own `/code-review`. This plugin does not bundle it.
 
 ## Requirements
 
-**Every skill but those below needs nothing installed** beyond `node` on your `PATH`, which the plugin's hooks run under. `doctrine-gauntlet` judges rendered pages, so it
+**Every skill but those below needs only the `doctrine-runtime` plugin** and `node` on your `PATH`, which its hooks and `dctr` command run under. Claude Code installs `doctrine-runtime` with the skills, and on Codex you add it and run its install, as [Install](#install) gives. `doctrine-gauntlet` judges rendered pages, so it
 needs a browser, and without one its harness refuses to run rather than report a pass.
 `doctrine-pane` needs [herdr](https://herdr.dev) 0.8.2 or later or Herdr.app, and outside a pane of either its launcher refuses. In Herdr.app (herdr-core) it also needs python3.
 `doctrine-orchestrate` needs herdr too, with every session of the run in a herdr pane, and runs on Claude Code only in a repo carrying `docs/PROJECT.md`: without herdr it refuses to start a run and says why.
@@ -347,7 +347,7 @@ Auto-cycle is off by default and switched on per phase in its record. Using it n
 once: herdr, with the session running in a herdr pane and herdr's Claude integration installed
 (`herdr integration install claude`); auto-compaction off, with the `Auto-compact` row in `/config`, since the phase resets by `/clear` and a compaction
 mid-phase discards the session's context and the gauge's reading; and the statusline bridge, installed
-with `node <plugin-root>/hooks/dctr-bridge.mjs install` and re-run after every plugin update. [docs/requirements.md](docs/requirements.md#auto-cycle-setup) says what each one
+with `node ~/.claude/plugins/cache/doctrine-skills/doctrine-runtime/<version>/hooks/dctr-bridge.mjs install` and re-run after every plugin update. [docs/requirements.md](docs/requirements.md#auto-cycle-setup) says what each one
 does, and [docs/watching-a-run.md](docs/watching-a-run.md) gives the `$autocycle` sidebar row that shows
 whether it is cycling or paused.
 
@@ -362,8 +362,8 @@ On Claude Code the plugin also draws the doctrine band, one line above the promp
 session's kickoff reaches is Open or Blocked: the phase, its state, the last round, the round alarm
 count, how many subagents are out, and what is waiting on you. Green is a live phase with nothing owed,
 bold magenta is owed to you, cyan is subagents out, and grey is labels and counts. It reads the record
-every five seconds and draws nothing in a session with no live phase. The `Doctrine band` row in
-`/config` turns it off. Codex has no band.
+every five seconds and draws nothing in a session with no live phase. The `Doctrine band` row under
+`doctrine-runtime` in `/config` turns it off. Codex has no band.
 
 ## Limits
 
@@ -371,7 +371,7 @@ These rules came out of real work, and the failures behind them are ones this au
 third-party benchmark, and the three examples are anonymized, so you cannot check them yourself.
 Defects found and not yet fixed are in [`docs/known-issues.md`](docs/known-issues.md).
 
-The specification is [`skills/doctrine/SKILL.md`](skills/doctrine/SKILL.md), the file the agent
+The specification is [`plugins/doctrine/skills/doctrine/SKILL.md`](plugins/doctrine/skills/doctrine/SKILL.md), the file the agent
 actually loads, so trust it over this page wherever the two disagree. How the work is checked, and
 what those checks cannot reach, are in [docs/how-this-is-tested.md](docs/how-this-is-tested.md).
 

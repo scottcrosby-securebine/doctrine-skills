@@ -133,7 +133,7 @@ The floor runs on the integrated page every round, in both modes:
 
 Print is a floor surface too, and the red team is the one that checks it. Performance is measured only where the project has the tooling. Otherwise it is reported as unmeasured, never as a pass. A bound system's minimum that is stricter than the floor binds ahead of it. One that is looser loses to the floor and is escalated to you, never built.
 
-A width of 2560 is rendered because type set at fixed pixel sizes stays frozen while the layout keeps growing. Seven rounds at narrower widths once passed a page whose nav links were 13px at every resolution. Target size is measured on the region that takes a pointer, not the painted box. A link inline in a sentence is exempt. An undersized control fails when crowded, and an isolated one goes to the critic. A component that clips its own content inside a scroll container is a defect at 1440 or wider, unless it is a carousel by design. The exact thresholds are in [`floor.md`](../../skills/doctrine-gauntlet/floor.md).
+A width of 2560 is rendered because type set at fixed pixel sizes stays frozen while the layout keeps growing. Seven rounds at narrower widths once passed a page whose nav links were 13px at every resolution. Target size is measured on the region that takes a pointer, not the painted box. A link inline in a sentence is exempt. An undersized control fails when crowded, and an isolated one goes to the critic. A component that clips its own content inside a scroll container is a defect at 1440 or wider, unless it is a carousel by design. The exact thresholds are in [`floor.md`](../../plugins/doctrine/skills/doctrine-gauntlet/floor.md).
 
 ### Running the harness
 
@@ -174,7 +174,7 @@ The run still opens the first render and looks at it before dispatching any crit
 
 ## A round as a script
 
-One fused-gate round can run as a journaled, crash-resumable script, `harness/round.workflow.mjs`. It holds the dispatch order and counter arithmetic, and no brief text. The orchestrator assembles every prompt as the briefs require and passes them in. [`workflow.md`](../../skills/doctrine-gauntlet/workflow.md) defines the arguments and what each agent must return. Pure gauntlet runs in prose.
+One fused-gate round can run as a journaled, crash-resumable script, `harness/round.workflow.mjs`. It holds the dispatch order and counter arithmetic, and no brief text. The orchestrator assembles every prompt as the briefs require and passes them in. [`workflow.md`](../../plugins/doctrine/skills/doctrine-gauntlet/workflow.md) defines the arguments and what each agent must return. Pure gauntlet runs in prose.
 
 Two runners exist. The deciding factor is the round's red team, the one call that must reach the other model family:
 
@@ -249,4 +249,4 @@ These failures arrive with no alarm attached. Watch for them in the report.
 
 How the harness is tested, and what those tests cannot reach, is in [how this is tested](../how-this-is-tested.md) and [the generality fixtures](../../fixtures/README.md). The hub's page is [doctrine](doctrine.md), and the project overview is the [README](../../README.md).
 
-The specification is [`skills/doctrine-gauntlet/SKILL.md`](../../skills/doctrine-gauntlet/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-gauntlet/SKILL.md`](../../plugins/doctrine/skills/doctrine-gauntlet/SKILL.md). Trust it over this page wherever the two disagree.

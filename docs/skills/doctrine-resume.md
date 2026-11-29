@@ -116,4 +116,4 @@ A session memory file at the repo root, normally the one `doctrine-backup` write
 
 The resume itself needs nothing more. Auto-cycle, which clears the session and types the resume line for you, needs herdr on both hosts, with the session running in a herdr pane; outside one the cycle pauses instead of clearing. On Claude Code it also needs the one-time setup [docs/requirements.md](../requirements.md#auto-cycle-setup) gives: herdr's Claude integration, auto-compaction off, and the statusline bridge. On Codex the restore hook and auto-cycle run once the doctrine hooks are installed ([the README's Install section](../../README.md#install) gives the command, under Codex CLI). Codex cannot turn automatic compaction off, so there the `tier` on the record's `auto-cycle: on` line must be low enough that the gauge warns before Codex compacts.
 
-The specification is [`skills/doctrine-resume/SKILL.md`](../../skills/doctrine-resume/SKILL.md); trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-resume/SKILL.md`](../../plugins/doctrine/skills/doctrine-resume/SKILL.md); trust it over this page wherever the two disagree.

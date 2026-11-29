@@ -1,6 +1,6 @@
 # What runs on your machine
 
-The plugin is mostly markdown. It also ships node scripts under [`hooks/`](../hooks/). This page lists each one: what runs it, when, and what it touches. It is written from each script's header comment, checked against its code. Every script needs node and the standard Unix tools a POSIX system ships (`sh`, `env`, `cat`, `find`, `ps` and the like). An entry names anything beyond those, such as git, bash, herdr or a host's CLI. Each script also keeps its own small state files, locks and log lines under the system temp folder (`$TMPDIR`), a session's `hook.log` among them. An entry names the main files it writes, not every lock, marker or log beside them; the orchestration scripts keep theirs in the run's folder. Two reach past your machine's files and processes: the status page server, which listens on loopback unless you give it another host, and the doctor, which drives your installed Claude Code and Codex through real model turns.
+The skills are markdown, in the `doctrine` plugin. The node scripts under [`hooks/`](../hooks/) ship in the `doctrine-runtime` plugin, which also ships [`bin/dctr`](../bin/dctr), the command that runs them by name. This page lists each one: what runs it, when, and what it touches. It is written from each script's header comment, checked against its code. Every script needs node and the standard Unix tools a POSIX system ships (`sh`, `env`, `cat`, `find`, `ps` and the like). An entry names anything beyond those, such as git, bash, herdr or a host's CLI. Each script also keeps its own small state files, locks and log lines under the system temp folder (`$TMPDIR`), a session's `hook.log` among them. An entry names the main files it writes, not every lock, marker or log beside them; the orchestration scripts keep theirs in the run's folder. Two reach past your machine's files and processes: the status page server, which listens on loopback unless you give it another host, and the doctor, which drives your installed Claude Code and Codex through real model turns.
 
 ## Scripts the hooks run
 
@@ -31,7 +31,7 @@ Four modules are only imported by the others: `dctr-lib.mjs` (the decisions), `d
 
 ## Scripts a skill tells a run to invoke
 
-The agent runs these as commands when a skill tells it to. The skill named beside each is where to read when and why.
+The agent runs these as commands when a skill tells it to, each through its `dctr` subcommand: `dctr gate` runs `dctr-gate.mjs`, `dctr token` runs `dctr-token.mjs`, and so on. `bin/dctr` is a node script that runs the named subcommand's script with the arguments after it and exits with that script's code. On Claude Code it is on the Bash tool's PATH through the runtime plugin's `bin/`, and on Codex `dctr codex install` copies it. The skill named beside each script is where to read when and why.
 
 | Script | Named by | What it does |
 |---|---|---|
@@ -44,7 +44,7 @@ The agent runs these as commands when a skill tells it to. The skill named besid
 | `dctr-send.mjs` | `doctrine-orchestrate`, `doctrine-project` | Carries messages between the sessions of an orchestrated run. `send` holds a message for a lane and nudges its pane through herdr. `report` writes to the orchestrator's inbox. `wake` clears and resumes, or nudges, a stopped session, and uses git to check that its handoff has landed. `wake-all` restarts each session an account-wide usage limit stopped, so the new process holds the login you rolled to, and then wakes it. |
 | `dctr-lanewatch.mjs` | `doctrine-orchestrate` | The lane watcher. It runs in a pane of its own, reads every lane's pane, logs each new fact to the run's `events.log`, and shows a herdr notification for a usage limit or a stalled orchestrator. Its own pane prints each new line as it logs it and marks the ones that wait on you. It never types into a pane. |
 | `dctr-notify.mjs` | the Codex reference | On Codex, which has no notification tool, it shows the orchestrator's auto-cycle pause as one herdr notification. Outside herdr it does nothing. |
-| `dctr-codex.mjs` | the Codex reference, `doctrine-pane` | `install` copies the hooks into your Codex home and registers them in its `hooks.json` and `config.toml`. Re-run it after every plugin update. |
+| `dctr-codex.mjs` | the Codex reference, `doctrine-pane` | `install` copies the hooks into your Codex home, copies `bin/dctr` to `<CODEX_HOME>/doctrine/bin/dctr`, and registers the hooks in its `hooks.json` and `config.toml`. Re-run it after every plugin update. |
 
 ## Scripts you run by hand
 

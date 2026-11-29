@@ -120,4 +120,4 @@ If you see any of these, stop the run and ask why:
 - By the third loop the anchor and the counters exist only in the conversation, not on disk.
 - Sections were drafted by parallel agents and stitched together.
 
-The hub's page is [doctrine.md](doctrine.md). The specification is [`skills/doctrine-write/SKILL.md`](../../skills/doctrine-write/SKILL.md). Where this page and the specification disagree, trust the specification.
+The hub's page is [doctrine.md](doctrine.md). The specification is [`plugins/doctrine/skills/doctrine-write/SKILL.md`](../../plugins/doctrine/skills/doctrine-write/SKILL.md). Where this page and the specification disagree, trust the specification.

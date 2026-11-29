@@ -27,7 +27,7 @@ The connect command is not the agent's to invent. The plugin carries no knowledg
 
 ## How a session runs
 
-The launcher is `node <plugin-root>/hooks/dctr-pane.mjs`, where `<plugin-root>` is two directories above the skill's own directory. It has six commands:
+The launcher is `dctr pane`. It has six commands:
 
 ```text
 open    <label> [<tee-file>] <connect-command>
@@ -93,7 +93,7 @@ There is no weaker version of the skill. When `open` refuses because the session
 
 ## An example
 
-This shows the shape of a session, not a recorded one. `pane` stands for `node <plugin-root>/hooks/dctr-pane.mjs`.
+This shows the shape of a session, not a recorded one. `pane` stands for `dctr pane`.
 
 You say: "pop a pane and ssh into the edge switch, I want to watch." The agent finds the connect command in the project's inventory and gives an explicit transcript path, because the label `edge` was used before.
 
@@ -129,7 +129,7 @@ If you then type a command yourself, the agent's next `type` is refused with `` 
 - In Herdr.app, python3, which types the text and presses Enter. `open`, `type` and `enter` refuse without it. In herdr nothing needs it.
 - A session id, `CLAUDE_CODE_SESSION_ID` or Codex's `CODEX_SESSION_ID`, so the pane counts against the same cap and lock as seats and gates. Without one `open` refuses.
 - Not a contained session: with `DCTR_VIEW_REQUEST_DIR` set, `open`, `type` and `enter` refuse, because a pane is a process on the host.
-- On Codex in a herdr TUI pane, the doctrine hooks, which you install yourself with `node <plugin-root>/hooks/dctr-codex.mjs install`. That install lets a command in Codex's sandbox reach herdr. The pane runs on the host, outside Codex's sandbox, so whatever is typed into it runs unsandboxed.
+- On Codex in a herdr TUI pane, the doctrine hooks, which you install yourself with `codex plugin add doctrine-runtime@doctrine-skills` and then `node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install`. That install lets a command in Codex's sandbox reach herdr. The pane runs on the host, outside Codex's sandbox, so whatever is typed into it runs unsandboxed.
 
 [docs/requirements.md](../requirements.md) and [docs/watching-a-run.md](../watching-a-run.md) cover the herdr setup.
 
@@ -148,4 +148,4 @@ The skill has no review loop of its own. The launcher has a tamper test, `node h
 - A refusal worked around instead of turned into a key for you to press.
 - A run that wanted a pane, could not have one, and reported the step as passed.
 
-The specification is [`skills/doctrine-pane/SKILL.md`](../../skills/doctrine-pane/SKILL.md). Where this page and the specification disagree, trust the specification.
+The specification is [`plugins/doctrine/skills/doctrine-pane/SKILL.md`](../../plugins/doctrine/skills/doctrine-pane/SKILL.md). Where this page and the specification disagree, trust the specification.

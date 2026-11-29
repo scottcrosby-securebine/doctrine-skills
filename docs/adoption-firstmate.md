@@ -11,13 +11,13 @@ per this repo's convention for phase records.
 
 ## Recommendation
 
-Adopt two sentences into the hub, `skills/doctrine/SKILL.md`. Nothing else in the firstmate stack
+Adopt two sentences into the hub, `plugins/doctrine/skills/doctrine/SKILL.md`. Nothing else in the firstmate stack
 survives the evidence. The two bugs the comparison found in `hooks/dctr-gate.mjs` are not adoptions and
 have already shipped, as plugin 2.2.11 in PR #48.
 
 **A1. The gate's own definition is read at the fixed point** (step 3, line 36). Step 3 names the files a
 gate list is read from and never says at which revision, so a phase whose diff loosens a gate reads the
-loosened file and passes; `doctrine-docs` edits exactly those files (`skills/doctrine-docs/SKILL.md:19`
+loosened file and passes; `doctrine-docs` edits exactly those files (`plugins/doctrine/skills/doctrine-docs/SKILL.md:19`
 names CLAUDE.md as a doc tree, and its red flag at `:35` already names CLAUDE.md edited inside a sweep).
 Two other hub lines bear on the sentence and it must state both. Step 5, line 67, keeps a certified
 revision certified through a repair to "a gate instrument or a steering document", which exempts the

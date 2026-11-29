@@ -90,4 +90,4 @@ The GitHub CLI `gh` supplies the open PRs, the build status, the Active Work iss
 
 The hub's page is [doctrine.md](doctrine.md), and the README is [here](../../README.md).
 
-The specification is [`skills/doctrine-primer/SKILL.md`](../../skills/doctrine-primer/SKILL.md), and the restore steps it runs are in [`skills/doctrine-resume/SKILL.md`](../../skills/doctrine-resume/SKILL.md); trust them over this page wherever they disagree.
+The specification is [`plugins/doctrine/skills/doctrine-primer/SKILL.md`](../../plugins/doctrine/skills/doctrine-primer/SKILL.md), and the restore steps it runs are in [`plugins/doctrine/skills/doctrine-resume/SKILL.md`](../../plugins/doctrine/skills/doctrine-resume/SKILL.md); trust them over this page wherever they disagree.
