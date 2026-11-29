@@ -33,7 +33,7 @@ The adapter states each tier's bound and the phase's test-time budget: one figur
 - **The record totals it.** The phase record adds up the elapsed time of each run. A total over the test-time budget is stated at delivery, and the gate budget rule below applies.
 - **Phase work runs on the phase's own host** and does not wait on another machine. When several lanes share a host, each lane's worker count is the host's cores divided by the lanes running there.
 
-Once a repo's tests are split into tiers, CI runs the fast tier, and a newer push cancels the run it replaces. Until then, no check CI runs today stops running. Code not yet split into units has no fast tests, so its existing test suite runs in each round instead and every past fix stays protected by its test.
+No check CI runs today stops running. Of the tiers, CI runs the fast tier only, and a newer push cancels the run it replaces. Code not yet split into units has no fast tests, so its existing test suite runs in each round instead and every past fix stays protected by its test.
 
 ## A fix is proven once, when it is made
 
@@ -67,7 +67,7 @@ A repo that keeps a permanent table of past repairs, each re-proved by reverting
 6. A survivor means the new tests lost something, and the test is fixed. An entry is graded obsolete only on separate evidence that its defect can no longer occur.
 7. Record the result and delete the unit's entries.
 
-Until then, entries follow the code, and none is retired because its code moved. A change that breaks an entry's text updates that entry, or retires it with a stated reason, in the same change. A cheap check that each entry's text still occurs exactly once runs on every change.
+Until then, entries follow the code, and none is retired because its code moved. A change that moves an entry's code to another file updates the entry's location in the same change, and a change that breaks an entry's text updates that entry, or retires it with a stated reason, in the same change. A cheap check that each entry's text still occurs exactly once runs on every change.
 
 ## Work across machines
 
