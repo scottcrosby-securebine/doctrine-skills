@@ -65,8 +65,8 @@ brief, and its reply goes verbatim into the answer file like any other. Never an
 ## On Codex
 
 `harness/round.codex.mjs` runs `round.workflow.mjs` unchanged and hands every agent call to you,
-since only you can dispatch a seat. The hub's host reference for Codex (`codex.md`) says
-how: `spawn_agent` for each seat, `wait_agent` for its return. The `args` are the table below, assembled exactly as for the
+since only you can dispatch a seat. How your host dispatches and waits on these seats is in
+the hub's host reference, the `red-team#` seat excepted, as step 3 below says. The `args` are the table below, assembled exactly as for the
 Workflow tool.
 
 1. Write `args` to a JSON file, and pick a journal directory that outlives the session (never the
@@ -121,10 +121,9 @@ absent `sections` files a blocking finding, though the round still runs on an em
 
 The script enforces a JSON schema on every agent it dispatches **except the section builder**,
 whose return is free text and is interpolated straight into its critic's prompt. For the other
-five, a prompt that does not ask for the shape gets a retry loop instead of a return. Ask for
+five, a prompt that does not ask for the shape gets a retry loop instead of a return. How your
+host dispatches each agent and receives its return is in the hub's host reference. Ask for
 exactly these.
-How your host dispatches each agent and
-receives its return is in the hub's host reference.
 
 | agent | shape | notes |
 |---|---|---|

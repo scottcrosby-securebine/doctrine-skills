@@ -6,7 +6,7 @@ reach for them, the authorization boundary, and the fallback.
 
 ## Codex — generating images
 
-This `codex exec` invocation is for images only. The hub's host reference says how your host starts and waits on any other seat.
+The hub's host reference says how your host waits on a long command like this one, and where your shell tool's ceiling is.
 
 ```bash
 codex exec --sandbox workspace-write --skip-git-repo-check -C <target-repo> \
@@ -67,7 +67,8 @@ Inside a herdr pane, run the adversary as a live seat instead of a silent `codex
 its output is on screen while it reviews, and the command-timeout ceiling stops mattering
 because nothing blocks on the review.
 The `herdr pane` and `herdr agent` commands below are herdr's own: the hub's host reference
-("herdr TUI and herdr-core") sends you to `herdr --skill` for how they work.
+("herdr TUI and herdr-core") says where herdr's text for them is. Where `herdr` is not on the
+machine, take the path below without it.
 
 ```bash
 herdr pane split --current --direction right --ratio 0.4 --no-focus --cwd "$PWD" --env HISTFILE=~/.dctr_history   # note .result.pane.pane_id; the env keeps the seat's shell history out of the user's
