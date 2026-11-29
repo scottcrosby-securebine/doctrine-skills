@@ -1,6 +1,6 @@
 # Doctrine Skills
 
-Fifteen skills for Claude Code that put an agent's work through a real gate: every check your project
+Skills for Claude Code that put an agent's work through a real gate: every check your project
 documents, an adversary that did not write the code, and a review that ends on a clean pass or stops
 and tells you what is left.
 
@@ -18,7 +18,7 @@ attention you had that day. The failures that survive it do not look like failur
 
 ## What the doctrine does
 
-Seven rules, applied to every job the hub and its nine wrappers run. Rules 3 to 6 are a loop rather than a sequence, which is the
+Seven rules, applied to every job the hub and its wrappers run. Rules 3 to 6 are a loop rather than a sequence, which is the
 point of rule 6.
 
 1. **Ask first.** Questions reach you before work is aimed, and your answers go verbatim to every
@@ -197,11 +197,24 @@ In Claude Code:
 If the install message says to, run `/reload-plugins` or restart. A freshly installed plugin does not
 always load into the session that installed it.
 
+The repo holds two plugins. `doctrine` is the skills, markdown with one bundled exception: the
+gauntlet's own harness, `plugins/doctrine/skills/doctrine-gauntlet/harness/` in this repo and
+`skills/doctrine-gauntlet/harness/` in the installed plugin, which is that skill's code (its
+Playwright floor and its round scripts) and the only code the skills plugin ships. `doctrine-runtime`
+is everything else that runs: the hooks and the `dctr` command the skills call. `doctrine` depends on
+`doctrine-runtime`, so installing `doctrine` installs the runtime too, and so does
+`/plugin update doctrine@doctrine-skills` from a release before 3.0.0, when both were one plugin.
+
+The doctrine band's on/off setting moved with its code to `doctrine-runtime` in 3.0.0. If you had
+turned the band off, it shows again after updating: turn it off once more in `/config`, under
+`doctrine-runtime`.
+
 In Codex CLI:
 
 ```text
 codex plugin marketplace add scottcrosby-securebine/doctrine-skills
 codex plugin add doctrine@doctrine-skills
+codex plugin add doctrine-runtime@doctrine-skills
 ```
 
 On Codex the hub reads a Codex reference file for its tools, and runs its red team through Claude.
@@ -209,10 +222,11 @@ Codex loads no plugin hooks, so the seat panes, the restore after `/clear`, the 
 auto-cycle need one install command, run again after each plugin update:
 
 ```text
-node ~/.codex/plugins/cache/doctrine-skills/doctrine/<version>/hooks/dctr-codex.mjs install
+node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install
 ```
 
-It writes the hook entries into `~/.codex/hooks.json` (or `$CODEX_HOME`'s) and trusts them in
+It copies the hooks and the `dctr` command to `~/.codex/doctrine/`, writes the hook entries into `~/.codex/hooks.json`
+(each under `$CODEX_HOME` where that is set) and trusts them in
 `config.toml`. Where `sandbox_workspace_write.network_access` is unset it sets it to `true`, so
 commands in the workspace-write sandbox can reach herdr, and where
 `agents.max_concurrent_threads_per_session` is unset it sets it to 8, so Codex does not refuse a seat
@@ -243,7 +257,7 @@ record gets a paused line saying the doctrine could not tell. On macOS `ps` show
 system binary such as `/bin/sleep` or `/bin/zsh`, so a background command run through one always reads
 that way and pauses after 60 seconds rather than waiting quietly for it to finish.
 
-After a Codex, Claude Code or herdr update, run `node <plugin-root>/hooks/dctr-doctor.mjs`, with
+After a Codex, Claude Code or herdr update, run the runtime's doctor from your shell, where `dctr` is not on the PATH: `"${CODEX_HOME:-$HOME/.codex}/doctrine/bin/dctr" doctor` once the Codex install has run, or `~/.claude/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr doctor` from the Claude Code install, with
 `--host codex` or `--host claude` to check one. Without `--host` it drives both hosts, and either one
 missing makes it exit 2. It drives them in scratch homes under its own herdr server, copies your
 Claude Code login and `~/.codex/auth.json` into them, never writes `~/.codex` or `~/.claude`, and prints a row for each host signal
@@ -270,11 +284,11 @@ have not answered, or close a prose job with a list of what it did not fix. The 
 the line always does is distinguish a clean pass from an ending without one, and name what is still
 open.
 
-## The fifteen skills
+## The skills
 
 | Skill | Use it for |
 |---|---|
-| [`doctrine`](docs/skills/doctrine.md) | The shared posture. The nine wrappers invoke it, and it also applies before merging, pushing or deploying work no phase reviewed. |
+| [`doctrine`](docs/skills/doctrine.md) | The shared posture. The wrappers invoke it, and it also applies before merging, pushing or deploying work no phase reviewed. |
 | [`doctrine-code`](docs/skills/doctrine-code.md) | Features, specs and tickets. |
 | [`doctrine-debug`](docs/skills/doctrine-debug.md) | Anything broken, throwing, failing or slow. |
 | [`doctrine-audit`](docs/skills/doctrine-audit.md) | Bug hunts and deep code audits. |
@@ -317,11 +331,11 @@ Claude Code's own `/code-review`. This plugin does not bundle it.
 
 ## Requirements
 
-**Twelve of the fifteen skills need nothing installed** beyond `node` on your `PATH`, which the plugin's hooks run under. `doctrine-gauntlet` judges rendered pages, so it
+**Every skill but those below needs nothing installed** beyond `node` on your `PATH`, which the plugin's hooks run under. `doctrine-gauntlet` judges rendered pages, so it
 needs a browser, and without one its harness refuses to run rather than report a pass.
 `doctrine-pane` needs [herdr](https://herdr.dev) 0.8.2 or later or Herdr.app, and outside a pane of either its launcher refuses. In Herdr.app (herdr-core) it also needs python3.
 `doctrine-orchestrate` needs herdr too, with every session of the run in a herdr pane, and runs on Claude Code only in a repo carrying `docs/PROJECT.md`: without herdr it refuses to start a run and says why.
-None of the three degrades into a weaker version of itself.
+None of them degrades into a weaker version of itself.
 
 Optional, each with a fallback: Matt Pocock's engineering skills, superpowers, the OpenAI codex
 plugin on Claude Code, the Claude Code CLI (`claude`, signed in) on Codex, ponytail, writing-clearly-and-concisely, Claude Code's `deep-research`

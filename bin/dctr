@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// dctr: the doctrine runtime's one entry command. Each subcommand runs one script in ../hooks with the arguments
+// after the subcommand name, stdio inherited, and exits with that script's code. `--help` right after the subcommand,
+// or after its second word, prints that usage and runs nothing; a `--help` later in the line is passed through. On Claude Code this file is on the Bash tool's PATH through the
+// runtime plugin's bin/; on Codex, `dctr codex install` copies it beside the hooks it copies.
+// CommonJS on purpose: an extensionless file is CommonJS to every Node, while an ES module here needs module detection.
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawn } = require('node:child_process')
+
+// The runtime's version; hooks/dctr-bin.selftest.mjs pins it to .claude-plugin/plugin.json.
+const VERSION = '3.0.0'
+
+// name: [script, second words (null where the second word is an argument), usage lines]
+const SUBS = {
+  gate: ['dctr-gate.mjs', null, ['dctr gate <label> <out-file> -- <command...>']],
+  token: ['dctr-token.mjs', null, ['dctr token <round> <exit-count> <valve> [--epic <ID>] [--phase <name>] [--owed]']],
+  notify: ['dctr-notify.mjs', null, ['dctr notify <phase> <reason...>']],
+  pane: ['dctr-pane.mjs', ['open', 'read', 'profile', 'type', 'enter', 'own'], ['dctr pane open <label> [<tee-file>] <connect-command>', 'dctr pane read <tee-file>', 'dctr pane profile <tee-file> <description>', 'dctr pane type <tee-file> <text>', 'dctr pane enter <tee-file>', 'dctr pane own <tee-file> agent|user']],
+  project: ['dctr-project.mjs', ['check', 'status', 'board'], ['dctr project check [<repo-root>]', 'dctr project status [<repo-root>]', 'dctr project board [<repo-root>]']],
+  lane: ['dctr-lane.mjs', ['create', 'reset', 'archive', 'remove'], ['dctr lane create <role> <repo> <base> <handoff>', 'dctr lane reset <role> <revision>', 'dctr lane archive <role>', 'dctr lane remove <role>']],
+  lanewatch: ['dctr-lanewatch.mjs', ['start', 'stop'], ['dctr lanewatch start', 'dctr lanewatch stop']],
+  send: ['dctr-send.mjs', ['send', 'report', 'wake', 'wake-all'], ['dctr send send <role> <text>', 'dctr send report <kind> <text>', 'dctr send wake <role>', 'dctr send wake-all <run>']],
+  orchestrate: ['dctr-orchestrate.mjs', ['capacity', 'launch-flags', 'start'], ['dctr orchestrate capacity <tier> <transcript path>', 'dctr orchestrate launch-flags', 'dctr orchestrate start <model id> [<request file>]']],
+  codex: ['dctr-codex.mjs', ['install'], ['dctr codex install [--codex-home DIR]']],
+  doctor: ['dctr-doctor.mjs', [], ['dctr doctor [--host codex|claude] [--control] [--keep] [--save]']],
+}
+
+const [sub, ...args] = process.argv.slice(2)
+const out = (s) => process.stdout.write(s + '\n')
+const fail = (s) => { process.stderr.write(`dctr: ${s}\n`); process.exitCode = 2 }
+
+if (sub === '--version') out(VERSION)
+else if (!sub || sub === '--help') out(['usage:', ...Object.values(SUBS).flatMap((s) => s[2]).map((l) => '  ' + l), '  dctr --version'].join('\n'))
+else if (!Object.hasOwn(SUBS, sub)) fail(`unknown subcommand ${sub}; dctr --help lists them`)
+else {
+  const [script, words, usage] = SUBS[sub]
+  const word = args[0]
+  // words: the second words a subcommand takes ([] for none), or null where its second word is an argument.
+  const named = words?.includes(word)
+  if (words && word && !word.startsWith('-') && !named) fail(`unknown ${sub} subcommand ${word}; dctr ${sub} --help lists them`)
+  // --help is answered right after the subcommand, or after its second word; anywhere later it is an argument.
+  else if (word === '--help' || (args[1] === '--help' && (named || !words))) out(usage.filter((l) => !named || (l + ' ').startsWith(`dctr ${sub} ${word} `)).join('\n'))
+  else {
+    const hooks = path.join(path.dirname(fs.realpathSync(process.argv[1])), '..', 'hooks')
+    const child = spawn(process.execPath, [path.join(hooks, script), ...args], { stdio: 'inherit' })
+    // A signal sent to dctr alone (a kill by its pid) goes on to the script, which owns the cleanup.
+    for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig))
+    child.on('exit', (code) => { process.exitCode = code ?? 1 })
+  }
+}

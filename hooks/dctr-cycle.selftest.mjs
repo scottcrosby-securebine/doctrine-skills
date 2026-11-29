@@ -619,10 +619,10 @@ clause('clause 2g — every paused line leaves the record\'s last state line as 
   pausedFx.map(({ f }) => parseRecord(fs.readFileSync(f.record, 'utf8')).state.raw).join('; '))
 
 // E8-D16, Q-B: the ambiguous-first-action pause is written by the agent from doctrine-resume's template, so no hook
-// fixture writes it. The template is read verbatim from the skill (the mutation gate links skills/ beside its copies),
+// fixture writes it. The template is read verbatim from the skill (the mutation gate links plugins/doctrine/skills/ beside its copies),
 // instantiated, and put to each reader over an Open and a Blocked record. The control is the same template written as
 // a state line, which status must then read differently: clause 3a18.
-const TEMPLATE = /`(- auto-cycle paused: first action ambiguous: <[^>`]+>)`/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'skills', 'doctrine-resume', 'SKILL.md'), 'utf8'))?.[1] ?? null
+const TEMPLATE = /`(- auto-cycle paused: first action ambiguous: <[^>`]+>)`/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'plugins', 'doctrine', 'skills', 'doctrine-resume', 'SKILL.md'), 'utf8'))?.[1] ?? null
 const SECTION5 = 'Run node --test test/limiter.test.js and record its result.'
 const projectCli = path.join(import.meta.dirname, 'dctr-project.mjs')
 const openRecords = (root) => {

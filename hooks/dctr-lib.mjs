@@ -2930,12 +2930,13 @@ export function gatePaths(text, { home = '/', cwd = '/', tmpdir = os.tmpdir() } 
 }
 
 /** Whether a lexed Bash command runs dctr-token.mjs: a code segment whose command word (past assignments and
- *  keywords) is `node` and a later word ends `dctr-token.mjs`. A comment, a heredoc body or a quoted argument to
+ *  keywords) is `node` and a later word ends `dctr-token.mjs`, or whose command word is `dctr` (bare or a path ending
+ *  /dctr) and whose next word is `token`, the runtime command the skills name. A comment, a heredoc body or a quoted argument to
  *  another command is not code, so naming the script there is not a publish. */
 export function runsToken(lex) {
   return lex.segments.some((w) => {
     const a = commandWords(w)
-    return /(?:^|\/)node$/.test(a[0] ?? '') && a.slice(1).some((x) => x.endsWith('dctr-token.mjs'))
+    return (/(?:^|\/)node$/.test(a[0] ?? '') && a.slice(1).some((x) => x.endsWith('dctr-token.mjs'))) || (/(?:^|\/)dctr$/.test(a[0] ?? '') && a[1] === 'token')
   })
 }
 
@@ -2981,7 +2982,7 @@ export function roundGuardDecision(tool, input, recordText, env = {}) {
   if (!rounds.length) return none
   const round = Math.max(...rounds.map((e) => e.n))
   const reasons = []
-  const publish = `write the round line and run \`node ${env.pluginRoot || '<plugin-root>'}/hooks/dctr-token.mjs <round> <exit-count> <valve>\` in ONE Bash call (doctrine step 5)`
+  const publish = `write the round line and run \`dctr token <round> <exit-count> <valve>\` (the runtime's \`node ${env.pluginRoot || '<plugin-root>'}/hooks/dctr-token.mjs\`) in ONE Bash call (doctrine step 5)`
   if (tool !== 'Bash') reasons.push(`round ${round}'s line is written with the ${tool} tool, which cannot run dctr-token.mjs, so the counters are never published: ${publish}`)
   else if (!runsToken(lex)) reasons.push(`round ${round}'s line is written in a call that does not run dctr-token.mjs, so the counters are never published: ${publish}`)
   const dirs = [...new Set((env.tmpDirs || ['/tmp']).map((d) => path.resolve(d)))]

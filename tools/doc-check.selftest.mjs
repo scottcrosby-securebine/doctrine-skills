@@ -17,7 +17,7 @@
 // Run it through the checker, never directly:  node tools/doc-check.mjs --selftest
 
 /** Runs every clause and reports each one. Returns the process exit code: 0 all passed, 1 otherwise. */
-export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) {
+export function runSelftest({ check, rootManifests, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) {
   // Three clauses, per CLAUDE.md. The fixtures are synthetic and inline so the test never
   // depends on the repo's current prose, which is the thing under review.
   const base = {
@@ -406,6 +406,15 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
   const rootLabelDead = run(clone(), rootLabelDeadDocs)
   clause('clause 1ag — a root-prefixed label reports against the document it names, not silence', rootLabelDead.length === 1 && rootLabelDead[0].includes('skills/doctrine/SKILL.md'), JSON.stringify(rootLabelDead).slice(0, 120))
 
+  // The skills moved under plugins/doctrine/ (E19); a label with the new repo-root prefix names the same document.
+  const newRootDeadDocs = [
+    { name: 'doctrine/SKILL.md', text: 'This document carries nothing resembling the quotation at all.' },
+    { name: 'doctrine-gauntlet/SKILL.md', text: nulQuote },
+    { name: 'c.md', text: '`plugins/doctrine/skills/doctrine/SKILL.md`\'s "' + nulQuote + '".' },
+  ]
+  const newRootDead = run(clone(), newRootDeadDocs)
+  clause('clause 1ah — a label carrying the plugins/doctrine/skills/ prefix reports against the document it names, not silence', newRootDead.length === 1 && newRootDead[0].includes('plugins/doctrine/skills/doctrine/SKILL.md'), JSON.stringify(newRootDead).slice(0, 160))
+
   // The roster rule's own dedupe had no clause; clause 1af covers the dangling loop's.
   const rosterRepeatText = 'The fixtures are `alpha-one`, `alpha-one`, `beta-two` and `beta-two` in one sentence.'
   const rosterRepeat = run(rosterKeys(), [{ name: 'r.md', text: rosterRepeatText }])
@@ -421,7 +430,7 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
   const quotedTable = run(rosterKeys(), [{ name: 't.md', text: quotedTableText }])
   clause('clause 2ad — a table inside a block quote is not a roster', quotedTable.length === 0, JSON.stringify(quotedTable))
 
-  // Only the corpus root is a prefix a label may carry. Any other prefix names a different path, and
+  // Only the corpus root and the checkout's plugins/doctrine/skills/ are prefixes a label may carry. Any other prefix names a different path, and
   // accepting it resolved a stale archived path against the live document it was copied from.
   const stalePathDocs = [
     { name: 'doctrine/SKILL.md', text: 'This live document carries nothing resembling the quotation at all.' },
@@ -939,6 +948,189 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
     isSpanCopy(ln(q[0], 3)) && isSpanCopy(ln(q[3], 2)) && isSpanCopy(q[6]) &&
     /throughout/.test(q[8]) && !/through\b/.test(q[8]),
     'a quiet fixture that carried a defect would make clause 2fa a pass for the wrong reason')
+
+  // Hand-written counts and rosters of skills (E19-D17). A skill is a folder holding a SKILL.md, read
+  // from the documents' own names, so these fixtures declare their skills by supplying SKILL.md files.
+  // Each rule has one table of what it must catch, each row with the exact match it must report, and
+  // one of what it must pass, each row with the near-miss it carries; the header's statement of the
+  // rule is written from these tables, and their sizes are pinned so a row cannot leave silently.
+  const SKILL_NAMES = ['doctrine', 'doctrine-code', 'doctrine-debug', 'doctrine-audit', 'doctrine-docs', 'doctrine-backup', 'doctrine-handoff', 'doctrine-resume', 'doctrine-primer']
+  const skillDocs = SKILL_NAMES.map((n) => ({ name: `${n}/SKILL.md`, text: `# ${n}\n\nA procedure.` }))
+  // `extra` documents replace a skill document of the same name, so a fixture can put text in a real SKILL.md.
+  const withDocs = (root, extra = []) => check({ tamper: clone(), docs: [...skillDocs.filter((d) => !extra.some((e) => e.name === d.name)), ...extra], root })
+  const inReadme = (text) => withDocs([{ name: 'README.md', text }])
+  const one = (fs, prefix) => fs.length === 1 && fs[0].startsWith(prefix)
+  // Every number word the rule counts, written out here and never taken from the checker.
+  const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
+  const COUNT_TRIPS = [
+    ['This plugin ships fifteen skills.', 'fifteen skills'],
+    ['It has 15 skills.', '15 skills'],
+    ['Seven rules, applied to every job the hub and its nine wrappers run.', 'nine wrappers'],
+    ['Fourteen of the fifteen skills are named for the doctrine.', 'fifteen skills'],
+    ['Each skill is named for the doctrine; the nine **wrappers** each read the hub first.', 'nine wrappers'],
+    ...WORDS.map((w) => [`It ships ${w} skills.`, `${w} skills`]),
+    ['This plugin ships fifteen\nskills, wrapped.', 'fifteen skills'],
+    ['This plugin ships fifteen\r\nskills, wrapped.', 'fifteen skills'],
+    ['Run `pip` first; the plugin has nine skills.', 'nine skills'],
+    ['Type \\` for a literal backtick.\n\nThis release ships fifteen skills. Use `dctr` to list them.', 'fifteen skills'],
+    ['#123 adds fifteen\nskills to the plugin.', 'fifteen skills'],
+    ['Type \\` then ship fifteen skills with `dctr`.', 'fifteen skills'],
+    ['A lone ` mark.\n\nThis ships fifteen skills. Use `dctr` to list them.', 'fifteen skills'],
+  ]
+  const COUNT_QUIET = [
+    ['Install the 3.0.0 skills plugin.', /3\.0\.0 skills/],
+    ['Phase two validates skills before release.', /two validates skills/],
+    ['Options for step two\n\nSkills are loaded lazily.', /two\n\nSkills/],
+    ['## Step 2\nSkills load lazily.', /^## Step 2\nSkills/],
+    ['Read part two\n## Skills\nText.', /two\n## Skills/],
+    ['Complete step 2\n* Skills load automatically.', /step 2\n\* Skills/],
+    ['- ## Step 2\n  Skills are discovered automatically.', /^- ## Step 2\n {2}Skills/],
+    ['Read the two skills/*/SKILL.md files.', /two skills\/\*\/SKILL/],
+    ['Run `head -n 2 skills/example.md` to see it.', /`head -n 2 skills\/example\.md`/],
+    ['Run ``head -n 2 skills/example.md`` to see it.', /``head -n 2 skills\/example\.md``/],
+    ['Python 3 `pip` wrappers inherit the environment.', /3 `pip` wrappers/],
+    ['The plugin ships `15` skills.', /`15` skills/],
+    ['Run `ship nine skills` as the demo.', /`ship nine skills`/],
+    ['Use the two skills-based checks.', /two skills-based/],
+    ['Copy two skills/example.md files.', /two skills\/example/],
+    ['It ships twenty-five skills.', /twenty-five skills/],
+    ['The hub carries a seven-step posture and seven rules, one skill at a time, across two plugins.', /seven rules, one skill/],
+    [['Intro.', '', '```', 'This plugin ships fifteen skills.', '```'].join('\n'), /```\nThis plugin ships fifteen skills\.\n```/],
+    ['<!-- It has 15 skills. -->', /^<!-- It has 15 skills\. -->$/],
+  ]
+  const ROSTER_TRIPS = [
+    ['The wrappers are `doctrine-code`, `doctrine-debug`, `doctrine-audit` and `doctrine-docs`.', '`doctrine-code`, `doctrine-debug`, `doctrine-audit` and `doctrine-docs`'],
+    ['Session continuity comes from doctrine-backup, doctrine-handoff, doctrine-resume and doctrine-primer across sessions.', 'doctrine-backup, doctrine-handoff, doctrine-resume and doctrine-primer'],
+    ['Load `doctrine:doctrine-code`, `doctrine:doctrine-debug` or `doctrine:doctrine-audit` as the task needs.', '`doctrine:doctrine-code`, `doctrine:doctrine-debug` or `doctrine:doctrine-audit`'],
+    ['The wrappers (`doctrine-code`, `doctrine-debug`, `doctrine-docs`) supply the task shape.', '(`doctrine-code`, `doctrine-debug`, `doctrine-docs`)'],
+    ['Use [doctrine-code], [doctrine-debug], and [doctrine-audit] for code work.', '[doctrine-code], [doctrine-debug], and [doctrine-audit]'],
+    ['Type /doctrine:doctrine-code, /doctrine:doctrine-debug or /doctrine:doctrine-audit.', '/doctrine:doctrine-code, /doctrine:doctrine-debug or /doctrine:doctrine-audit'],
+    ['Code work runs under doctrine-code,\ndoctrine-debug and doctrine-audit, wrapped across a line.', 'doctrine-code,\ndoctrine-debug and doctrine-audit'],
+    ['Use doctrine-code doctrine-debug doctrine-audit here.', 'doctrine-code doctrine-debug doctrine-audit'],
+    ['Use doctrine, doctrine-code and doctrine-debug.', 'doctrine, doctrine-code and doctrine-debug'],
+    ['#123 adds doctrine-code,\ndoctrine-debug and doctrine-audit.', 'doctrine-code,\ndoctrine-debug and doctrine-audit'],
+  ]
+  const ROSTER_QUIET = [
+    ['`doctrine-resume` and `doctrine-primer` read the kickoff.', /^`doctrine-resume` and `doctrine-primer` read/],
+    ['`doctrine-handoff` writes it, `doctrine-backup` writes the memory file that points at it, and `doctrine-resume` reads it.', /` writes it, `.*` writes the memory/],
+    [['The session skills:', '', '- `doctrine-backup`', '- `doctrine-handoff`', '- `doctrine-resume`'].join('\n'), /\n- `doctrine-backup`\n- `doctrine-handoff`\n- `doctrine-resume`$/],
+    ['| `doctrine-code` | code |\n| `doctrine-debug` | bugs |\n| `doctrine-audit` | audits |', /^\| `doctrine-code` \| code \|\n\| `doctrine-debug`/],
+    ['## doctrine-code\n\ndoctrine-debug and doctrine-audit follow a different procedure.', /^## doctrine-code\n\ndoctrine-debug and doctrine-audit/],
+    ['## doctrine-code\ndoctrine-debug and doctrine-audit handle failures.', /^## doctrine-code\ndoctrine-debug and doctrine-audit/],
+    ['Use third-party:doctrine-code, doctrine-debug and doctrine-audit.', /third-party:doctrine-code, doctrine-debug and doctrine-audit/],
+    ['See `doctrine-code`, `doctrine-debug` and `doctrine-audit.md`.', /`doctrine-debug` and `doctrine-audit\.md`/],
+    ['See doctrine-code, doctrine-debug and doctrine-audit/SKILL.md.', /doctrine-debug and doctrine-audit\/SKILL\.md/],
+    ['Try doctrine-code, doctrine-debug or doctrine:external.', /doctrine-debug or doctrine:external/],
+    ['See `doctrine-code`, `doctrine-debug` and `doctrine-audit/*.md`.', /`doctrine-audit\/\*\.md`/],
+    ['- ## doctrine-code\n  doctrine-debug and doctrine-audit handle failures.', /^- ## doctrine-code\n {2}doctrine-debug and doctrine-audit/],
+    ['The fixtures `alpha-one`, `alpha-two` and `alpha-three` are not skills.', /`alpha-one`, `alpha-two` and `alpha-three`/],
+    [['Intro.', '', '```', '`doctrine-code`, `doctrine-debug` and `doctrine-audit`', '```'].join('\n'), /```\n`doctrine-code`, `doctrine-debug` and `doctrine-audit`\n```/],
+  ]
+  const countTrips = COUNT_TRIPS.map(([text]) => inReadme(text)), countQuiet = COUNT_QUIET.map(([text]) => inReadme(text))
+  const rosterTrips = ROSTER_TRIPS.map(([text]) => inReadme(text)), rosterQuiet = ROSTER_QUIET.map(([text]) => inReadme(text))
+  const tableSizes = [COUNT_TRIPS.length, COUNT_QUIET.length, ROSTER_TRIPS.length, ROSTER_QUIET.length].join()
+  const distinct = [COUNT_TRIPS, COUNT_QUIET, ROSTER_TRIPS, ROSTER_QUIET].every((tb) => new Set(tb.map((row) => row[0])).size === tb.length)
+  clause('clause 2sz — the four rule tables hold the rows they were written with (32, 19, 10, 14), each row distinct, so a row cannot leave or be swapped for a copy silently', tableSizes === '32,19,10,14' && distinct, tableSizes + ' distinct=' + distinct)
+  clause('clause 1sc — every row of the count table trips once, as a skill-count quoting its own match',
+    countTrips.every((f, i) => one(f, 'skill-count:') && f[0].includes(`says "${COUNT_TRIPS[i][1]}"`)), JSON.stringify(countTrips).slice(0, 300))
+  clause('clause 2sc — every row of the count quiet table is silent', countQuiet.every((f) => f.length === 0), JSON.stringify(countQuiet).slice(0, 300))
+  clause('clause 1se — every row of the roster table trips once, as a skill-roster naming its own run',
+    rosterTrips.every((f, i) => one(f, 'skill-roster:') && f[0].includes(`(${ROSTER_TRIPS[i][1].replace(/doctrine:/g, '').match(/doctrine(?:-[a-z]+)?/g).join(', ')})`)), JSON.stringify(rosterTrips).slice(0, 300))
+  clause('clause 2se — every row of the roster quiet table is silent', rosterQuiet.every((f) => f.length === 0), JSON.stringify(rosterQuiet).slice(0, 300))
+  const hubFix = { name: 'doctrine/SKILL.md', text: 'Intro line.\n\nIt is cited by `doctrine-backup`, `doctrine-handoff` and `doctrine-resume`.' }
+  const sidecarFix = { name: 'doctrine-code/contract.md', text: 'Uses four skills.' }
+  const skillFix = { name: 'doctrine-code/SKILL.md', text: 'The other twelve skills need nothing.' }
+  const manifestFix = { name: '.claude-plugin/plugin.json description', text: 'An execution posture. Fifteen skills: a shared doctrine.' }
+  const claudeFix = { name: 'CLAUDE.md', text: 'The plugin ships fifteen skills.' }
+  const inHub = withDocs([], [hubFix]), inSidecar = withDocs([], [sidecarFix]), inSkill = withDocs([], [skillFix])
+  const inManifest = withDocs([manifestFix]), inClaude = withDocs([claudeFix])
+  clause('clause 1sd — a count or roster is read wherever it sits: a SKILL.md, a skill sidecar, CLAUDE.md and a manifest description, each named with its line',
+    one(inHub, 'skill-roster: doctrine/SKILL.md:3 ') && one(inSidecar, 'skill-count: doctrine-code/contract.md:1 ') && one(inSkill, 'skill-count: doctrine-code/SKILL.md:1 ') &&
+    one(inClaude, 'skill-count: CLAUDE.md:1 ') && one(inManifest, 'skill-count: .claude-plugin/plugin.json description:1 '),
+    JSON.stringify([inHub, inSidecar, inSkill, inClaude, inManifest]).slice(0, 300))
+  const both = inReadme('The nine wrappers (`doctrine-code`, `doctrine-debug`, `doctrine-docs`) supply the shape.')
+  clause('clause 1sg — a sentence carrying a count and a roster reports both', both.length === 2 && both.some((f) => f.startsWith('skill-count:')) && both.some((f) => f.startsWith('skill-roster:')), JSON.stringify(both))
+  const noSkills = check({ tamper: clone(), docs: [], root: [{ name: 'README.md', text: ROSTER_TRIPS[0][0] }] })
+  clause('clause 2sd — with no SKILL.md supplied, no name is a skill name and no roster is reported', noSkills.length === 0, JSON.stringify(noSkills))
+  const freshFix = { name: 'doctrine-zeta-probe/SKILL.md', text: '# a skill this file names nowhere else' }
+  const freshText = 'Use doctrine-zeta-probe, doctrine-code and doctrine-debug.'
+  const handed = []
+  const seen = (args) => { handed.push(args); return check(args) }
+  const freshDocs = [...skillDocs, freshFix]
+  const fresh = seen({ tamper: clone(), docs: freshDocs, root: [{ name: 'README.md', text: freshText }] })
+  clause('clause 1sf — a skill added later is a skill name the moment its SKILL.md exists', one(fresh, 'skill-roster:') && fresh[0].includes('(doctrine-zeta-probe, doctrine-code, doctrine-debug)'), JSON.stringify(fresh))
+  const dottedFix = { name: 'doctrine-v2.0/SKILL.md', text: '# v2' }
+  const dottedText = 'Use doctrine-v2x0, doctrine-code and doctrine-debug.'
+  const dottedDocs = [...skillDocs, dottedFix]
+  const dotted = seen({ tamper: clone(), docs: dottedDocs, root: [{ name: 'README.md', text: dottedText }] })
+  clause('clause 2sf — a skill name is matched literally, so a dot in it matches only a dot', dotted.length === 0, JSON.stringify(dotted))
+  const echoLine = 'This guard is per-check and no single fixture anywhere covers the whole class of them.'
+  const rootNotEchoed = withDocs([{ name: 'CLAUDE.md', text: echoLine }], [{ name: 'doctrine/notes.md', text: echoLine }])
+  clause('clause 2sg — a root document is read only by the count and roster rules, never by the echo rule', rootNotEchoed.length === 0, JSON.stringify(rootNotEchoed))
+
+  // Manifest discovery and reading, against a fake tree and a fake git, so the CLI's path is pinned.
+  const MANIFESTS = {
+    '.claude-plugin/plugin.json': JSON.stringify({ description: 'Top.', userConfig: { band: { description: 'Fourteen skills.' } } }),
+    '.claude-plugin/marketplace.json': JSON.stringify({ plugins: [{ description: 'Entry zero.' }, { description: 'Entry one.' }] }),
+    '.github/extra/plugin.json': JSON.stringify({ description: 'Hidden folder.' }),
+    'docs/guide/plugin.json': JSON.stringify({ description: 'Under docs.' }),
+    'node_modules/x/plugin.json': JSON.stringify({ description: 'Dependency.' }),
+    '.scratch/copy/plugin.json': JSON.stringify({ description: 'Ignored copy.' }),
+    'gone/plugin.json': null,
+    'new/plugin.json': JSON.stringify({ description: 'Not yet staged.' }),
+  }
+  const readFake = (rel) => MANIFESTS[rel] ?? null
+  const tracked = ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.github/extra/plugin.json', 'docs/guide/plugin.json', 'gone/plugin.json', 'node_modules/x/plugin.json', 'README.md']
+  const untracked = ['new/plugin.json'], ignored = ['.scratch/copy/plugin.json']
+  // Answers like git: --cached lists tracked files, --others adds untracked ones, and --exclude-standard
+  // keeps the ignored ones out of what --others adds.
+  const fakeGit = (args) => args[0] === 'rev-parse' ? { status: 0, stdout: '/repo\n' }
+    : { status: 0, stdout: [...(args.includes('--cached') ? tracked : []), ...(args.includes('--others') ? [...untracked, ...(args.includes('--exclude-standard') ? [] : ignored)] : [])].join('\0') }
+  const gitSys = { git: fakeGit, realpath: (p) => p, exists: () => true, readdir: () => [] }
+  const fromGit = rootManifests('/repo', gitSys, readFake).map((d) => `${d.name}=${d.text}`)
+  const WANT = ['.claude-plugin/plugin.json description=Top.', '.claude-plugin/marketplace.json plugins[0] description=Entry zero.', '.claude-plugin/marketplace.json plugins[1] description=Entry one.', '.github/extra/plugin.json description=Hidden folder.', 'docs/guide/plugin.json description=Under docs.', 'new/plugin.json description=Not yet staged.']
+  clause('clause 1sh — at a checkout\'s top, manifests come from git\'s tracked and unignored files: a hidden folder, docs/ and a new unstaged manifest read, an ignored copy, a deleted file and node_modules not, top-level and plugins[] descriptions only',
+    JSON.stringify(fromGit) === JSON.stringify(WANT), JSON.stringify(fromGit))
+  const TREE = { '/a': ['.git', 'node_modules', 'nested', 'p', 'plugin.json'], '/a/.git': ['plugin.json'], '/a/nested': ['.git', 'plugin.json'], '/a/p': ['plugin.json'], '/a/node_modules': ['plugin.json'] }
+  const walkSys = (gitOk, hasGit) => ({
+    git: () => ({ status: gitOk ? 0 : 128, stdout: '/elsewhere\n' }), realpath: (p) => p,
+    exists: (p) => (p === '/a/.git' && hasGit) || p === '/a/nested/.git',
+    readdir: (d) => { if (d === '/a/node_modules') throw new Error('EACCES node_modules'); return (TREE[d] || []).map((n) => ({ name: n, dir: n in { '.git': 1, node_modules: 1, nested: 1, p: 1 } })) },
+  })
+  const walked = rootManifests('/a', walkSys(true, false), () => '{"description":"x"}').map((d) => d.name)
+  let threw = ''
+  try { rootManifests('/a', walkSys(false, true), () => '{}') } catch (e) { threw = e.message }
+  clause('clause 1si — with no checkout at the top, a walk reads the tree but never .git, node_modules or a nested checkout; with a .git there and git failing, it refuses rather than walk',
+    JSON.stringify(walked) === JSON.stringify(['p/plugin.json description', 'plugin.json description']) && /git/.test(threw), JSON.stringify([walked, threw]))
+
+  // Clause 3: each fixture carries what it is meant to, read with literal tests on the very objects the
+  // clauses above ran, never on copies and never through the checker.
+  const SEPS = /^[\s,()[\]`/]*(?:(?:and|or)[\s,()[\]`/]*)?$/
+  clause('clause 3sc — each count trip row really holds its expected match, number then noun, and each quiet row really holds its near-miss',
+    COUNT_TRIPS.every(([text, said]) => text.replace(/\*\*/g, '').replace(/\r?\n/g, ' ').includes(said) && new RegExp(`^(?:${WORDS.join('|')}|\\d+) (?:skills|wrappers)$`).test(said)) &&
+    COUNT_QUIET.every(([text, near]) => near.test(text)),
+    'a trip row that lacks its match, or a quiet row that lacks its near-miss, proves nothing')
+  clause('clause 3sd — each roster trip row really holds its run, three or more supplied skill names with only separators between, and each quiet row really holds its near-miss',
+    ROSTER_TRIPS.every(([text, run]) => text.includes(run) && run.match(/doctrine(?:-[a-z]+)?/g).filter((n) => n !== 'doctrine' || !/doctrine:/.test(run)).length >= 3 &&
+      run.replace(/doctrine:/g, '').match(/doctrine(?:-[a-z]+)?/g).every((n) => SKILL_NAMES.includes(n)) &&
+      run.replace(/doctrine:/g, '').split(/doctrine(?:-[a-z]+)?/).slice(1, -1).every((g) => SEPS.test(g))) &&
+    ROSTER_QUIET.every(([text, near]) => near.test(text)),
+    'a trip row that is not a run, or a quiet row that is one, makes its clause pass for the wrong reason')
+  clause('clause 3se — the location fixtures really sit where clause 1sd says: the hub SKILL.md, a sidecar beside a SKILL.md, a skill SKILL.md, CLAUDE.md and a manifest description',
+    hubFix.name === 'doctrine/SKILL.md' && sidecarFix.name.endsWith('/contract.md') && SKILL_NAMES.includes(sidecarFix.name.split('/')[0]) &&
+    skillFix.name === 'doctrine-code/SKILL.md' && claudeFix.name === 'CLAUDE.md' && /\.json description$/.test(manifestFix.name) &&
+    hubFix.text.split('\n')[2].includes('`doctrine-backup`') && /four skills/.test(sidecarFix.text),
+    'a location fixture moved to another file would let a rule that skips that file pass clause 1sd')
+  clause('clause 3sf — the fresh and dotted skills really are among the documents check() was handed, and each text really names what its clause says',
+    handed.length === 2 && handed[0].docs.includes(freshFix) && handed[0].root[0].text === freshText && !SKILL_NAMES.includes('doctrine-zeta-probe') && freshText.includes('doctrine-zeta-probe') &&
+    handed[1].docs.includes(dottedFix) && handed[1].root[0].text === dottedText && dottedFix.name === 'doctrine-v2.0/SKILL.md' && dottedText.includes('doctrine-v2x0') && !dottedText.includes('doctrine-v2.0'),
+    'a fixture left out of the documents check() saw proves nothing about it')
+  clause('clause 3sh — the fake tree really holds an ignored copy, a deleted manifest, a userConfig description, a listed dependency manifest and a manifest inside .git, which the wanted lists leave out, and a new unstaged manifest, which they keep',
+    tracked.includes('gone/plugin.json') && MANIFESTS['gone/plugin.json'] === null && /Fourteen skills/.test(MANIFESTS['.claude-plugin/plugin.json']) &&
+    ignored.includes('.scratch/copy/plugin.json') && tracked.includes('node_modules/x/plugin.json') && untracked.includes('new/plugin.json') && !tracked.includes('new/plugin.json') &&
+    !WANT.some((w) => /Fourteen|Dependency|Ignored|gone/.test(w)) && WANT.some((w) => /Not yet staged/.test(w)) &&
+    TREE['/a/node_modules'].includes('plugin.json') && TREE['/a/nested'].includes('.git') && TREE['/a/.git'].includes('plugin.json'),
+    'a fake tree without the cases it claims would make clauses 1sh and 1si pass for the wrong reason')
 
   return bad ? 1 : 0
 }
