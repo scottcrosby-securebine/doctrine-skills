@@ -114,6 +114,19 @@
 // list and a fixture table are not false positives. That cuts both ways — a genuine roster written
 // one name per row is not caught.
 //
+// **The skill count and roster rule reads more than the corpus, and catches less than its name.**
+// Beside the skills it reads `README.md` and `CLAUDE.md` at the repo root and every `description` in
+// every `plugin.json` and `marketplace.json` under it (dot-folders other than `.claude-plugin`, and
+// node_modules, skipped), because those are where a count of skills was hand-kept; `docs/` is not
+// read. The other checks never read those files, so a claim shared between CLAUDE.md and a skill is
+// no echo. A count is a number, in words up to twenty or in digits, directly before `skills` or
+// `wrappers` or one word before it, emphasis ignored: "the other twelve need" names no noun and
+// passes, and so does a count in any other words. A roster is a run of three or more skill names,
+// backticked or bare, `doctrine:`-prefixed or not, with only commas, `and`, `or`, spaces and
+// brackets between them; names each with its own verb, and a list or table one name per line,
+// pass. A skill name is a folder holding a SKILL.md, so nothing here lists them, and a name that is
+// not one of those folders is never a roster.
+//
 // The anchor check reads only an **attributed** citation — `` `floor.md`'s "quote" ``,
 // `` `## Section`'s "quote" ``, `item 3's "quote"`. A quote used as a template string an agent must emit verbatim, as an
 // illustration, as a paraphrase or as an entry title is not an anchor, and no syntax separates
@@ -324,9 +337,10 @@ const fixtureShaped = (t) => /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(t)
 /** The fixture names, `_readme` excluded because it is prose rather than a fixture. */
 const fixtureKeys = (tamper) => Object.keys(tamper).filter((k) => k !== '_readme')
 
-/** Assembles what every check runs against, from the corpus the header defines: `.md` under
-    `plugins/doctrine/skills/`, plus the `_note` and `_readme` prose inside the fixture file. Root files such as
-    CLAUDE.md and README.md are outside it. */
+/** Assembles what every check but the count and roster rule runs against, from the corpus the
+    header defines: `.md` under `plugins/doctrine/skills/`, plus the `_note` and `_readme` prose inside
+    the fixture file. Root files such as CLAUDE.md and README.md are outside it; only the count and
+    roster rule reads them. */
 function buildCorpus(keys, tamper, docs) {
   const noted = keys.filter((k) => tamper[k]._note).map((k) => ({
     name: `round.tamper.json → ${k}._note`, text: tamper[k]._note,
@@ -524,11 +538,47 @@ function checkSpanMarkers(sources) {
 
 // The gate itself.
 
+const COUNT = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)\s+(?:[a-z]+\s+)?(?:skills|wrappers)\b/gi
+const ROSTER_GAP = /^[\s,()]*(?:\b(?:and|or)\b)?[\s,()]*$/
+
+/** A hand-written count or roster of skills goes stale the day a skill is added, and adding one is
+    meant to change one folder and nothing else. A skill is a folder holding a SKILL.md, read from
+    the documents' own names, so no list of skills is kept here either. Reads every document handed
+    to it, the skill documents and the root ones (README.md, CLAUDE.md, manifest descriptions);
+    fences and comments come out first, their line breaks kept so the lines named are exact. */
+function checkSkillCounts(sources) {
+  const names = [...new Set(sources.map((s) => s.name.match(/^([^/]+)\/SKILL\.md$/)?.[1]).filter(Boolean))]
+  const nameAt = names.length && new RegExp('`?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).join('|') + ')`?(?![\\w-])', 'g')
+  const findings = []
+  for (const src of sources) {
+    const text = prose(src.text.replace(/<!--[\s\S]*?-->/g, (m) => CUT + m.replace(/[^\n]/g, '')))
+    const lineOf = (i, t = text) => t.slice(0, i).split('\n').length
+    // Emphasis out for the count alone, so `nine **wrappers**` reads as the count it is; only `*` and
+    // `_` go, never a line break, so the lines named stay exact.
+    for (const m of text.replace(/[*_]/g, '').matchAll(COUNT)) {
+      findings.push(`skill-count: ${src.name}:${lineOf(m.index, m.input)} says "${m[0]}" — a hand-written count of skills goes stale when one is added; say what they do, not how many there are`)
+    }
+    if (!nameAt) continue
+    const hits = [...text.matchAll(nameAt)].filter((m) => !/[\w-]/.test(text[m.index - 1] ?? ''))
+    for (let i = 0; i < hits.length;) {
+      let j = i
+      while (j + 1 < hits.length && ROSTER_GAP.test(text.slice(hits[j].index + hits[j][0].length, hits[j + 1].index))) j++
+      const run = [...new Set(hits.slice(i, j + 1).map((m) => m[1]))]
+      if (run.length >= ROSTER_IN_ONE_SENTENCE) {
+        findings.push(`skill-roster: ${src.name}:${lineOf(hits[i].index)} lists ${run.length} skills in a row (${run.join(', ')}) — a hand-written roster of skills goes stale when one is added`)
+      }
+      i = j + 1
+    }
+  }
+  return findings
+}
+
 /** Runs every check over one corpus and returns the findings as printable strings, in the order
     they are reported. Pure: it reads nothing and writes nothing. The order below is the output
     contract. Nothing standing verifies it across checks: one selftest clause asserts two findings
-    of one check in order, and none asserts findings of two checks together. */
-function check({ tamper, docs }) {
+    of one check in order, and none asserts findings of two checks together. `root` is the documents
+    outside the skills that only the count and roster rule reads. */
+function check({ tamper, docs, root = [] }) {
   const keys = fixtureKeys(tamper)
   // Derivation first, which is the order the reads happened in before this was split up.
   const derivation = checkDerivation(keys, tamper)
@@ -540,6 +590,7 @@ function check({ tamper, docs }) {
     ...checkEchoes(sources),
     ...checkRefuteExemption(sources),
     ...checkSpanMarkers(sources),
+    ...checkSkillCounts([...docs, ...root]),
   ]
 }
 
@@ -547,11 +598,36 @@ function check({ tamper, docs }) {
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : (e.name.endsWith('.md') ? [path.join(dir, e.name)] : []))
 
-/** Reads the fixture file and the whole `.md` corpus off disk. The only function here that does I/O. */
+/** Every plugin.json and marketplace.json under a directory, skipping dot-folders other than
+    `.claude-plugin` (git, worktrees, records, scratch) and node_modules. */
+const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? ((e.name.startsWith('.') && e.name !== '.claude-plugin') || e.name === 'node_modules' ? [] : manifests(path.join(dir, e.name)))
+    : (/^(plugin|marketplace)\.json$/.test(e.name) ? [path.join(dir, e.name)] : []))
+
+/** README.md, CLAUDE.md and every manifest description: what the count and roster rule reads
+    beyond the skills. A manifest that does not parse is reported, so a description is never skipped
+    silently. */
+function rootDocs() {
+  const root = ['README.md', 'CLAUDE.md'].filter((f) => fs.existsSync(path.join(ROOT, f)))
+    .map((f) => ({ name: f, text: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
+  for (const f of manifests(ROOT)) {
+    const rel = path.relative(ROOT, f)
+    let j
+    try { j = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { root.push({ name: rel, text: '', unreadable: true }); continue }
+    if (typeof j.description === 'string') root.push({ name: `${rel} description`, text: j.description })
+    for (const [i, p] of (Array.isArray(j.plugins) ? j.plugins : []).entries()) {
+      if (typeof p?.description === 'string') root.push({ name: `${rel} plugins[${i}] description`, text: p.description })
+    }
+  }
+  return root
+}
+
+/** Reads the fixture file, the whole `.md` corpus and the root documents off disk. The only
+    functions here that do I/O are this one and the two it calls. */
 function loadRepo() {
   const tamper = JSON.parse(fs.readFileSync(path.join(GAUNTLET, 'harness/round.tamper.json'), 'utf8'))
   const docs = walk(SKILLS).map((f) => ({ name: path.relative(SKILLS, f), text: fs.readFileSync(f, 'utf8') }))
-  return { tamper, docs }
+  return { tamper, docs, root: rootDocs() }
 }
 
 if (process.argv.includes('--selftest')) {
@@ -566,7 +642,11 @@ if (process.argv.includes('--selftest')) {
   process.exit(sidecar.runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }))
 }
 
-const findings = check(loadRepo())
+const repo = loadRepo()
+const findings = [
+  ...repo.root.filter((d) => d.unreadable).map((d) => `manifest: ${d.name} is not valid JSON, so its descriptions were not read`),
+  ...check(repo),
+]
 for (const f of findings) console.log(f)
 console.log(`\n${findings.length} finding(s)`)
 process.exit(findings.length ? 1 : 0)
