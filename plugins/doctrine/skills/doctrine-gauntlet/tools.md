@@ -6,7 +6,7 @@ reach for them, the authorization boundary, and the fallback.
 
 ## Codex — generating images
 
-The hub's host reference says how your host waits on a long command like this one, and where your shell tool's ceiling is.
+The hub's host reference says how your host waits on a long-running job, and on Claude Code the shell tool's time limit a command like this one runs under.
 
 ```bash
 codex exec --sandbox workspace-write --skip-git-repo-check -C <target-repo> \
