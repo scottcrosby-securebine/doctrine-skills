@@ -10,7 +10,7 @@ Every line in <angle brackets> is yours to replace, and these comments are yours
 
 <One sentence: the kind of work this skill shapes.>
 
-**REQUIRED BACKGROUND:** <read the `doctrine` skill first, in your own words.>
+**REQUIRED BACKGROUND:** Read the `doctrine` skill first.
 
 <!-- The hub sets the posture, the gate and the fallbacks. This file adds only the task shape: point at
 the hub's steps ("doctrine step 4") and never restate them. -->

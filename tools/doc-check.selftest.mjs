@@ -17,7 +17,7 @@
 // Run it through the checker, never directly:  node tools/doc-check.mjs --selftest
 
 /** Runs every clause and reports each one. Returns the process exit code: 0 all passed, 1 otherwise. */
-export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) {
+export function runSelftest({ check, manifestPaths, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) {
   // Three clauses, per CLAUDE.md. The fixtures are synthetic and inline so the test never
   // depends on the repo's current prose, which is the thing under review.
   const base = {
@@ -951,90 +951,109 @@ export function runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }) 
 
   // Hand-written counts and rosters of skills (E19-D17). A skill is a folder holding a SKILL.md, read
   // from the documents' own names, so these fixtures declare their skills by supplying SKILL.md files.
+  // Each rule has one table of what it must catch and one of what it must pass, and the header's
+  // statement of the rule is written from these tables: a change to either rule changes a row here.
   const SKILL_NAMES = ['doctrine', 'doctrine-code', 'doctrine-debug', 'doctrine-audit', 'doctrine-docs', 'doctrine-backup', 'doctrine-handoff', 'doctrine-resume', 'doctrine-primer']
   const skillDocs = SKILL_NAMES.map((n) => ({ name: `${n}/SKILL.md`, text: `# ${n}\n\nA procedure.` }))
   // `extra` documents replace a skill document of the same name, so a fixture can put text in a real SKILL.md.
-  const withRoot = (root, extra = []) => check({ tamper: clone(), docs: [...skillDocs.filter((d) => !extra.some((e) => e.name === d.name)), ...extra], root })
-  const only = (fs, prefix) => fs.length > 0 && fs.every((f) => f.startsWith(prefix))
-  const countBroken = [
-    ['README.md', 'This plugin ships fifteen skills.'],
-    ['README.md', 'It has 15 skills.'],
-    ['README.md', 'Seven rules, applied to every job the hub and its nine wrappers run.'],
-    ['CLAUDE.md', 'Fourteen of the fifteen skills are named for the doctrine.'],
-    ['CLAUDE.md', 'It ships three\nskills wrapped across a line.'],
-    ['CLAUDE.md', 'Each skill is named for the doctrine; the nine **wrappers** each read the hub first.'],
-    ['.claude-plugin/plugin.json description', 'An execution posture. Fifteen skills: a shared doctrine and wrappers.'],
+  const withDocs = (root, extra = []) => check({ tamper: clone(), docs: [...skillDocs.filter((d) => !extra.some((e) => e.name === d.name)), ...extra], root })
+  const inReadme = (text) => withDocs([{ name: 'README.md', text }])
+  const one = (fs, prefix) => fs.length === 1 && fs[0].startsWith(prefix)
+  const COUNT_TRIPS = [
+    'This plugin ships fifteen skills.',
+    'It has 15 skills.',
+    'Seven rules, applied to every job the hub and its nine wrappers run.',
+    'Fourteen of the fifteen skills are named for the doctrine.',
+    'Each skill is named for the doctrine; the nine **wrappers** each read the hub first.',
+    'It ships twenty skills.',
   ]
-  const countRuns = countBroken.map(([name, text]) => withRoot([{ name, text }]))
-  clause('clause 1sc — a count of skills or wrappers in README.md, CLAUDE.md or a manifest description trips, in words or digits',
-    countRuns.every((f) => f.length === 1 && only(f, 'skill-count:')), JSON.stringify(countRuns).slice(0, 300))
-  const countInSkill = withRoot([], [{ name: 'doctrine-code/SKILL.md', text: 'The other twelve skills need nothing.' }])
-  clause('clause 1sd — a count of skills inside a skill document trips', countInSkill.length === 1 && only(countInSkill, 'skill-count:'), JSON.stringify(countInSkill))
-  const rosterBroken = [
+  const COUNT_QUIET = [
+    'Install the 3.0.0 skills plugin.',
+    'Phase two validates skills before release.',
+    'Options for step two\n\nSkills are loaded lazily.',
+    '## Step 2\nSkills load lazily.',
+    'Run `head -n 2 skills/example.md` to see it.',
+    'The hub carries a seven-step posture and seven rules, one skill at a time, across two plugins.',
+    ['Intro.', '', '```', 'This plugin ships fifteen skills.', '```'].join('\n'),
+    '<!-- It has 15 skills. -->',
+  ]
+  const ROSTER_TRIPS = [
     'The wrappers are `doctrine-code`, `doctrine-debug`, `doctrine-audit` and `doctrine-docs`.',
-    'Session continuity comes from doctrine-backup, doctrine-handoff, doctrine-resume and doctrine-primer across cleared sessions.',
+    'Session continuity comes from doctrine-backup, doctrine-handoff, doctrine-resume and doctrine-primer across sessions.',
     'Load `doctrine:doctrine-code`, `doctrine:doctrine-debug` or `doctrine:doctrine-audit` as the task needs.',
     'The wrappers (`doctrine-code`, `doctrine-debug`, `doctrine-docs`) supply the task shape.',
     'Use [doctrine-code], [doctrine-debug], and [doctrine-audit] for code work.',
+    'Type /doctrine:doctrine-code, /doctrine:doctrine-debug or /doctrine:doctrine-audit.',
+    'Code work runs under doctrine-code,\ndoctrine-debug and doctrine-audit, wrapped across a line.',
   ]
-  const rosterRuns = rosterBroken.map((text) => withRoot([{ name: 'README.md', text }]))
-  clause('clause 1se — three or more skill names in a run trips, backticked, bare, prefixed or bracketed',
-    rosterRuns.every((f) => f.length === 1 && only(f, 'skill-roster:')), JSON.stringify(rosterRuns).slice(0, 300))
-  const rosterInHub = withRoot([], [{ name: 'doctrine/SKILL.md', text: 'It is cited by `doctrine-backup`, `doctrine-handoff` and `doctrine-resume`.' }])
-  clause('clause 1sf — a roster inside a skill document trips', rosterInHub.length === 1 && only(rosterInHub, 'skill-roster:'), JSON.stringify(rosterInHub))
-  const both = withRoot([{ name: 'README.md', text: 'The nine wrappers (`doctrine-code`, `doctrine-debug`, `doctrine-docs`) supply the shape.' }])
-  clause('clause 1sg — a sentence carrying a count and a roster reports both', both.length === 2 && both.some((f) => f.startsWith('skill-count:')) && both.some((f) => f.startsWith('skill-roster:')), JSON.stringify(both))
-  const quietSkillText = [
+  const ROSTER_QUIET = [
     '`doctrine-resume` and `doctrine-primer` read the kickoff.',
     '`doctrine-handoff` writes it, `doctrine-backup` writes the memory file that points at it, and `doctrine-resume` reads it.',
     ['The session skills:', '', '- `doctrine-backup`', '- `doctrine-handoff`', '- `doctrine-resume`'].join('\n'),
     '| `doctrine-code` | code |\n| `doctrine-debug` | bugs |\n| `doctrine-audit` | audits |',
-    ['Intro.', '', '```', 'This plugin ships fifteen skills: `doctrine-code`, `doctrine-debug`, `doctrine-audit`.', '```'].join('\n'),
-    '<!-- It has 15 skills: `doctrine-code`, `doctrine-debug` and `doctrine-audit`. -->',
-    'The hub carries a seven-step posture and seven rules, one skill at a time, across two plugins.',
+    '## doctrine-code\n\ndoctrine-debug and doctrine-audit follow a different procedure.',
+    'Use third-party:doctrine-code, doctrine-debug and doctrine-audit.',
     'The fixtures `alpha-one`, `alpha-two` and `alpha-three` are not skills.',
-    'Install the 3.0.0 skills plugin.',
-    'Phase two validates skills before release.',
-    'Options for step two\n\nSkills are loaded lazily.',
+    ['Intro.', '', '```', '`doctrine-code`, `doctrine-debug` and `doctrine-audit`', '```'].join('\n'),
   ]
-  const quietRuns = quietSkillText.map((text) => withRoot([{ name: 'README.md', text }]))
-  clause('clause 2sc — two names in a run, names each with its own verb, a list or table one per line, a fence, a comment, other numbers, non-skill names, a version number, a word between the number and skills, and a blank line between them are all silent',
-    quietRuns.every((f) => f.length === 0), JSON.stringify(quietRuns).slice(0, 300))
-  const noSkills = check({ tamper: clone(), docs: [], root: [{ name: 'README.md', text: 'The wrappers are `doctrine-code`, `doctrine-debug` and `doctrine-audit`.' }] })
+  const countTrips = COUNT_TRIPS.map(inReadme), countQuiet = COUNT_QUIET.map(inReadme)
+  const rosterTrips = ROSTER_TRIPS.map(inReadme), rosterQuiet = ROSTER_QUIET.map(inReadme)
+  clause('clause 1sc — every row of the count table trips once, as a skill-count', countTrips.every((f) => one(f, 'skill-count:')), JSON.stringify(countTrips).slice(0, 300))
+  clause('clause 2sc — every row of the count quiet table is silent', countQuiet.every((f) => f.length === 0), JSON.stringify(countQuiet).slice(0, 300))
+  clause('clause 1se — every row of the roster table trips once, as a skill-roster', rosterTrips.every((f) => one(f, 'skill-roster:')), JSON.stringify(rosterTrips).slice(0, 300))
+  clause('clause 2se — every row of the roster quiet table is silent', rosterQuiet.every((f) => f.length === 0), JSON.stringify(rosterQuiet).slice(0, 300))
+  const hubFix = { name: 'doctrine/SKILL.md', text: 'Intro line.\n\nIt is cited by `doctrine-backup`, `doctrine-handoff` and `doctrine-resume`.' }
+  const sidecarFix = { name: 'doctrine-code/contract.md', text: 'Uses four skills.' }
+  const skillFix = { name: 'doctrine-code/SKILL.md', text: 'The other twelve skills need nothing.' }
+  const manifestFix = { name: '.claude-plugin/plugin.json description', text: 'An execution posture. Fifteen skills: a shared doctrine.' }
+  const claudeFix = { name: 'CLAUDE.md', text: 'The plugin ships fifteen skills.' }
+  const inHub = withDocs([], [hubFix]), inSidecar = withDocs([], [sidecarFix]), inSkill = withDocs([], [skillFix])
+  const inManifest = withDocs([manifestFix]), inClaude = withDocs([claudeFix])
+  clause('clause 1sd — a count or roster is read wherever it sits: a SKILL.md, a skill sidecar, CLAUDE.md and a manifest description, each named with its line',
+    one(inHub, 'skill-roster: doctrine/SKILL.md:3 ') && one(inSidecar, 'skill-count: doctrine-code/contract.md:1 ') && one(inSkill, 'skill-count: doctrine-code/SKILL.md:1 ') &&
+    one(inClaude, 'skill-count: CLAUDE.md:1 ') && one(inManifest, 'skill-count: .claude-plugin/plugin.json description:1 '),
+    JSON.stringify([inHub, inSidecar, inSkill, inClaude, inManifest]).slice(0, 300))
+  const both = inReadme('The nine wrappers (`doctrine-code`, `doctrine-debug`, `doctrine-docs`) supply the shape.')
+  clause('clause 1sg — a sentence carrying a count and a roster reports both', both.length === 2 && both.some((f) => f.startsWith('skill-count:')) && both.some((f) => f.startsWith('skill-roster:')), JSON.stringify(both))
+  const noSkills = check({ tamper: clone(), docs: [], root: [{ name: 'README.md', text: ROSTER_TRIPS[0] }] })
   clause('clause 2sd — with no SKILL.md supplied, no name is a skill name and no roster is reported', noSkills.length === 0, JSON.stringify(noSkills))
-  const dotted = check({ tamper: clone(), docs: [...skillDocs, { name: 'doctrine-v2.0/SKILL.md', text: '# v2' }], root: [{ name: 'README.md', text: 'Use doctrine-v2x0, doctrine-code and doctrine-debug.' }] })
+  const dottedFix = { name: 'doctrine-v2.0/SKILL.md', text: '# v2' }
+  const dottedText = 'Use doctrine-v2x0, doctrine-code and doctrine-debug.'
+  const dotted = check({ tamper: clone(), docs: [...skillDocs, dottedFix], root: [{ name: 'README.md', text: dottedText }] })
   clause('clause 2sf — a skill name is matched literally, so a dot in it matches only a dot', dotted.length === 0, JSON.stringify(dotted))
-  const rootNotEchoed = withRoot([{ name: 'CLAUDE.md', text: 'This guard is per-check and no single fixture anywhere covers the whole class of them.' }],
-    [{ name: 'doctrine/notes.md', text: 'This guard is per-check and no single fixture anywhere covers the whole class of them.' }])
-  clause('clause 2se — a root document is read only by the count and roster rules, never by the echo rule', rootNotEchoed.length === 0, JSON.stringify(rootNotEchoed))
+  const echoLine = 'This guard is per-check and no single fixture anywhere covers the whole class of them.'
+  const rootNotEchoed = withDocs([{ name: 'CLAUDE.md', text: echoLine }], [{ name: 'doctrine/notes.md', text: echoLine }])
+  clause('clause 2sg — a root document is read only by the count and roster rules, never by the echo rule', rootNotEchoed.length === 0, JSON.stringify(rootNotEchoed))
+  const MANIFEST_PATHS = ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'plugin.json', 'plugins/doctrine/plugin.json', '.github/extra/plugin.json', 'node_modules/x/plugin.json', 'docs/plugin.json.md', 'fixtures/marketplace.jsonl']
+  const picked = manifestPaths(MANIFEST_PATHS)
+  clause('clause 1sh — manifest discovery keeps every plugin.json and marketplace.json, a hidden folder included, and drops node_modules and look-alike names',
+    JSON.stringify(picked) === JSON.stringify(MANIFEST_PATHS.slice(0, 5)), JSON.stringify(picked))
 
-  // Clause 3: each fixture carries what it is meant to, read with literal tests and never the checker.
-  const NUMBER = /\b(?:fifteen|fourteen|twelve|nine|three|15)\s+(?:\*\*)?(?:skills|wrappers)\b/i
-  const runOf = (t, run) => t.includes(run)
-  const ANY_COUNT = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|\d+)\s+(?:skills|wrappers)\b/i
-  clause('clause 3sc — each count fixture really carries a number before skills or wrappers, and each quiet one carries none outside its fence or comment',
-    countBroken.every(([, t]) => NUMBER.test(t)) && NUMBER.test('The other twelve skills need nothing.') && NUMBER.test(quietSkillText[4]) && NUMBER.test(quietSkillText[5]) &&
-    !ANY_COUNT.test(quietSkillText[6]) && /seven rules/.test(quietSkillText[6]) && /one skill /.test(quietSkillText[6]) &&
-    /3\.0\.0 skills/.test(quietSkillText[8]) && /two validates skills/.test(quietSkillText[9]) && /two\n\nSkills/.test(quietSkillText[10]) && quietSkillText[4].includes('```') && quietSkillText[5].startsWith('<!--') && quietSkillText[5].endsWith('-->'),
-    'a count fixture without a count, or a quiet one with a bare count, proves nothing')
-  clause('clause 3sd — each roster fixture really runs three or more skill names joined only by commas, and, or and brackets',
-    runOf(rosterBroken[0], '`doctrine-code`, `doctrine-debug`, `doctrine-audit` and `doctrine-docs`') &&
-    runOf(rosterBroken[1], 'doctrine-backup, doctrine-handoff, doctrine-resume and doctrine-primer') &&
-    runOf(rosterBroken[2], '`doctrine:doctrine-code`, `doctrine:doctrine-debug` or `doctrine:doctrine-audit`') &&
-    runOf(rosterBroken[3], '(`doctrine-code`, `doctrine-debug`, `doctrine-docs`)') &&
-    runOf(rosterBroken[4], '[doctrine-code], [doctrine-debug], and [doctrine-audit]') &&
-    ['doctrine-code', 'doctrine-debug', 'doctrine-audit', 'doctrine-docs', 'doctrine-backup', 'doctrine-handoff', 'doctrine-resume', 'doctrine-primer'].every((n) => SKILL_NAMES.includes(n)),
-    'a roster fixture whose names are not supplied skills, or whose run is broken by other words, proves nothing')
-  clause('clause 3se — the quiet two-name and verb fixtures really name skills, and really break every run below three',
-    (quietSkillText[0].match(/`doctrine-[a-z]+`/g) || []).length === 2 &&
-    (quietSkillText[1].match(/`doctrine-[a-z]+`/g) || []).length === 3 && /` writes it, `/.test(quietSkillText[1]) && /` writes the memory file/.test(quietSkillText[1]) &&
-    !['alpha-one', 'alpha-two', 'alpha-three'].some((n) => SKILL_NAMES.includes(n)),
-    'a quiet fixture that held a real run of three would make clause 2sc a pass for the wrong reason')
-
-  clause('clause 3sf — the in-skill fixtures really sit in a SKILL.md of a supplied skill, and the dotted name really differs from the text it must not match',
-    ['doctrine-code/SKILL.md', 'doctrine/SKILL.md'].every((n) => SKILL_NAMES.includes(n.split('/')[0])) &&
-    'doctrine-v2.0' !== 'doctrine-v2x0' && !'Use doctrine-v2x0, doctrine-code and doctrine-debug.'.includes('doctrine-v2.0'),
-    'an in-skill fixture outside a SKILL.md would let a rule that skips SKILL.md pass clauses 1sd and 1sf')
+  // Clause 3: each fixture carries what it is meant to, read with literal tests on the very objects the
+  // clauses above ran, never on copies and never through the checker.
+  const NUM = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\\d+)'
+  const plainCount = new RegExp(`(?:^|[\\s(])${NUM}[ \\t]+(?:\\*\\*)?(?:skills|wrappers)\\b`, 'i')
+  clause('clause 3sc — each count trip row holds a number then skills or wrappers on one line; each quiet row holds none outside a version, a code span, a fence, a comment or a line break',
+    COUNT_TRIPS.every((t) => plainCount.test(t)) &&
+    /3\.0\.0 skills/.test(COUNT_QUIET[0]) && /two validates skills/.test(COUNT_QUIET[1]) && /two\n\nSkills/.test(COUNT_QUIET[2]) && /2\nSkills/.test(COUNT_QUIET[3]) &&
+    /`head -n 2 skills\/example\.md`/.test(COUNT_QUIET[4]) && !plainCount.test(COUNT_QUIET[5]) && /seven rules/.test(COUNT_QUIET[5]) &&
+    COUNT_QUIET[6].includes('```') && plainCount.test(COUNT_QUIET[6]) && COUNT_QUIET[7].startsWith('<!--') && plainCount.test(COUNT_QUIET[7]),
+    'a trip row without a count, or a quiet row whose count is not behind the guard it names, proves nothing')
+  const names = (t) => SKILL_NAMES.filter((n) => n !== 'doctrine' && new RegExp(`(?<![\\w-])${n}(?![\\w-])`).test(t))
+  clause('clause 3sd — each roster trip row names three or more supplied skills joined only by separators; each quiet row breaks the run by a verb, a line per name, a blank line, a foreign prefix, a non-skill name or a fence',
+    ROSTER_TRIPS.every((t) => names(t).length >= 3 && !/\n[ \t]*\n/.test(t)) &&
+    names(ROSTER_QUIET[0]).length === 2 && /` writes it, `/.test(ROSTER_QUIET[1]) && ROSTER_QUIET[2].split('\n- ').length === 4 &&
+    ROSTER_QUIET[3].split('\n').length === 3 && /doctrine-code\n\ndoctrine-debug/.test(ROSTER_QUIET[4]) && /third-party:doctrine-code/.test(ROSTER_QUIET[5]) &&
+    names(ROSTER_QUIET[6]).length === 0 && ROSTER_QUIET[7].includes('```') && names(ROSTER_QUIET[7]).length === 3,
+    'a trip row that is not a run, or a quiet row that is one, makes its clause pass for the wrong reason')
+  clause('clause 3se — the location fixtures really sit where clause 1sd says: the hub SKILL.md, a sidecar beside a SKILL.md, a skill SKILL.md, CLAUDE.md and a manifest description',
+    hubFix.name === 'doctrine/SKILL.md' && sidecarFix.name.endsWith('/contract.md') && SKILL_NAMES.includes(sidecarFix.name.split('/')[0]) &&
+    skillFix.name === 'doctrine-code/SKILL.md' && claudeFix.name === 'CLAUDE.md' && /\.json description$/.test(manifestFix.name) &&
+    hubFix.text.split('\n')[2].includes('`doctrine-backup`') && plainCount.test(sidecarFix.text),
+    'a location fixture moved to another file would let a rule that skips that file pass clause 1sd')
+  clause('clause 3sf — the dotted skill really is supplied and the text really names a different, undotted name',
+    dottedFix.name === 'doctrine-v2.0/SKILL.md' && dottedText.includes('doctrine-v2x0') && !dottedText.includes('doctrine-v2.0'),
+    'without the dotted skill supplied, clause 2sf proves nothing about literal matching')
 
   return bad ? 1 : 0
 }

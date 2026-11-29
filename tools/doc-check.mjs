@@ -115,18 +115,21 @@
 // one name per row is not caught.
 //
 // **The skill count and roster rule reads more than the corpus, and catches less than its name.**
-// Beside the skills it reads `README.md` and `CLAUDE.md` at the repo root and every `description` in
-// every `plugin.json` and `marketplace.json` under it (`.git`, node_modules and any folder holding a
-// `.git` of its own skipped), because those are where a count of skills was hand-kept; `docs/` is not
-// read. The other checks never read those files, so a claim shared between CLAUDE.md and a skill is
-// no echo. A count is a number, in words up to twenty or in digits but not the tail of a version,
-// directly before `skills` or `wrappers` with only spaces or one line break between, emphasis
-// ignored: "the other twelve need", "fifteen built-in skills" and a count in any other words pass.
-// A roster is a run of three or more skill names, backticked or bare, `doctrine:`-prefixed or not,
-// with only commas, `and`, `or`, spaces, line breaks and round or square brackets between them;
-// names each with its own verb, and a bulleted list or table one name per line, pass, while a bare
-// list one name per line does not. A skill name is a folder holding a SKILL.md, so nothing here lists them, and a name that is
-// not one of those folders is never a roster.
+// Beside the skills it reads `README.md` and `CLAUDE.md` at the repo root and the top-level and
+// `plugins[]` descriptions of every `plugin.json` and `marketplace.json` in the tree (git's tracked and
+// unignored files at the top of a checkout, so an ignored scratch copy is never read; a walk that skips
+// `.git` and nested checkouts elsewhere), never any other field such as a `userConfig` description, and
+// never `docs/`. The other checks never read those files, so a claim shared between CLAUDE.md and a
+// skill is no echo. The selftest holds one table of what each rule must catch and one of what it must
+// pass; this paragraph is written from them. A count is a number, in words up to twenty or in digits,
+// never the tail of a version or of a hyphenated compound, then `skills` or `wrappers` on the same line
+// with only spaces between, emphasis ignored and code spans skipped. So "fifteen doctrine skills", a
+// count wrapped across a line and a count in any other words pass, and "run two skills at a time"
+// trips and is reworded. A roster is a run of three or more skill names, backticked or bare,
+// `doctrine:`- or `/doctrine:`-prefixed or not, with only commas, `and`, `or`, spaces, round or square
+// brackets and at most one line break between them; names each with its own verb, a bulleted list or
+// table one name per line, names on either side of a blank line, and a name after another namespace's
+// colon pass. A skill name is a folder holding a SKILL.md, so nothing here lists them.
 //
 // The anchor check reads only an **attributed** citation — `` `floor.md`'s "quote" ``,
 // `` `## Section`'s "quote" ``, `item 3's "quote"`. A quote used as a template string an agent must emit verbatim, as an
@@ -231,6 +234,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { spawnSync } from 'child_process'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const GAUNTLET = path.join(ROOT, 'plugins/doctrine/skills/doctrine-gauntlet')
@@ -540,10 +544,11 @@ function checkSpanMarkers(sources) {
 
 // The gate itself.
 
-// A number, never the tail of a version such as 3.0.0, then skills or wrappers on the same line or the
-// next, with no word between: "Phase two validates skills" is not a count.
-const COUNT = /(?<![\w.])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)(?:[ \t]+|[ \t]*\n[ \t]*)(?:skills|wrappers)\b/gi
-const ROSTER_GAP = /^[\s,()[\]]*(?:\b(?:and|or)\b)?[\s,()[\]]*$/
+// A number, never the tail of a version (3.0.0) or of a compound (twenty-five), then skills or wrappers
+// on the same line with only spaces between: "Phase two validates skills" is not a count.
+const COUNT = /(?<![\w.-])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)[ \t]+(?:skills|wrappers)\b/gi
+// What may stand between two names of one roster: separators, and at most one line break.
+const rosterGap = (g) => /^[\s,()[\]]*(?:\b(?:and|or)\b)?[\s,()[\]]*$/.test(g) && (g.match(/\n/g) || []).length <= 1
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** A hand-written count or roster of skills goes stale the day a skill is added, and adding one is
@@ -553,21 +558,23 @@ const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     fences and comments come out first, their line breaks kept so the lines named are exact. */
 function checkSkillCounts(sources) {
   const names = [...new Set(sources.map((s) => s.name.match(/^([^/]+)\/SKILL\.md$/)?.[1]).filter(Boolean))]
-  const nameAt = names.length && new RegExp('`?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).map(literal).join('|') + ')`?(?![\\w-])', 'g')
+  const nameAt = names.length && new RegExp('`?/?(?:doctrine:)?(' + names.sort((a, b) => b.length - a.length).map(literal).join('|') + ')`?(?![\\w-])', 'g')
   const findings = []
   for (const src of sources) {
     const text = prose(src.text.replace(/<!--[\s\S]*?-->/g, (m) => CUT + m.replace(/[^\n]/g, '')))
     const lineOf = (i, t = text) => t.slice(0, i).split('\n').length
-    // Emphasis out for the count alone, so `nine **wrappers**` reads as the count it is; only `*` and
-    // `_` go, never a line break, so the lines named stay exact.
-    for (const m of text.replace(/[*_]/g, '').matchAll(COUNT)) {
+    // For the count alone, emphasis goes, so `nine **wrappers**` reads as the count it is, and a code
+    // span is blanked, since a command is not prose; only `*` and `_` go and a span keeps its length,
+    // so the lines named stay exact.
+    for (const m of text.replace(/`[^`\n]*`/g, (s) => ' '.repeat(s.length)).replace(/[*_]/g, '').matchAll(COUNT)) {
       findings.push(`skill-count: ${src.name}:${lineOf(m.index, m.input)} says "${m[0]}" — a hand-written count of skills goes stale when one is added; say what they do, not how many there are`)
     }
     if (!nameAt) continue
-    const hits = [...text.matchAll(nameAt)].filter((m) => !/[\w-]/.test(text[m.index - 1] ?? ''))
+    // A name right after a word, a hyphen, a dot, a slash or another namespace's colon is not this plugin's.
+    const hits = [...text.matchAll(nameAt)].filter((m) => !/[\w.:/-]/.test(text[m.index - 1] ?? ''))
     for (let i = 0; i < hits.length;) {
       let j = i
-      while (j + 1 < hits.length && ROSTER_GAP.test(text.slice(hits[j].index + hits[j][0].length, hits[j + 1].index))) j++
+      while (j + 1 < hits.length && rosterGap(text.slice(hits[j].index + hits[j][0].length, hits[j + 1].index))) j++
       const run = [...new Set(hits.slice(i, j + 1).map((m) => m[1]))]
       if (run.length >= ROSTER_IN_ONE_SENTENCE) {
         findings.push(`skill-roster: ${src.name}:${lineOf(hits[i].index)} lists ${run.length} skills in a row (${run.join(', ')}) — a hand-written roster of skills goes stale when one is added`)
@@ -603,13 +610,28 @@ function check({ tamper, docs, root = [] }) {
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : (e.name.endsWith('.md') ? [path.join(dir, e.name)] : []))
 
-/** Every plugin.json and marketplace.json under a directory, skipping `.git`, node_modules and any
-    folder holding a `.git` of its own, which is another checkout or a worktree and not this tree. */
-const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-  const p = path.join(dir, e.name)
-  if (e.isDirectory()) return e.name === '.git' || e.name === 'node_modules' || fs.existsSync(path.join(p, '.git')) ? [] : manifests(p)
-  return /^(plugin|marketplace)\.json$/.test(e.name) ? [p] : []
-})
+/** The manifests among a list of repo-relative paths: every plugin.json and marketplace.json, a
+    hidden folder's included, none under node_modules. Pure, so the selftest can pin it. */
+const manifestPaths = (paths) => paths.filter((p) => /(^|\/)(plugin|marketplace)\.json$/.test(p) && !/(^|\/)node_modules\//.test(p))
+
+/** Every file of this tree, relative to ROOT: git's tracked and unignored files where ROOT is the top
+    of a checkout, so an ignored scratch copy never reaches the gate, else a walk that skips `.git` and
+    any folder holding a `.git` of its own (a `git archive` copy has no git to ask). */
+function treeFiles() {
+  const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })
+  const top = git(['rev-parse', '--show-toplevel'])
+  if (top.status === 0 && fs.realpathSync(top.stdout.trim()) === fs.realpathSync(ROOT)) {
+    const ls = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
+    if (ls.status !== 0) throw new Error(`doc-check: git ls-files failed in ${ROOT}: ${ls.stderr}`)
+    return ls.stdout.split('\0').filter(Boolean)
+  }
+  const walkAll = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name)
+    if (!e.isDirectory()) return [path.relative(ROOT, p)]
+    return e.name === '.git' || fs.existsSync(path.join(p, '.git')) ? [] : walkAll(p)
+  })
+  return walkAll(ROOT)
+}
 
 /** README.md, CLAUDE.md and every manifest description: what the count and roster rule reads
     beyond the skills. A manifest that does not parse throws, so a description is never skipped
@@ -617,9 +639,10 @@ const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(
 function rootDocs() {
   const root = ['README.md', 'CLAUDE.md'].filter((f) => fs.existsSync(path.join(ROOT, f)))
     .map((f) => ({ name: f, text: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
-  for (const f of manifests(ROOT)) {
-    const rel = path.relative(ROOT, f)
-    const j = JSON.parse(fs.readFileSync(f, 'utf8'))
+  for (const rel of manifestPaths(treeFiles())) {
+    const f = path.join(ROOT, rel)
+    let j
+    try { j = JSON.parse(fs.readFileSync(f, 'utf8')) } catch (e) { throw new Error(`doc-check: ${rel} is not valid JSON: ${e.message}`) }
     if (typeof j.description === 'string') root.push({ name: `${rel} description`, text: j.description })
     for (const [i, p] of (Array.isArray(j.plugins) ? j.plugins : []).entries()) {
       if (typeof p?.description === 'string') root.push({ name: `${rel} plugins[${i}] description`, text: p.description })
@@ -645,7 +668,7 @@ if (process.argv.includes('--selftest')) {
     console.error('doc-check: tools/doc-check.selftest.mjs must sit beside this file. No clause ran.')
     process.exit(2)
   })
-  process.exit(sidecar.runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }))
+  process.exit(sidecar.runSelftest({ check, manifestPaths, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }))
 }
 
 const findings = check(loadRepo())
