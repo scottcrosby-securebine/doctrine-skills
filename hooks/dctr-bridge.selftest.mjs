@@ -55,9 +55,16 @@ clause('clause 2c — a bridge write that fails changes neither the inner output
 
 // A reader polls both files while the writers run: a write that truncates in place is seen empty or
 // partial, which the gauge would then read as no bridge at all.
-const race = (id) => new Promise((resolve) => {
-  const c = spawn('node', [bridge, '--', 'cat >/dev/null'], { env })
-  c.on('close', resolve); c.stdin.end(stdinFor(id, { total_input_tokens: 1000 + id.length, pad: 'p'.repeat(200000) }))
+// Each writer has a deadline: one that never exits is killed and named in \`stuck\`, so the suite renders a
+// verdict instead of spinning in the poll below for as long as the gate lets it (a merge gate hung here 16 minutes).
+// Its output is ignored rather than piped back unread, and it is waited on by its exit.
+const stuck = []
+const race = (id, script = bridge, ms = 60000) => new Promise((resolve) => {
+  const c = spawn('node', [script, '--', 'cat >/dev/null'], { env, stdio: ['pipe', 'ignore', 'ignore'] })
+  const k = setTimeout(() => { stuck.push(id); c.kill('SIGKILL') }, ms)
+  c.on('exit', () => { clearTimeout(k); resolve() })
+  c.stdin.on('error', () => { /* a writer that died early: its exit settles the race */ })
+  c.stdin.end(stdinFor(id, { total_input_tokens: 1000 + id.length, pad: 'p'.repeat(200000) }))
 })
 let torn = 0, reads = 0, racing = true
 const poll = () => {
@@ -80,9 +87,19 @@ const inoBefore = ino('race-a')
 await race('race-a')
 const inoAfter = ino('race-a')
 clause('clause 2d — bridge processes for two sessions writing at once each leave a complete file carrying their own session id, a concurrent reader never sees a partial one, and a write replaces the file rather than rewriting it in place',
-  complete('race-a') && complete('race-bb') && torn === 0 && reads > 0 && fs.readdirSync(path.dirname(bridgeFile('race-a'))).every((f) => !f.includes('.tmp')) &&
+  !stuck.length && complete('race-a') && complete('race-bb') && torn === 0 && reads > 0 && fs.readdirSync(path.dirname(bridgeFile('race-a'))).every((f) => !f.includes('.tmp')) &&
   inoBefore !== null && inoAfter !== null && inoAfter !== inoBefore,
-  `torn reads ${torn} of ${reads}, inode ${inoBefore} then ${inoAfter}, final ${fs.existsSync(bridgeFile('race-a')) && fs.readFileSync(bridgeFile('race-a'), 'utf8').slice(0, 120)}`)
+  `stuck ${JSON.stringify(stuck)}, torn reads ${torn} of ${reads}, inode ${inoBefore} then ${inoAfter}, final ${fs.existsSync(bridgeFile('race-a')) && fs.readFileSync(bridgeFile('race-a'), 'utf8').slice(0, 120)}`)
+
+{
+  const never = path.join(tmp, 'never.mjs')
+  fs.writeFileSync(never, 'setInterval(() => {}, 1000)\n')
+  const t0 = Date.now(); const before = stuck.length
+  await race('never-exits', never, 500)
+  clause('clause 2d2 — a writer that never exits is killed at its deadline and named, so the race settles with a verdict instead of hanging',
+    stuck.length === before + 1 && stuck.at(-1) === 'never-exits' && Date.now() - t0 < 10000, `stuck ${JSON.stringify(stuck)} after ${Date.now() - t0}ms`)
+  stuck.pop()
+}
 
 clause('clause 2e — bridgeFile(id) is the bridge.json in the state dir the hooks derive for that session',
   bridgeFile('sess-x') === path.join(stateDir('sess-x'), 'bridge.json'), `${bridgeFile('sess-x')} vs ${stateDir('sess-x')}`)
