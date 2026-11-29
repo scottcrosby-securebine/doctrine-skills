@@ -605,15 +605,14 @@ const manifests = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(
     : (/^(plugin|marketplace)\.json$/.test(e.name) ? [path.join(dir, e.name)] : []))
 
 /** README.md, CLAUDE.md and every manifest description: what the count and roster rule reads
-    beyond the skills. A manifest that does not parse is reported, so a description is never skipped
+    beyond the skills. A manifest that does not parse throws, so a description is never skipped
     silently. */
 function rootDocs() {
   const root = ['README.md', 'CLAUDE.md'].filter((f) => fs.existsSync(path.join(ROOT, f)))
     .map((f) => ({ name: f, text: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
   for (const f of manifests(ROOT)) {
     const rel = path.relative(ROOT, f)
-    let j
-    try { j = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { root.push({ name: rel, text: '', unreadable: true }); continue }
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'))
     if (typeof j.description === 'string') root.push({ name: `${rel} description`, text: j.description })
     for (const [i, p] of (Array.isArray(j.plugins) ? j.plugins : []).entries()) {
       if (typeof p?.description === 'string') root.push({ name: `${rel} plugins[${i}] description`, text: p.description })
@@ -623,7 +622,7 @@ function rootDocs() {
 }
 
 /** Reads the fixture file, the whole `.md` corpus and the root documents off disk. The only
-    functions here that do I/O are this one and the two it calls. */
+    functions here that do I/O are this one and the ones it calls. */
 function loadRepo() {
   const tamper = JSON.parse(fs.readFileSync(path.join(GAUNTLET, 'harness/round.tamper.json'), 'utf8'))
   const docs = walk(SKILLS).map((f) => ({ name: path.relative(SKILLS, f), text: fs.readFileSync(f, 'utf8') }))
@@ -642,11 +641,7 @@ if (process.argv.includes('--selftest')) {
   process.exit(sidecar.runSelftest({ check, CUT, ECHO_MIN_WORDS, CITATION_MIN_WORDS }))
 }
 
-const repo = loadRepo()
-const findings = [
-  ...repo.root.filter((d) => d.unreadable).map((d) => `manifest: ${d.name} is not valid JSON, so its descriptions were not read`),
-  ...check(repo),
-]
+const findings = check(loadRepo())
 for (const f of findings) console.log(f)
 console.log(`\n${findings.length} finding(s)`)
 process.exit(findings.length ? 1 : 0)
