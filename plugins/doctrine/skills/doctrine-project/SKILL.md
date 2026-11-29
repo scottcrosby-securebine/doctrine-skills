@@ -39,7 +39,7 @@ The file formats, and the rule for when a return counts, are in `formats.md` bes
 
 This procedure applies to every phase in a repo that carries `docs/PROJECT.md`, whichever wrapper runs the phase.
 
-**In an orchestrated run** (a `doctrine-orchestrate` run, its sessions started with `DCTR_ROLE` set), only the orchestrator writes `docs/PROJECT.md` and the epic records. A lane that needs a lifecycle write, such as the epic leaving Not started, its own Members line or `Current epic:`, sends the orchestrator a `request` report naming it (`dctr send report request '<text>'`, the text in single quotes with each `'` written as `'\''`, so the shell expands nothing in it), and takes no step that needs the write until the orchestrator's answer is in its held folder. The orchestrator makes the write, runs `check`, commits, and answers through that held folder. The lane keeps its own record and its review duties. Without an orchestrator session, this procedure is unchanged: each phase writes its own state moves, as below.
+**In an orchestrated run** (a `doctrine-orchestrate` run, its sessions started with `DCTR_ROLE` set), only the orchestrator writes `docs/PROJECT.md` and the epic records. A lane that needs a lifecycle write, such as the epic leaving Not started, its own Members line or `Current epic:`, sends the orchestrator a `request` report naming it (`dctr send report request '<text>'`, the text in single quotes with each `'` written as `'\''`, so the shell expands nothing in it), and takes no step that needs the write until the orchestrator's answer is in its held folder. The hub's host reference says how the lane's host finds `dctr` to send that report. The orchestrator makes the write, runs `check`, commits, and answers through that held folder. The lane keeps its own record and its review duties. Without an orchestrator session, this procedure is unchanged: each phase writes its own state moves, as below.
 
 ### The format check
 
@@ -86,7 +86,7 @@ Every item has the seven fields `formats.md` defines. Before any item goes to th
 
 ### Exit passes
 
-You open an epic exit pass when its member phases have exited. You open the project exit pass when every roster epic is terminal. That is the project exit entry point. Either pass reuses the hub gate by reference: a context that did not build the work, one identified revision, a recorded return.
+You open an epic exit pass when its member phases have exited. You open the project exit pass when every roster epic is terminal. That is the project exit entry point. Either pass reuses the hub gate by reference: a context that did not build the work, one identified revision, a recorded return. How your host dispatches that pass's seat and waits on its return is in the hub's host reference.
 
 1. **Open.** Write the revision on the file's `Certification target:` line as the pass opens. An epic has one certification target at a time. Opening a pass on a new revision voids any pending pass on the old one. Completed returns on the old revision stay in the file as history.
 2. **Dispatch.** The exit seat is handed the project file or epic record with every `return` and `regression` entry removed, and its search scope excludes those entries in every tracked file, as doctrine step 4 excludes the record. Owner `ruling` entries stay, because a T4 check verifies that a ruling exists. The same exclusion applies to every phase reviewer and red team in an adopted repo. Past exit-pass results and run state never reach a seat. The exit seat's brief pastes, verbatim, the definitions its results rely on: the item types T1 to T4 and the evidence kinds, from the Type and Evidence bullets under "Item fields" in `formats.md`; the current-baseline rule and the rule for when a return counts, from "Entries" there; and the admission test, as "Done means items" above states it. For each item whose Control line carries no not-yet-shown-failing mark, it also pastes that item's admission evidence, the Control's and the Check's runs "Done means items" keeps under `Records:`, so the seat can check that the Control was really shown failing for the reason the Check measures. Where any Check, or the epic's `Combined check:` line, runs a command, the exit seat is one that can run commands, never a seat limited to read-only tools, such as the cross-model seat a host reference starts with no command tool.
@@ -105,7 +105,7 @@ Inside herdr, publish the phase's counters with `dctr token <round> <exit-count>
 
 ## Red team axes
 
-Hand the red team these, per doctrine step 4:
+Hand the red team these, per doctrine step 4, dispatched as the hub's host reference says for your host:
 
 - An end-state item with no live satisfy epic, or a Superseded epic's successor counted before it is Done.
 - An item that fails the admission test typed T1 to T3, or a conjunction left unsplit.
