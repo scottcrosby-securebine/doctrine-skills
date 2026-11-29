@@ -134,7 +134,7 @@ A fuller request answers most of the scope questions up front, leaving only the 
 
 ## Requirements
 
-Nothing has to be installed beyond `node` on your `PATH`, which the plugin's hooks run under. Each external skill has a fallback, in the hub's fallback table or in this skill's own text:
+Nothing has to be installed beyond `node` on your `PATH`, which the `doctrine-runtime` plugin's hooks and `dctr` command run under. Claude Code installs that plugin with the skills; on Codex it is added and installed separately, as the README's [Requirements](../../README.md#requirements) says. Each external skill has a fallback, in the hub's fallback table or in this skill's own text:
 
 - `matts-code-review`, your renamed copy of Matt Pocock's `code-review`. Without it: `/code-review`, or two parallel review subagents (Standards and Spec) given the same inputs.
 - Matt Pocock's `diagnosing-bugs`. Without it: reproduce first, and write the regression test before the fix.
@@ -159,4 +159,4 @@ Signs a run has gone wrong:
 - Lenses were invented to reach two dry rounds.
 - `matts-code-review` was pointed at `main` and re-filed findings from fix phases that already closed.
 
-The specification is [`skills/doctrine-audit/SKILL.md`](../../skills/doctrine-audit/SKILL.md). Where this page and the specification disagree, trust the specification.
+The specification is [`plugins/doctrine/skills/doctrine-audit/SKILL.md`](../../plugins/doctrine/skills/doctrine-audit/SKILL.md). Where this page and the specification disagree, trust the specification.

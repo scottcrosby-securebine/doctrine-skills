@@ -130,4 +130,4 @@ If you see one of these in a run, it has drifted from the flow:
 - UI declared done on green tests, with nothing rendered.
 - A push, or a PR opened, with no repo norm and no instruction from you saying to.
 
-The specification is [`skills/doctrine-code/SKILL.md`](../../skills/doctrine-code/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-code/SKILL.md`](../../plugins/doctrine/skills/doctrine-code/SKILL.md). Trust it over this page wherever the two disagree.

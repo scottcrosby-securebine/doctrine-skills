@@ -25,7 +25,7 @@ Usually nothing. It asks only where the repo leaves a real choice:
 - The repo has several memory files and no `SESSION_MEMORY.md`: which one is current. It stops until you answer.
 - No kickoff names the current handoff and more than one handoff in `docs/handoffs/` could be it: which one is current.
 
-Under auto-cycle it never asks. Auto-cycle is the doctrine's mode for clearing and resuming a long phase without you. Step 5 of the hub's specification ([`skills/doctrine/SKILL.md`](../../skills/doctrine/SKILL.md)) says when it is on, and [the auto-cycle setup](../requirements.md#auto-cycle-setup) says how to install it. In that mode the run appends `- auto-cycle paused: question: <the question>` to the end of the run-state part of the phase's record, stops, and ends the turn, so the question waits in the record rather than in a chat nobody is reading.
+Under auto-cycle it never asks. Auto-cycle is the doctrine's mode for clearing and resuming a long phase without you. Step 5 of the hub's specification ([`plugins/doctrine/skills/doctrine/SKILL.md`](../../plugins/doctrine/skills/doctrine/SKILL.md)) says when it is on, and [the auto-cycle setup](../requirements.md#auto-cycle-setup) says how to install it. In that mode the run appends `- auto-cycle paused: question: <the question>` to the end of the run-state part of the phase's record, stops, and ends the turn, so the question waits in the record rather than in a chat nobody is reading.
 
 ## How the work runs
 
@@ -108,4 +108,4 @@ Stop and check if you see any of these:
 
 The hub's page is [doctrine.md](doctrine.md), and the README is [the repo's front page](../../README.md).
 
-The specification is [`skills/doctrine-backup/SKILL.md`](../../skills/doctrine-backup/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-backup/SKILL.md`](../../plugins/doctrine/skills/doctrine-backup/SKILL.md). Trust it over this page wherever the two disagree.

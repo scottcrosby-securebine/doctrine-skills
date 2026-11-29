@@ -51,7 +51,7 @@ Until you rule an item it binds nothing: no seat (an agent the run dispatches) t
 
 ## How the work runs
 
-**Two tracked files.** The project lives in `docs/PROJECT.md` and each epic in `docs/epics/<ID>.md`, both committed and never gitignored. The project file holds the end state, the never-becomes list, the epic roster, the current epic, a row for each open item adoption took in, the history index, and your rulings and the exit-pass returns. An epic record holds what the epic is, its Done means, its members and its own rulings and returns. The exact format, every ruling kind included, is in [`skills/doctrine-project/formats.md`](../../skills/doctrine-project/formats.md). Each phase's run record stays out of version control, under the path the project file's `Records:` line names, `.doctrine/records` unless the repo names another. An optional `Tracks:` line names another repo when the tracking files live apart from the work, and `status` then reads live seats and Codex jobs for that repo.
+**Two tracked files.** The project lives in `docs/PROJECT.md` and each epic in `docs/epics/<ID>.md`, both committed and never gitignored. The project file holds the end state, the never-becomes list, the epic roster, the current epic, a row for each open item adoption took in, the history index, and your rulings and the exit-pass returns. An epic record holds what the epic is, its Done means, its members and its own rulings and returns. The exact format, every ruling kind included, is in [`plugins/doctrine/skills/doctrine-project/formats.md`](../../plugins/doctrine/skills/doctrine-project/formats.md). Each phase's run record stays out of version control, under the path the project file's `Records:` line names, `.doctrine/records` unless the repo names another. An optional `Tracks:` line names another repo when the tracking files live apart from the work, and `status` then reads live seats and Codex jobs for that repo.
 
 **Format rules you will meet.** Both files follow these, among the rest of `formats.md`. `check` reports a breach of most of them, but not a phase name, item ID or entry ID repeated across files, and not a quote that paraphrases a `Combined check:` line:
 
@@ -89,26 +89,26 @@ The project is Proposed until you rule its end state, then Ruled, and Done only 
 
 **Records older than the combined check result.** `check` reports an epic whose deciding return predates the `Combined check result:` line. An epic that can still take a pass gets a `baseline` ruling re-approving the same `Combined check:` line, which reopens it, and a fresh exit pass, and a Done project goes back to Ruled meanwhile. A Dropped or Superseded epic instead gets `Certification target: none`, after which no return in it counts. Nobody writes a result into a return a seat already gave.
 
-**In an orchestrated run.** In a [`doctrine-orchestrate`](doctrine-orchestrate.md) run only the orchestrator writes the project file and the epic records. A lane that needs a lifecycle write sends a request, `node <plugin-root>/hooks/dctr-send.mjs report request '<text>'` with each `'` in the text written as `'\''`, and waits for the orchestrator's answer in its held folder before any step that needs it.
+**In an orchestrated run.** In a [`doctrine-orchestrate`](doctrine-orchestrate.md) run only the orchestrator writes the project file and the epic records. A lane that needs a lifecycle write sends a request, `dctr send report request '<text>'` with each `'` in the text written as `'\''`, and waits for the orchestrator's answer in its held folder before any step that needs it.
 
 ## The commands
 
-`<plugin-root>` is two directories above the skill's base directory.
+Each command runs through the runtime's `dctr` command. The section "The dctr command" in the host reference, `references/claude-code.md` or `references/codex.md` beside the `doctrine` skill, says how a host finds it.
 
 ```text
-node <plugin-root>/hooks/dctr-project.mjs check
+dctr project check
 ```
 
 The format check. It runs first in every phase of a tracked repo and again after every write that changes a state, a ruling, a return, the roster, a membership or the pointer, before that write is committed. It reads the project file and every epic record offline and makes no network call. Exit 0 is clean. Exit 1 prints one finding per line, and the findings are fixed before any further state change. Exit 2 means the project file is missing or unreadable or the arguments were malformed. Adoption adds no CI step for it. A hand edit made between sessions is caught at the next session's first check, so far as the file as it stands shows it: `check` keeps no history of any line, so an edit to a `Coverage:` or `Combined check:` line is not caught.
 
 ```text
-node <plugin-root>/hooks/dctr-project.mjs status
+dctr project status
 ```
 
 The read-only progress view: the project, each end-state item, the roster, the current epic, the open records it searches and any return that no longer counts, labelled obsolete with its baseline and revision. A field it cannot read prints `unknown`, which means it could not look, not that nothing is there. It searches records directly under `Records:`, one directory down where a record carries a `wrapper:` line, and wherever an epic's Members line names one.
 
 ```text
-node <plugin-root>/hooks/dctr-token.mjs <round> <exit-count> <valve> --epic <ID> --phase <name> [--owed]
+dctr token <round> <exit-count> <valve> --epic <ID> --phase <name> [--owed]
 ```
 
 Inside herdr, the orchestrator publishes the phase's round, exit and alarm counters with the `$epic` and `$phase` tokens, and adds `--owed`, shown as `·owed` on the `$doctrine` token, while an alarm awaits your ruling, a direction question is open or a closing round has finished. Only the session's orchestrator writes these tokens, and it re-publishes them whenever a value changes and at least once an hour, or they expire. It never runs `herdr pane report-agent`, which would replace herdr's own `blocked` and `done` detection for the pane. [Watching a run](../watching-a-run.md) has the herdr config rows and the conditions under which they render.
@@ -152,7 +152,7 @@ use doctrine-project to adopt this repo; the tracker is GitHub issues
 
 ## Requirements
 
-Nothing has to be installed. `superpowers:brainstorming` runs the interview where it is installed, and without it the agent runs the interview itself. The format check is plain Node. herdr is optional: it adds the sidebar tokens, and the live seat panes [Watching a run](../watching-a-run.md) describes. [docs/requirements.md](../requirements.md) has the install commands.
+Nothing beyond the two plugins has to be installed: `dctr project check` comes from `doctrine-runtime`, which Claude Code installs with the skills and Codex adds and installs separately (the README's [Requirements](../../README.md#requirements)). `superpowers:brainstorming` runs the interview where it is installed, and without it the agent runs the interview itself. The format check is plain Node. herdr is optional: it adds the sidebar tokens, and the live seat panes [Watching a run](../watching-a-run.md) describes. [docs/requirements.md](../requirements.md) has the install commands.
 
 ## Red flags
 
@@ -169,4 +169,4 @@ Nothing has to be installed. `superpowers:brainstorming` runs the interview wher
 - A `herdr pane report-agent` call, or epic and phase tokens published by a seat instead of the orchestrator.
 - An epic's combined check rewritten with no ruling, or a `baseline` ruling written for a typo in it.
 
-The specification is [`skills/doctrine-project/SKILL.md`](../../skills/doctrine-project/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-project/SKILL.md`](../../plugins/doctrine/skills/doctrine-project/SKILL.md). Trust it over this page wherever the two disagree.

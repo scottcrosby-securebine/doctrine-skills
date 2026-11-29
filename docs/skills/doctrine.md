@@ -67,10 +67,10 @@ Reach decides the gate, never size. The agent searches for the callers, readers 
 
 **3. Native checks.** Every phase ends with every check your project documents as a gate: in its AGENTS.md, CLAUDE.md, README, contributing guide, PR template or task runner. The agent reads the task runner itself and confirms each command exits. A `"test": "vitest"` script is watch mode, so it runs the non-interactive form and records the substitution. The check list is read as it stood when the phase started, so a diff that loosens a check is reviewed as a change to the gate, not applied as the gate.
 
-Every check runs through the gate launcher:
+Every check runs through the gate launcher, `doctrine-runtime` 3.0.0 or later. Where `dctr` is missing or older, the host reference's "The dctr command" section gives the fallback: the check runs directly and its transcript and result files are written by hand, and any other `dctr` subcommand is skipped and named.
 
 ```text
-node <plugin-root>/hooks/dctr-gate.mjs <label> <out-file> -- <command>
+dctr gate <label> <out-file> -- <command>
 ```
 
 It writes `<out-file>`, the check's own output, and, once the check finishes, `<out-file>.result`, whose first line `exit=N` is the verdict. A second line `capture=incomplete` means the output is not whole, and the result is not a pass. An environment prefix goes after `--`. The agent waits for the `.result` file, not for a line in the output. Inside herdr the check also runs in a pane you can watch. A check passes on its exit status. A runner that exits 0 having collected nothing counts as failed.
@@ -119,7 +119,7 @@ A phase that has not ended is Open. The four non-clean endings reach you under t
 
 The record is the run's memory. It holds the time the phase opened, every wave as it goes out (the seat, what it was handed, a handle to find its result, the clock time), and for each round the revision, the time it closed, every finding and the alarm counts. On resume the record outranks anything the session remembers, and a wrong value is corrected by appending a line, never by starting over. Its run state sits in a part no reviewer is handed.
 
-Each event is one line in a fixed form that `hooks/dctr-record.mjs` parses: `wave:`, `round:`, `finding:`, `ruling:`, `alarm:`, `question:`, `relay:`, `State:` and the `auto-cycle` lines. Inside herdr, each round's counters are published as sidebar tokens with `node <plugin-root>/hooks/dctr-token.mjs <round> <exit-count> <valve>`, shown once your herdr config renders them. On Claude Code inside herdr, `hooks/dctr-roundguard.mjs` refuses a round line written without that publish, or one that names a gate output file kept in the temp directory.
+Each event is one line in a fixed form that `hooks/dctr-record.mjs` parses: `wave:`, `round:`, `finding:`, `ruling:`, `alarm:`, `question:`, `relay:`, `State:` and the `auto-cycle` lines. Inside herdr, each round's counters are published as sidebar tokens with `dctr token <round> <exit-count> <valve>`, shown once your herdr config renders them. On Claude Code inside herdr, `hooks/dctr-roundguard.mjs` refuses a round line written without that publish, or one that names a gate output file kept in the temp directory.
 
 A handoff is a dated snapshot of the record for a session that will resume it. `doctrine-handoff` writes it, `doctrine-backup` writes the memory file that points at it, and `doctrine-resume` and `doctrine-primer` load the phase's wrapper and the hub when the record the handoff names is Open or Blocked.
 
@@ -127,7 +127,7 @@ A handoff is a dated snapshot of the record for a session that will resume it. `
 
 ## On Claude Code and on Codex
 
-The same skill text runs on both. Before its first seat the agent reads a host reference beside the skill, `references/claude-code.md` or `references/codex.md`, which says how that host loads a skill, dispatches a seat, waits on a file and notifies you, and which seat is the red team from the other model family. On Codex the agent reads long files in chunks, and the hooks run only once you install them with `node <plugin-root>/hooks/dctr-codex.mjs install`, adding `--codex-home <dir>` for a home other than `$CODEX_HOME` or `~/.codex`, and run again after each plugin update.
+The same skill text runs on both. Before its first seat the agent reads a host reference beside the skill, `references/claude-code.md` or `references/codex.md`, which says how that host loads a skill, dispatches a seat, waits on a file and notifies you, and which seat is the red team from the other model family. On Codex the agent reads long files in chunks, and the hooks run only once you add the runtime with `codex plugin add doctrine-runtime@doctrine-skills` and install them with `node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install`, adding `--codex-home <dir>` for a home other than `$CODEX_HOME` or `~/.codex`. Run the install again after each plugin update.
 
 ## When something is not installed
 
@@ -159,4 +159,4 @@ To run the hub with no wrapper:
 with the doctrine: <your request, with any round count or time budget you want>
 ```
 
-The specification is [`skills/doctrine/SKILL.md`](../../skills/doctrine/SKILL.md). Where this page and the specification disagree, the specification is right. [how-this-is-tested](../how-this-is-tested.md) says how the rules are checked.
+The specification is [`plugins/doctrine/skills/doctrine/SKILL.md`](../../plugins/doctrine/skills/doctrine/SKILL.md). Where this page and the specification disagree, the specification is right. [how-this-is-tested](../how-this-is-tested.md) says how the rules are checked.

@@ -123,4 +123,4 @@ Stop and ask if you see any of these:
 
 The hub's page is [doctrine.md](doctrine.md), and the README is [README.md](../../README.md).
 
-The specification is [`skills/doctrine-handoff/SKILL.md`](../../skills/doctrine-handoff/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-handoff/SKILL.md`](../../plugins/doctrine/skills/doctrine-handoff/SKILL.md). Trust it over this page wherever the two disagree.

@@ -154,11 +154,11 @@ It asks for the success criteria and scope bounds before it dispatches anything.
 
 ## Requirements
 
-Nothing has to be installed beyond `node` on your `PATH`, which the plugin's hooks run under. Each dependency has a fallback, and the report names every substitution.
+Nothing has to be installed beyond `node` on your `PATH`, which the `doctrine-runtime` plugin's hooks and `dctr` command run under. Claude Code installs that plugin with the skills; on Codex it is added and installed separately, as the README's [Requirements](../../README.md#requirements) says. Each dependency has a fallback, and the report names every substitution.
 
 - **On Claude Code**: the `deep-research` workflow, built into Claude Code on hosts that carry it. It is a workflow, not a skill, so it does not show in a skills list. Without it, engine 1 is a fan-out of web-search agents with per-claim adversarial verification.
 - **On Claude Code**: OpenAI's codex plugin with the Codex CLI logged in, for engine 2 and the red team. `/codex:setup` checks it. For engine 2 to search, set top-level `web_search = "live"` in `~/.codex/config.toml`; otherwise it may answer from a cache or from model knowledge.
-- **On Codex**: the Claude Code CLI (`claude`), installed and signed in, and run from a Codex shell outside Codex's per-call sandbox, for engine 2 and the red team. [`skills/doctrine/references/codex.md`](../../skills/doctrine/references/codex.md) says what is known on each platform.
+- **On Codex**: the Claude Code CLI (`claude`), installed and signed in, and run from a Codex shell outside Codex's per-call sandbox, for engine 2 and the red team. [`plugins/doctrine/skills/doctrine/references/codex.md`](../../plugins/doctrine/skills/doctrine/references/codex.md) says what is known on each platform.
 - Without the other-model-family seat, engine 2 is a fresh-context agent with web access and the report notes reduced engine diversity. The red team becomes a fresh-context agent prompted to refute, with the verify-from-source rule in its brief: a same-model red team, and the record says so.
 - superpowers, for parallel dispatch. Without it, the run dispatches parallel agents itself, each prompt assembled rather than summarised.
 
@@ -177,4 +177,4 @@ Signs a run went wrong:
 - The report shipped with a URL nobody re-fetched or a repo path nobody resolved.
 - On loop 3, the gap ledger and the counters exist only in the conversation, where a compaction takes them.
 
-The specification is [`skills/doctrine-research/SKILL.md`](../../skills/doctrine-research/SKILL.md). Trust it over this page wherever the two disagree.
+The specification is [`plugins/doctrine/skills/doctrine-research/SKILL.md`](../../plugins/doctrine/skills/doctrine-research/SKILL.md). Trust it over this page wherever the two disagree.
