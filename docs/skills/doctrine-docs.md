@@ -91,7 +91,7 @@ use doctrine-docs: sweep README and docs/ against the code since v2.3.0, one PR
 
 ## Requirements
 
-Nothing beyond the plugin has to be installed. Each of these has a fallback:
+Nothing beyond the two plugins, `doctrine` and `doctrine-runtime`, has to be installed (the README's [Requirements](../../README.md#requirements) says how each host gets the second). Each of these has a fallback:
 
 - `writing-clearly-and-concisely`, which this skill names for the editing pass and the red team's clarity method. Without it, the run applies Strunk's core rules.
 - The codex plugin on Claude Code, or the Claude Code CLI on Codex CLI, for the red team from the other model family. Without it, a same-model subagent takes the seat and is named as such.

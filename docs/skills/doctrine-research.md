@@ -154,7 +154,7 @@ It asks for the success criteria and scope bounds before it dispatches anything.
 
 ## Requirements
 
-Nothing has to be installed beyond `node` on your `PATH`, which the plugin's hooks run under. Each dependency has a fallback, and the report names every substitution.
+Nothing has to be installed beyond `node` on your `PATH`, which the `doctrine-runtime` plugin's hooks and `dctr` command run under. Claude Code installs that plugin with the skills; on Codex it is added and installed separately, as the README's [Requirements](../../README.md#requirements) says. Each dependency has a fallback, and the report names every substitution.
 
 - **On Claude Code**: the `deep-research` workflow, built into Claude Code on hosts that carry it. It is a workflow, not a skill, so it does not show in a skills list. Without it, engine 1 is a fan-out of web-search agents with per-claim adversarial verification.
 - **On Claude Code**: OpenAI's codex plugin with the Codex CLI logged in, for engine 2 and the red team. `/codex:setup` checks it. For engine 2 to search, set top-level `web_search = "live"` in `~/.codex/config.toml`; otherwise it may answer from a cache or from model knowledge.

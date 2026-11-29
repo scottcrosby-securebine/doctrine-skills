@@ -67,7 +67,7 @@ Reach decides the gate, never size. The agent searches for the callers, readers 
 
 **3. Native checks.** Every phase ends with every check your project documents as a gate: in its AGENTS.md, CLAUDE.md, README, contributing guide, PR template or task runner. The agent reads the task runner itself and confirms each command exits. A `"test": "vitest"` script is watch mode, so it runs the non-interactive form and records the substitution. The check list is read as it stood when the phase started, so a diff that loosens a check is reviewed as a change to the gate, not applied as the gate.
 
-Every check runs through the gate launcher:
+Every check runs through the gate launcher, `doctrine-runtime` 3.0.0 or later. Where `dctr` is missing or older, the host reference's "The dctr command" section gives the fallback: the check runs directly and its transcript and result files are written by hand, and any other `dctr` subcommand is skipped and named.
 
 ```text
 dctr gate <label> <out-file> -- <command>
@@ -127,7 +127,7 @@ A handoff is a dated snapshot of the record for a session that will resume it. `
 
 ## On Claude Code and on Codex
 
-The same skill text runs on both. Before its first seat the agent reads a host reference beside the skill, `references/claude-code.md` or `references/codex.md`, which says how that host loads a skill, dispatches a seat, waits on a file and notifies you, and which seat is the red team from the other model family. On Codex the agent reads long files in chunks, and the hooks run only once you add the runtime with `codex plugin add doctrine-runtime@doctrine-skills` and install them with `node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install`, adding `--codex-home <dir>` for a home other than `$CODEX_HOME` or `~/.codex`, and run again after each plugin update.
+The same skill text runs on both. Before its first seat the agent reads a host reference beside the skill, `references/claude-code.md` or `references/codex.md`, which says how that host loads a skill, dispatches a seat, waits on a file and notifies you, and which seat is the red team from the other model family. On Codex the agent reads long files in chunks, and the hooks run only once you add the runtime with `codex plugin add doctrine-runtime@doctrine-skills` and install them with `node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install`, adding `--codex-home <dir>` for a home other than `$CODEX_HOME` or `~/.codex`. Run the install again after each plugin update.
 
 ## When something is not installed
 

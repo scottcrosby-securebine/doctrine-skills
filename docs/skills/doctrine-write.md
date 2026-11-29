@@ -100,7 +100,7 @@ If you name the reader and the sources in the prompt, the questions step is shor
 
 ## Requirements
 
-This skill needs nothing installed beyond `node` on your `PATH`, which the plugin's hooks run under. Optional pieces change what fills a seat:
+This skill needs nothing installed beyond `node` on your `PATH`, which the `doctrine-runtime` plugin's hooks and `dctr` command run under. Claude Code installs that plugin with the skills; on Codex it is added and installed separately, as the README's [Requirements](../../README.md#requirements) says. Optional pieces change what fills a seat:
 
 - [`writing-clearly-and-concisely`](https://github.com/softaworks/agent-toolkit/tree/main/skills/writing-clearly-and-concisely) supplies the clarity method. Without it, the inline Strunk rules above apply.
 - The red team from the other model family needs one piece per host. On Claude Code it is [OpenAI's codex plugin](https://github.com/openai/codex-plugin-cc), with the Codex CLI logged in. On Codex it is the Claude Code CLI (`claude`), installed and signed in, and run from a Codex session outside Codex's per-call sandbox. [requirements.md](../requirements.md) has the detail. Where that piece is missing, or its seat still fails after the retries the hub allows, a fresh-context subagent prompted to refute the document takes the seat. That substitute is the same model, so its blind spots overlap with the author's, and the exit statement names the substitution.

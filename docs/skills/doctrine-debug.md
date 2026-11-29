@@ -84,7 +84,7 @@ use doctrine-debug: `npm run export -- --since=2026-09-01` throws `TypeError: Ca
 
 ## Requirements
 
-Nothing must be installed. Each dependency has a fallback:
+Nothing beyond the two plugins, `doctrine` and `doctrine-runtime`, must be installed (the README's [Requirements](../../README.md#requirements) says how each host gets the second). Each dependency has a fallback:
 
 - Matt Pocock's `diagnosing-bugs`: the core discipline. Without it, the agent works inline: reproduce first, regression test before the fix.
 - `matts-code-review`: the review on the fix. You install it yourself as a renamed copy of Matt Pocock's `code-review`. Without it, `/code-review` or two parallel reviewers, one for standards and one for the spec.
