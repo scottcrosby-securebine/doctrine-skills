@@ -1,7 +1,7 @@
 // doctrine — the parser for a phase record's event lines (E8-D24).
 //
 // Pure: a string in, a value out. No filesystem, no clock, no herdr. The line forms are the ones hub step 5
-// (skills/doctrine/SKILL.md) defines, each read with prose allowed after its fixed part (TAIL), and the selftest's fixture
+// (plugins/doctrine/skills/doctrine/SKILL.md) defines, each read with prose allowed after its fixed part (TAIL), and the selftest's fixture
 // record holds every key and every auto-cycle sub-form as a list item and bare, and every parsed entry is compared whole
 // against a hand-written table (the relay form in a table of its own), so a form or field this file loses is a selftest failure and never a silent miss. The selftest never reads the hub: a hub change to the forms is caught by review, not here.
 //
@@ -162,7 +162,7 @@ export function handoffHeader(text) {
  *  null (scope choice SC1: any other state injects nothing). */
 export const restoreState = (value) => /^(Open|Blocked)\b/i.exec(value || '')?.[1] || null
 
-/** A `## ` section heading, the line that ends a project or epic file's header (skills/doctrine-project/formats.md). */
+/** A `## ` section heading, the line that ends a project or epic file's header (plugins/doctrine/skills/doctrine-project/formats.md). */
 export const SECTION_LINE = /^## (.+)$/
 
 /** The header of a project or epic file: its `# ` title and the `<Key>: <value>` lines above the first `## ` section,

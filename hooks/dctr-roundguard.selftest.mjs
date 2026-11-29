@@ -106,6 +106,16 @@ const allows = (d) => !d.refuse && d.reasons.length === 0
     refuses(d) && d.round === 4 && d.target === REC && allows(t) && refuses(tee) && tee.round === 5 && tee.target === '/home/u/r/rec.md', `${show(d)} ${show(t)} ${show(tee)}`)
 }
 {
+  // E19: the skills publish with `dctr token`, the runtime's command, on PATH or by its path.
+  const bare = decide(bash(`echo '${LINE(3)}' >> ${REC} && dctr token 3 0 0`))
+  const byPath = decide(bash(`echo '${LINE(3)}' >> ${REC}; "/c/doctrine/bin/dctr" token 3 0 0`))
+  const echoed = decide(bash(`echo '${LINE(3)}' >> ${REC}; echo dctr token 3 0 0`))
+  const other = decide(bash(`echo '${LINE(3)}' >> ${REC} && dctr gate token out.txt -- true`))
+  clause('clause 1a2 — `dctr token`, bare or by a path ending /dctr, is a publish; echoed, or another dctr subcommand, is not; the refusal names `dctr token`',
+    allows(bare) && bare.round === 3 && allows(byPath) && refuses(echoed, 'does not run dctr-token.mjs') && refuses(other, 'dctr token <round> <exit-count> <valve>'),
+    [bare, byPath, echoed, other].map(show).join(' '))
+}
+{
   const d = decide(F.mentionToken)
   clause('clause 1d — dctr-token.mjs named in the line\'s text but not run by node is still a missing publish', refuses(d, 'does not run dctr-token.mjs'), show(d))
 }

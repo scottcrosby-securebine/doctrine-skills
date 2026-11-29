@@ -9,7 +9,7 @@
 //                                                       one that does not resolve), writing nothing; exit 2
 //                                                       as check does
 //
-// Formats: docs/PROJECT.md and docs/epics/<ID>.md, as skills/doctrine-project/formats.md defines them.
+// Formats: docs/PROJECT.md and docs/epics/<ID>.md, as plugins/doctrine/skills/doctrine-project/formats.md defines them.
 // `check` is offline: no network call, never runs `gh`, never dereferences an issue number. One finding
 // per line, `<path>:<line>: <rule>: <message>`.
 //

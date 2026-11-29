@@ -15,11 +15,13 @@ Skills were validated by running fresh-context agents through each wrapper again
 Each invocation is stated here once, or pointed at where it is stated once. **A green CI tick covers every command in the block below but the full `node hooks/dctr-mutations.mjs` run, which no phase and no merge runs any more (Scott's ruling, 2026-11-26), and nothing under it.**
 
 ```
-node tools/doc-check.mjs              # prose gate over every .md under skills/; exit 0 clean, 1 on any finding, 2 if --selftest found no sidecar
+node tools/doc-check.mjs              # prose gate over every .md under plugins/doctrine/skills/; exit 0 clean, 1 on any finding, 2 if --selftest found no sidecar
 node tools/doc-check.mjs --selftest   # its three-clause tamper test, which lives in tools/doc-check.selftest.mjs
 python3 -m json.tool .claude-plugin/plugin.json       # after editing any manifest
 python3 -m json.tool .claude-plugin/marketplace.json
 python3 -m json.tool plugin.json                      # the Codex (Agent Plugins) manifest; "Files that must stay in sync" says what it must match
+python3 -m json.tool plugins/doctrine/.claude-plugin/plugin.json   # the skills plugin's two manifests (3.0.0 split)
+python3 -m json.tool plugins/doctrine/plugin.json
 node tools/herdr-lint.mjs           # the ONE class this repo kept re-finding by review round: a herdr reply whose failure OR emptiness is read as an answer that authorizes destruction; exit 0 clean, 1 on any finding
 node tools/herdr-lint.mjs --selftest  # its three-clause tamper test, which lives in tools/herdr-lint.selftest.mjs; exit 2 if the sidecar is missing
 node tools/brief-registry.mjs       # each malformed() and block() site in the gauntlet's round.workflow.mjs against a registry row naming the seat it judges and a phrase that must occur once in the brief reaching that seat; exit 0 clean, 1 on any finding
@@ -50,8 +52,9 @@ node hooks/dctr-codex.hooks.selftest.mjs   # restore, gauge, auto-cycle, typer a
 node hooks/dctr-seat.codex.selftest.mjs    # the seat hook, renderer, gate session and /clear sweep on Codex payloads
 node hooks/dctr-codex.selftest.mjs         # Codex install on scratch homes: entries, trust hashes, network access, foreign entries byte-identical, rerun a no-op; needs python3 3.11+
 node hooks/dctr-notify.selftest.mjs        # the orchestrator's pause notification on Codex: exact title, no body, the stand-downs
+node hooks/dctr-bin.selftest.mjs           # bin/dctr: --version is the runtime's, every subcommand reaches its own script and answers --help, a signal reaches the script, and every dctr use the skills name answers
 node hooks/dctr-doctor.selftest.mjs        # the doctor's verdict on its live captures from both hosts: each tampered capture drifts exactly the signals named for it, the captures as taken drift nothing, and each tamper is proved without the verdict; no file under hooks/ or skills/ carries an account identifier, --save writes only into the scratch dir, and a doctor interrupted under a stub herdr stops what it started and removes its scratch dir, with /proc and without; on macOS it reads what is left running from the pids the stub recorded, and the orphan outside the server's tree, which only the /proc scan finds, prints a named skip that the Linux run drives
-node skills/doctrine-gauntlet/harness/round.codex.selftest.mjs   # the gauntlet round on Codex: every tamper fixture through the runner meets its expect, an altered expect and a removed check are caught, and the CLI refuses what it must and runs through a symlinked plugin root
+node plugins/doctrine/skills/doctrine-gauntlet/harness/round.codex.selftest.mjs   # the gauntlet round on Codex: every tamper fixture through the runner meets its expect, an altered expect and a removed check are caught, and the CLI refuses what it must and runs through a symlinked plugin root
 node hooks/dctr-mutations.mjs --anchors   # every table entry's text still occurs exactly once in its file, whatever DCTR_SHARD says, and the table has not grown past its ceiling; no mutation runs; under a second; exit 0 clean, 1 naming each entry whose text is gone or duplicated
 node hooks/dctr-mutations.anchors.selftest.mjs   # its three-clause tamper test: a tree with an entry's text edited away or duplicated trips it and names the entry, a table with an entry added trips it on its ceiling, the real tree stays quiet and counts every entry with and without DCTR_SHARD set, and each edited tree is proved to carry its defect without the checker
 node hooks/dctr-mutations.mjs       # NOT a gate since 2026-11-26 ("A fix is proven once"): the full run, which no phase and no merge runs. The check a unit gets when its tests are rewritten is the by-file mode that section describes, not this run. It reverts each named repair and FAILS if no clause notices; a suite that renders no verdict (a failed spawn, a signal, or an exit with no FAIL line) is retried once and then reported as unjudged with the first line it printed, never as a repair nothing pins
@@ -79,7 +82,7 @@ here, so it resolves that project's Playwright and axe. It rejects an unknown fl
 ignoring one. `floor.md` is the manual.
 
 The round script's syntax gate is **not** `node --check` (see "The one skill with code in it" for
-why); the one-liner is written down in `skills/doctrine-gauntlet/workflow.md` and is deliberately
+why); the one-liner is written down in `plugins/doctrine/skills/doctrine-gauntlet/workflow.md`, run from that skill's `harness/` folder, and is deliberately
 not copied here, because a copy forks the first time the original is corrected. Its tamper fixtures
 (`harness/round.tamper.json`) run through the Workflow tool, per the same file, and through the Codex
 runner's selftest in the block above, each seat a stand-in.

@@ -15,6 +15,15 @@ The hub and the wrappers name actions. This file says how each is done on Claude
 | Notify the user | The PushNotification tool. |
 | Project instructions | Claude Code loads CLAUDE.md. It reads AGENTS.md only through an `@AGENTS.md` import, or when no CLAUDE.md exists. |
 
+## The dctr command
+
+The skills reach the doctrine runtime, the `doctrine-runtime` plugin, through one command, `dctr`, run through the Bash tool as `dctr <subcommand> ...`. On Claude Code it is on the Bash tool's PATH through the runtime plugin's `bin/` while that plugin is enabled. Installing or updating the `doctrine` plugin installs the runtime with it, since `doctrine` depends on it; the user can also run `/plugin install doctrine-runtime@doctrine-skills`.
+
+Every skill that names a `dctr` subcommand names the lowest runtime version that has it, and `dctr --version` prints the version installed. `dctr` itself, and each subcommand this file names, came with runtime 3.0.0. Where `dctr` is not found, or prints a version below the one the skill names, the runtime is absent or older than the skill needs, and the subcommand's fallback applies:
+
+- `dctr gate`: write by hand the files the launcher would have written. First remove any `<out-file>.result` left by an earlier run, then write the check's argv as a JSON array to `<out-file>.cmd` (`["npm","test"]`, or `["<command line>"]` for one string). Run the check with its output, stdout and stderr, going to `<out-file>`: a single command string under `bash -o pipefail -c '<command line>'`, since without `pipefail` a failing stage before a pipe reports success, and several words as they stand, except that where they run `bash -c`, directly or after `env`, `-o pipefail` goes in before the `-c`, as the launcher does. When it ends, write its exit status as the one line `exit=N` to a temporary file and rename it to `<out-file>.result`, so a reader waiting on that file never sees it half written. The wait on the result file and the record then read the files the launcher would have written.
+- Every other subcommand: do not run it. Say in your turn that the doctrine runtime is absent or older than the version the skill names, and which subcommand you skipped, and write the same in the record where the phase has one.
+
 ## The red team from the other model family
 
 The red team here is Codex, run as the `codex:codex-rescue` subagent.

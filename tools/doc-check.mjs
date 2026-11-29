@@ -17,7 +17,7 @@
 //
 // What this does NOT catch, stated because a silent limitation is worse than a small one.
 //
-// The corpus is every `.md` under `skills/` **plus the prose inside `round.tamper.json`** — its
+// The corpus is every `.md` under the skills plugin's `plugins/doctrine/skills/` (called `skills/` below) **plus the prose inside `round.tamper.json`** — its
 // `_readme` and every fixture `_note`. That second half is not incidental: the echo defect this
 // tool was built after happened there, in seven fixture notes. The hub and the wrappers were
 // added because the hub is the widest-reaching file in the repo and was the one with no
@@ -141,8 +141,9 @@
 // identifies none of them, and is reported as ambiguous rather than searched across all of them,
 // which would be the corpus-wide test wearing the strict one's message. An exact corpus key always
 // wins, so a label carrying enough path to be a key is unambiguous even when longer paths end with
-// it. The namespace is the corpus key, relative to `skills/`. A label may carry that one prefix —
-// this repo writes `skills/<skill>/FILE.md` in its own prose — and no other. A label that merely
+// it. The namespace is the corpus key, relative to `skills/`. A label may carry that prefix —
+// this repo writes `skills/<skill>/FILE.md` in its own prose — or the checkout's
+// `plugins/doctrine/skills/`, where the skills sit since the plugin split, and no other. A label that merely
 // *ends* with a corpus key, `archive/doctrine/SKILL.md` against a live `doctrine/SKILL.md`, is a
 // different path and reads as absent, which is the stale-copy case this rule exists to catch.
 //
@@ -217,11 +218,13 @@ import fs from 'fs'
 import path from 'path'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
-const GAUNTLET = path.join(ROOT, 'skills/doctrine-gauntlet')
-const SKILLS = path.join(ROOT, 'skills')
+const GAUNTLET = path.join(ROOT, 'plugins/doctrine/skills/doctrine-gauntlet')
+const SKILLS = path.join(ROOT, 'plugins/doctrine/skills')
 // Corpus keys are relative to `skills/`, and this repo writes `skills/<skill>/FILE.md` in its own
-// prose, so that one prefix is accepted on a label. Any other prefix names a different path.
+// prose, so that prefix is accepted on a label, and so is CHECKOUT_ROOT below. Any other prefix names a different path.
 const CORPUS_ROOT = 'skills/'
+// Where the skills sit in this checkout since the plugin split (E19); a label may carry either prefix.
+const CHECKOUT_ROOT = 'plugins/doctrine/skills/'
 
 // A roster is a list in one sentence. Individual claims about named fixtures are separate
 // sentences and are legitimate — that distinction is the whole reason this is per-sentence.
@@ -322,7 +325,7 @@ const fixtureShaped = (t) => /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(t)
 const fixtureKeys = (tamper) => Object.keys(tamper).filter((k) => k !== '_readme')
 
 /** Assembles what every check runs against, from the corpus the header defines: `.md` under
-    `skills/`, plus the `_note` and `_readme` prose inside the fixture file. Root files such as
+    `plugins/doctrine/skills/`, plus the `_note` and `_readme` prose inside the fixture file. Root files such as
     CLAUDE.md and README.md are outside it. */
 function buildCorpus(keys, tamper, docs) {
   const noted = keys.filter((k) => tamper[k]._note).map((k) => ({
@@ -433,7 +436,7 @@ function checkAnchors(sources) {
 function resolveLabel(label, searchable) {
   if (!/\.md$/.test(label)) return null
   if (searchable.has(label)) return [label]
-  return [...searchable.keys()].filter((n) => n.endsWith('/' + label) || label === CORPUS_ROOT + n)
+  return [...searchable.keys()].filter((n) => n.endsWith('/' + label) || label === CORPUS_ROOT + n || label === CHECKOUT_ROOT + n)
 }
 
 /** A claim restated in two places is an unversioned fork: correcting one cannot reach the other.

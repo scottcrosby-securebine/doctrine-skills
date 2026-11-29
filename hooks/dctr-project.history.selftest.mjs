@@ -1,5 +1,5 @@
 // History-walk suite for the project format check: drives a project through lifecycle sequences as
-// skills/doctrine-project/SKILL.md tells an orchestrator to write them, and runs `check` after EVERY step.
+// plugins/doctrine/skills/doctrine-project/SKILL.md tells an orchestrator to write them, and runs `check` after EVERY step.
 //
 //   node hooks/dctr-project.history.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
