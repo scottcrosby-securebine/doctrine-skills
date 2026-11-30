@@ -218,8 +218,35 @@ const wh = watcher(held)
 polls(held, wh)
 fs.appendFileSync(held.record.cyc, '- auto-cycle: cycle 1 tree abc\n')
 polls(held, wh, 2)
-clause('clause 2i — a last assistant message ending with the ready line for longer than the ready limit, no cycle line since: one event naming it; its twin younger than the limit none, and one whose record gains a cycle line after the first poll none (E15-D107)',
-  events(held).length === 1 && events(held)[0].startsWith('ready old S-old '), show(held))
+clause('clause 2i — a last assistant message ending with the ready line for longer than the ready limit, no cycle line since: one ready event naming it; its twin younger than the limit no ready event, and one whose record gains a cycle line after the first poll no ready event; each of the three, warned by no line, one stalled event and nothing else (E15-D107)',
+  events(held).filter((e) => e.startsWith('ready ')).length === 1 && events(held).find((e) => e.startsWith('ready ')).startsWith('ready old S-old ') &&
+  JSON.stringify(events(held).filter((e) => e.startsWith('stalled ')).map((e) => e.split(' ').slice(0, 3).join(' '))) === JSON.stringify(['stalled old S-old', 'stalled young S-young', 'stalled cyc S-cyc']) &&
+  events(held).length === 4, show(held))
+// #135: a ready line no warned line names the session of, which auto-cycle never clears.
+const unwarnedAt = ago(1000)
+const unw = fixture({ none: {}, own: { record: '- State: Open\n- auto-cycle: warned S-own 60%\n' }, other: { record: '- State: Open\n- auto-cycle: warned S-gone 60%\n' } })
+for (const r of ['none', 'own', 'other']) transcript(unw, r, [asst(unwarnedAt, 'Handoff written.\nauto-cycle: ready')])
+const wunw = watcher(unw)
+polls(unw, wunw)
+const unwFirst = events(unw).filter((e) => e.startsWith('stalled '))
+const unwOut = unw.out
+polls(unw, wunw, 2)
+polls(unw, watcher(unw))
+clause('clause 2i2 — a ready line whose session no warned line names: one stalled event naming role, session and entry time at the first poll, loud, never again on later polls or after a restart; its twin whose record warns that session none, and one whose record warns another session one (#135)',
+  JSON.stringify(unwFirst) === JSON.stringify([`stalled none S-none ${unwarnedAt}`, `stalled other S-other ${unwarnedAt}`]) &&
+  JSON.stringify(events(unw).filter((e) => e.startsWith('stalled '))) === JSON.stringify(unwFirst) && /WAITING ON YOU: .*stalled none S-none/.test(unwOut), show(unw))
+// #135 R1-4: a transcript whose last line is half-written is a partial read, and no stall is judged from it.
+const partAt = ago(2000), partDoneAt = ago(1000)
+const part = fixture({ p: {} })
+transcript(part, 'p', [asst(partAt, 'Handoff written.\nauto-cycle: ready')])
+fs.appendFileSync(path.join(part.dir, 'p.jsonl'), '{"type":"assistant","timestamp":"')
+const wpart = watcher(part)
+polls(part, wpart)
+const partMid = events(part).filter((e) => e.startsWith('stalled '))
+fs.writeFileSync(path.join(part.dir, 'p.jsonl'), [asst(partAt, 'Handoff written.\nauto-cycle: ready'), asst(partDoneAt, 'Handoff written.\nauto-cycle: ready')].join('\n') + '\n')
+polls(part, wpart)
+clause('clause 2i3 — a complete unwarned ready entry followed by a half-written line: no stalled event at that poll; once the line is completed into an assistant entry ending with the ready line, one stalled event naming it (#135)',
+  partMid.length === 0 && JSON.stringify(events(part).filter((e) => e.startsWith('stalled '))) === JSON.stringify([`stalled p S-p ${partDoneAt}`]), JSON.stringify({ partMid, ...JSON.parse(show(part)) }))
 
 // E15-D108, D109: context past the resolved tier, and a stale bridge file.
 const bridge = (s, used, ageMs = 0) => {
@@ -514,9 +541,9 @@ bridge('S-sx', 300000, 2 * BRIDGE_EXPIRY_MS); bridge('S-cx', 300000)
 transcript(rs, 'ry', [asst(ago(READY_LIMIT_MS + 60000), 'Handoff written.\nauto-cycle: ready')])
 write(path.join(rs.wt.wv, 'w.out'), 'x'); fs.appendFileSync(rs.record.wv, `- wave: ${ago(600000)} seat s9 handle w.out deadline ${ago(60000)}\n`)
 polls(rs, watcher(rs), 2)
-const rsFirst = events(rs).slice().sort()
+const rsFirst = events(rs).filter((e) => !e.startsWith('stalled ')).sort()
 polls(rs, watcher(rs), 2)
-const rsAgain = events(rs).slice().sort()
+const rsAgain = events(rs).filter((e) => !e.startsWith('stalled ')).sort()
 const rw = watcher(rs)
 setPanes(rs, { [rs.pane.dead]: { session: 'S-dead' } }); polls(rs, rw)
 setPanes(rs, { [rs.pane.dead]: { session: null } }); polls(rs, rw)
@@ -590,7 +617,7 @@ clause('clause 2ar — stop on a watcher that takes 1.5 s to exit after its sign
   for (const fx of [ry, ry2]) transcript(fx, 'ry', [asst(ago(READY_LIMIT_MS + 120000), 'Handoff written.\nauto-cycle: ready'), asst(ago(READY_LIMIT_MS + 60000), 'again\nauto-cycle: ready')])
   polls(ry, watcher(ry), 2); polls(ry2, d, 2)
   clause('clause 2am — after a restart the same session ready again on a later entry is raised, as without the restart (WB18, E15-D107)',
-    events(ry).length === 2 && events(ry).length === events(ry2).length, JSON.stringify([events(ry), events(ry2)]))
+    events(ry).filter((e) => e.startsWith('ready ')).length === 2 && events(ry).filter((e) => e.startsWith('ready ')).length === events(ry2).filter((e) => e.startsWith('ready ')).length, JSON.stringify([events(ry), events(ry2)]))
 
   const pz = fixture({ pz: {} })
   fs.appendFileSync(pz.record.pz, '- State: Blocked. waits\n'); polls(pz, watcher(pz))
@@ -1205,6 +1232,9 @@ write(path.join(stallFx.run, 'events.log'), STALLS.join('\n') + '\n')
 clause('clause 3c — without the watcher: 150,000 plus the 65,000 handoff cost is 215,000, above 205,000 and below 216,000; the stale bridge file is older than the expiry and the fresh one younger; the twin\'s record warns S-w',
   150000 + 65000 === 215000 && 205000 < 215000 && 216000 > 215000 && Date.now() - fs.statSync(bridgeFile('S-x')).mtimeMs > BRIDGE_EXPIRY_MS &&
   yWritten - fs.statSync(bridgeFile('S-y')).mtimeMs < BRIDGE_EXPIRY_MS && /warned S-w/.test(fs.readFileSync(tier.record.w, 'utf8')), 'fixture arithmetic or files wrong')
+clause('clause 3c2 — without the watcher: the stall fixture\'s own record carries a warned line naming S-own, and its other record one naming S-gone and none naming S-other (#135)',
+  /^- auto-cycle: warned S-own /m.test(fs.readFileSync(unw.record.own, 'utf8')) && /^- auto-cycle: warned S-gone /m.test(fs.readFileSync(unw.record.other, 'utf8')) &&
+  !/warned S-other\b/.test(fs.readFileSync(unw.record.other, 'utf8')) && !/warned/.test(fs.readFileSync(unw.record.none, 'utf8')), 'stall fixture records wrong')
 clause('clause 3d — without the watcher: the reader fixture\'s lane.log names w1:p1, whose pane has an agent session, while w7:p7 has none',
   /create a w1:p1 /.test(fs.readFileSync(path.join(viaReader.run, 'lane.log'), 'utf8')) &&
   JSON.parse(fs.readFileSync(path.join(viaReader.dir, 'shim.json'), 'utf8')).panes['w1:p1'].session === 'S-a' &&
