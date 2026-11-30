@@ -33,6 +33,9 @@
 //                                state, an unanswered question or an alarm with no ruling after it
 //   ready <role> <session> <at>  a last assistant message, timestamped at, ending with the ready line for longer than
 //                                READY_LIMIT_MS, with no cycle line since the poll that first saw it
+//   stalled <role> <session> <at>  a last assistant message, timestamped at, ending with the ready line while no
+//                                warned line names the session, at the first poll that sees it: auto-cycle clears a
+//                                session only after its warned line, so it never clears this one
 //   context <role> <session> ... a context reading past its resolved tier (resolveTier, the floor included) on two
 //                                polls with no warned line naming the session; `unknown` once for a bridge file older
 //                                than BRIDGE_EXPIRY_MS, whose value is never read
@@ -47,7 +50,7 @@
 // stall line's index in events.log. What it has reported survives a restart through events.log: a report, a limit
 // line, an account episode's notification and a stall's notification already there are not raised again, nor a
 // deadline for the same wave line, a held for the same marker, a ready for the same entry, a pause for the same record
-// line or a past-tier context for the same session; an exit or unknown context already there is not raised again while
+// line, a stalled for the same entry, or a past-tier context for the same session; an exit or unknown context already there is not raised again while
 // its state holds. Once a poll reads any of these states clear, before the restart or after it, it is raised again
 // when it returns; a read that fails clears nothing.
 //
@@ -56,7 +59,7 @@
 // `out`. Each role's latest create line gets one `<ISO time> up <role> <pane>` line, at the first poll for those
 // already there and at the poll that first reads a later one. Each line appended to events.log is printed as appended, the same text, so an event a
 // restart does not raise again prints nothing. A `>>> WAITING ON YOU: <text>` line follows each pause event but an idle
-// stop's (R8), each account limit event, and each notified stall, carrying the event's text or the stall line's own,
+// stop's (R8), each stalled event, each account limit event, and each notified stall, carrying the event's text or the stall line's own,
 // time aside. After each poll `\r` then `last poll <ISO time> · <n> roles`, with no newline, rewrites the status row in
 // place; a line printed after it first ends that row, so it sits on a row of its own. A watcher that reads, before a
 // poll, that its lock no longer names it polls no more and ends with a line on stderr, after its object's endRow has
@@ -130,13 +133,13 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
   let limitsSeen = 0, notifiedAt = null
   for (const [i, l] of completeLines().entries()) {
     const w = l.split(' ')
-    if (['exit', 'pause', 'deadline', 'ready', 'context', 'held'].includes(w[1])) restored.add(w.slice(1).join(' ').replace(/^(context \S+ \S+ past tier).*/, '$1'))
+    if (['exit', 'pause', 'deadline', 'ready', 'stalled', 'context', 'held'].includes(w[1])) restored.add(w.slice(1).join(' ').replace(/^(context \S+ \S+ past tier).*/, '$1'))
     if (w[1] === 'report') seenReports.add(w.slice(2).join(' '))
     if (w[1] === 'notified') notifiedStalls.add(`${w[2]} ${w[3]}`)
     if (w[1] === 'woken') notifiedAt = null
     if (w[1] === 'limit') { limitsSeen += 1; if (w[3] === 'account' && notifiedAt === null) notifiedAt = i }
   }
-  const exited = new Set(), pauses = new Map(), grew = new Map(), late = new Set(), readySeen = new Map(), readyRaised = new Set()
+  const exited = new Set(), pauses = new Map(), grew = new Map(), late = new Set(), readySeen = new Map(), readyRaised = new Set(), stalledRaised = new Set()
   const past = new Map(), contextRaised = new Set(), staleRaised = new Set(), sessionOf = new Map(), heldRaised = new Set()
   // Holds a space, so no `[session <id>]` tag, whose id is one token, ever names it.
   const NO_SESSION = '(no session)'
@@ -239,6 +242,9 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
     const read = transcript === null ? null : transcriptEntries(transcript)
     const last = read?.entries.filter((e) => e?.type === 'assistant').at(-1)
     if (!last || !endsReady(entryText(last))) return
+    const stall = `stalled ${role} ${s} ${last.timestamp}`
+    // A half-written last line may be a later entry, so a partial read judges no stall.
+    if (!read.partial && !sessionWarned(entries, s) && !stalledRaised.has(stall)) { stalledRaised.add(stall); raise(stall, stall, true) }
     // Raised on a poll after the one that first saw this ready line, while the record has gained no cycle line since.
     const key = `${s} ${last.timestamp}`, cycles = entries.filter((e) => e.kind === 'auto-cycle' && e.sub === 'cycle').length
     if (!readySeen.has(key)) { readySeen.set(key, cycles); return }
