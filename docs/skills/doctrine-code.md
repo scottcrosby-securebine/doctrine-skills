@@ -115,7 +115,7 @@ The wrapper runs with none of these installed. Each external skill has a fallbac
 - **The codex plugin**: the red team from the other model family. Without it, a fresh-context subagent prompted to refute the work, which the report names as same-model.
 - **The Claude Code CLI**, on a Codex CLI host: the red team from the other model family there. Without it, the same-model substitute.
 - **ponytail**: without it, `/simplify` or a manual YAGNI pass.
-- **herdr**: optional, for watching each agent in its own pane. See [watching a run](../watching-a-run.md).
+- **herdr**: optional, for watching gate checks in their panes. See [watching a run](../watching-a-run.md).
 
 ## Red flags
 

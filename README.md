@@ -49,7 +49,7 @@ to a file as it goes, so a run that is interrupted or compacted resumes from dis
 whatever the conversation still remembers.
 
 **Hooks.** On Claude Code the `doctrine-runtime` plugin also adds hooks to every session, listed in `hooks/hooks.json`:
-the seat panes (`dctr-seat.mjs`), the restore after `/clear` (`dctr-restore.mjs`), the context gauge
+the seat markers (`dctr-seat.mjs`), the restore after `/clear` (`dctr-restore.mjs`), the context gauge
 (`dctr-gauge.mjs`), auto-cycle (`dctr-cycle.mjs`, which starts `dctr-typer.mjs`), the prompt gate
 (`dctr-promptgate.mjs`), the round guard (`dctr-roundguard.mjs`) and the orchestrator's write guard
 (`dctr-guard.mjs`), plus the band (`band/register.tsx`), a module that reads every five seconds
@@ -218,7 +218,7 @@ codex plugin add doctrine-runtime@doctrine-skills
 ```
 
 On Codex the hub reads a Codex reference file for its tools, and runs its red team through Claude.
-Codex loads no plugin hooks, so the seat panes, the restore after `/clear`, the context gauge and
+Codex loads no plugin hooks, so the seat markers, the restore after `/clear`, the context gauge and
 auto-cycle need one install command, run again after each plugin update:
 
 ```text
@@ -353,9 +353,8 @@ whether it is cycling or paused.
 
 ## Watching it work
 
-A doctrine run dispatches a lot of subagents and Claude Code shows you none of them: the terminal goes
-quiet and an answer appears some minutes later. Run it inside [herdr](https://herdr.dev) and every
-subagent gets a live pane you can read while it works. Optional, and nothing here needs it:
+Run it inside [herdr](https://herdr.dev) and a doctrine run's checks run in panes you can read, and its
+counters show in herdr's sidebar. Optional, and nothing here needs it:
 [docs/watching-a-run.md](docs/watching-a-run.md).
 
 On Claude Code the plugin also draws the doctrine band, one line above the prompt, while the record your

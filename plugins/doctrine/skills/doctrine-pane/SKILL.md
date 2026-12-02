@@ -57,7 +57,7 @@ name from an earlier session. And a label is sanitized down to letters, digits, 
 underscore, so two labels can land on one file. Give an explicit path whenever the transcript
 matters: when it must be kept, when it must not be, or when two sessions could collide.
 
-Six panes fit beside the session, and that cap counts your dispatched seats and gate panes alongside
+Six panes fit beside the session, and that cap counts your gate panes alongside
 interactive ones, placed under the same lock they use. **Past it, a session opens as a tab instead**
 — listed in the sidebar, watched and taken over the same way, just not at a glance. Four routers
 is four panes; ten is ten sessions, which no column holds and which six unreadable panes would not
@@ -202,8 +202,7 @@ would defeat the only thing the monitor was opened to show. Read the rule as wha
 having two writers on one session, not on looking.
 
 Inside a doctrine run, only the orchestrator opens panes — never a dispatched seat, which runs
-unattended and already has a pane of its own — and not while a wave that touches that device is
-still out. The hub's host reference says where your host places a seat's own pane.
+unattended — and not while a wave that touches that device is still out.
 
 ## Lifetime
 

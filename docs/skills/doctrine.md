@@ -143,7 +143,7 @@ The hub runs with nothing else installed. Each skill it names has a substitute:
 | Matt's `implement` or `improve-codebase-architecture` | Its SKILL.md read from your skill directory if present, otherwise the wrapper's inline fallback |
 | superpowers | Parallel seat dispatches with assembled prompts. Each seat pastes its check output and the agent re-runs the checks. Brainstorming becomes an interview with you before designing |
 
-A seat that reports its own tool as not installed is substituted at once. A seat whose tool is installed but fails is retried once in the round and once in a later round, then substituted for the rest of the phase. Every seat has a deadline set when it is dispatched, and one past it with no new output is a failed seat. Each substitution is recorded and named in the exit statement. `matts-code-review` is Matt Pocock's `code-review`, installed by you under a new name; this plugin does not bundle it. [requirements](../requirements.md) has the install commands, and [watching-a-run](../watching-a-run.md) shows how each seat gets a pane in herdr.
+A seat that reports its own tool as not installed is substituted at once. A seat whose tool is installed but fails is retried once in the round and once in a later round, then substituted for the rest of the phase. Every seat has a deadline set when it is dispatched, and one past it with no new output is a failed seat. Each substitution is recorded and named in the exit statement. `matts-code-review` is Matt Pocock's `code-review`, installed by you under a new name; this plugin does not bundle it. [requirements](../requirements.md) has the install commands, and [watching-a-run](../watching-a-run.md) shows how gate checks get a pane in herdr.
 
 ## How to invoke it
 

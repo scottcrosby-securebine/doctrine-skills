@@ -9,7 +9,7 @@ per CLAUDE.md, internal review history does not ship.
 
 ## Open
 
-**Moving a seat's pane leaks it** ([#100](https://github.com/scottcrosby-securebine/doctrine-skills/issues/100)). When the seat hook places a seat it drops the marker of every side seat whose pane is not in the session tab's layout (`staleSideSeats` in `hooks/dctr-lib.mjs`), without asking herdr whether the pane still exists elsewhere. A seat pane you move to another tab therefore loses its marker on the next placement, and its SubagentStop closes nothing, so the pane stays open until you close it. Until it is fixed, leave seat panes where the hook put them.
+**Moving a gate's pane can leak it** ([#100](https://github.com/scottcrosby-securebine/doctrine-skills/issues/100)). When the gate launcher places a gate it drops the marker of every side pane whose pane is not in the session tab's layout (`staleSideSeats` in `hooks/dctr-lib.mjs`), without asking herdr whether the pane still exists elsewhere. A gate pane you move to another tab therefore loses its marker on the next placement, and one its gate left open because you were reading it stays open until you close it. Until it is fixed, leave gate panes where the launcher put them.
 
 **`dctr-project.mjs board` overwrites whatever `board.md` is** ([#101](https://github.com/scottcrosby-securebine/doctrine-skills/issues/101)). It writes `<Records>/board.md` whole and unconditionally, so a phase record of that name would be replaced, and a `board.md` that is a symlink has its target overwritten, which can lie outside the records folder. No record is named `board.md` today, since records are date-prefixed.
 
@@ -22,8 +22,8 @@ per CLAUDE.md, internal review history does not ship.
 **A herdr tab list never carries an entry without a `tab_id`, and never omits a tab that exists.**
 Checked at herdr's source on 2026-09-08 against `v0.8.2` and `v0.9.0`: `TabInfo` declares `tab_id`
 and `focused` as plain non-`Option` fields with no `skip_serializing_if`, and `tab_info()` is total
-over the range its own caller iterates. Both hooks therefore read listed-and-absent as a real
-absence, which is what `hooks/dctr-seat.mjs` and `hooks/dctr-gate.mjs` do. Re-check if `TabInfo`
+over the range its own caller iterates. The gate launcher therefore reads listed-and-absent as a real
+absence, which is what `hooks/dctr-gate.mjs` does. Re-check if `TabInfo`
 ever gains an optional field.
 
 **The mutation table covers `hooks/` only, by decision rather than by oversight, and since 2026-11-26 it is not run as a gate.** The reason is

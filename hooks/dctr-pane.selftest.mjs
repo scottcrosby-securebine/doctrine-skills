@@ -297,8 +297,8 @@ console.log('cap counting — an interactive pane occupies a column slot')
   const seats = Array.from({ length: SIDE_CAP - 1 }, (_, i) => ({ agent: `dctr-x-${i}`, paneId: `w1:s${i}` }))
   const pane = { paneId: 'w1:pX', tee, label: 'router' }
   check('an interactive pane satisfies isSideSeat', isSideSeat(pane))
-  check(`${SIDE_CAP - 1} seats alone still place as a pane`, seatPlacement(seats, 'w1:p1') === 'pane')
-  check('the same seats plus one interactive pane spill to a tab', seatPlacement(seats.concat(pane), 'w1:p1') === 'tab')
+  check(`${SIDE_CAP - 1} side markers alone still place as a pane`, seatPlacement(seats, 'w1:p1') === 'pane')
+  check('the same side markers plus one interactive pane spill to a tab', seatPlacement(seats.concat(pane), 'w1:p1') === 'tab')
   check('interactivePanes returns an array', Array.isArray(interactivePanes()))
 }
 
@@ -843,8 +843,8 @@ console.log('sideOccupants — the column count every placement decision now run
   check('a layout it could not read counts as unknown, never as an empty column',
     sideOccupants([], null) === null)
 
-  // The tab seat carries a paneId, because that is what dctr-seat.mjs and dctr-gate.mjs actually
-  // write: `paneId = tab.result.root_pane.pane_id`. The previous fixture omitted it, so it certified
+  // The tab marker carries a paneId, because that is what dctr-gate.mjs writes, and dctr-seat.mjs wrote before
+  // cut-list C2: `paneId = tab.result.root_pane.pane_id`. The previous fixture omitted it, so it certified
   // a shape no code in this repo produces.
   const seats = [{ agent: 'a', paneId: 'w1:sIN' }, { agent: 'b', paneId: 'w1:sGONE' }, { agent: 'c', tabId: 't1', paneId: 'w9:root' }]
   const occ = sideOccupants(seats, layout)

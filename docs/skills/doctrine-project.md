@@ -152,7 +152,7 @@ use doctrine-project to adopt this repo; the tracker is GitHub issues
 
 ## Requirements
 
-Nothing beyond the two plugins has to be installed: `dctr project check` comes from `doctrine-runtime`, which Claude Code installs with the skills and Codex adds and installs separately (the README's [Requirements](../../README.md#requirements)). `superpowers:brainstorming` runs the interview where it is installed, and without it the agent runs the interview itself. The format check is plain Node. herdr is optional: it adds the sidebar tokens, and the live seat panes [Watching a run](../watching-a-run.md) describes. [docs/requirements.md](../requirements.md) has the install commands.
+Nothing beyond the two plugins has to be installed: `dctr project check` comes from `doctrine-runtime`, which Claude Code installs with the skills and Codex adds and installs separately (the README's [Requirements](../../README.md#requirements)). `superpowers:brainstorming` runs the interview where it is installed, and without it the agent runs the interview itself. The format check is plain Node. herdr is optional: it adds the sidebar tokens and the gate panes [Watching a run](../watching-a-run.md) describes. [docs/requirements.md](../requirements.md) has the install commands.
 
 ## Red flags
 

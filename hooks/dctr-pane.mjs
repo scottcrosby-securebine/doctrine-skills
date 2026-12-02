@@ -96,7 +96,7 @@ const LOCK_WAIT_MS = 5000
 // HERDR_TIMEOUT_MS, so a live holder can far outlast this. It is only the age past which a lock is
 // worth EXAMINING; whether it is broken is decided by whether its holder is running.
 const LOCK_STALE_MS = 30000
-// One derivation, shared with the seat and gate hooks that read these markers. Spelling the path
+// One derivation, shared with the gate launcher, which reads these markers when it places. Spelling the path
 // out again here made the writer and the readers agree only by accident.
 const PANES_DIR = panesDir()
 // Transcripts live BESIDE the marker directory, never inside it. A default tee under PANES_DIR put
@@ -310,7 +310,7 @@ function guardWrite(tee, host) {
 async function open(label, tee, connect) {
   const host = usableHost()
   // The session id, so this pane is placed under the SAME lock and counted in the SAME column as
-  // seats and gate panes. ONE variable, the one the gate launcher already reads: accepting a second
+  // gate panes. ONE variable, the one the gate launcher already reads: accepting a second
   // name lets the launcher lock one session while the gate locks another, and a lock that is not the
   // same lock is not a lock at all. Without it the cap ran one way only: seats counted interactive panes and
   // interactive opens could not see seats, so a pane could be split on top of a full column. It is
@@ -319,7 +319,7 @@ async function open(label, tee, connect) {
   // that comes from where their markers live, not from this launcher being ignorant of the session.
   // The one resolver the gate launcher reads, shellSessionId: Claude Code's id, else Codex's CODEX_SESSION_ID (E10-D12).
   const sessionId = shellSessionId(process.env)
-  if (!sessionId) die('no CLAUDE_CODE_SESSION_ID (nor a Codex CODEX_SESSION_ID); without it this pane cannot be counted against the seat and gate cap, and splitting blind is what that cap prevents')
+  if (!sessionId) die('no CLAUDE_CODE_SESSION_ID (nor a Codex CODEX_SESSION_ID); without it this pane cannot be counted against the side-column cap gates share, and splitting blind is what that cap prevents')
   const me = host.self()
   if (!me?.pane) die(host.noSelf)
   const sessionPane = me.pane
@@ -377,8 +377,8 @@ async function open(label, tee, connect) {
         if (gone) try { fs.rmSync(markerFor(dead.paneId), { force: true }) } catch { /* already gone */ }
       }
 
-      // The cap is shared with seats and gates (Q6), counted the same way in both directions: this
-      // session's seats plus every interactive pane the layout carries. A null return is "I could
+      // The cap is shared with gates (Q6), counted the same way in both directions: this session's
+      // markers that name a side pane plus every interactive pane the layout carries. A null return is "I could
       // not look", which counts as full, never as empty.
       // A gate moved here by another session's SessionEnd is dropped only on a server-wide not-found
       // (B3), and counted by sideOccupants while this layout carries its pane (B2).
@@ -389,7 +389,7 @@ async function open(label, tee, connect) {
       // Past the cap this OVERFLOWS TO A TAB rather than refusing (Scott's ruling): four routers is
       // four panes, ten routers is more sessions than a column can hold and six tiny panes would be
       // unreadable anyway. A tab is sidebar-listed, still watched, still taken over. It is the same
-      // rule a dispatched seat already follows. A tab pane occupies no column slot, and isSideSeat
+      // rule a gate follows. A tab pane occupies no column slot, and isSideSeat
       // is false for a marker carrying a tabId, so it never counts against the cap afterwards.
       // The pane shell starts where herdr is told to, not where this launcher runs, and the
       // launcher runs in the session cwd.

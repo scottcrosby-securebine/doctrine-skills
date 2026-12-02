@@ -10,10 +10,9 @@
 // `pipefail` is not cosmetic: without it a piped check reports only its last stage's status.
 //
 // Run by the doctrine orchestrator at step 3 for every gate, however short; a check that would outrun
-// the Bash tool's own ceiling (a full mutation gate) is why it exists. Inside herdr or herdr-core the check runs in a pane placed
-// beside the session under the same rules, cap and lock as a seat, so a wave arriving mid-gate
-// stacks next to it. Outside both the check runs detached from the harness with the same two
-// files. The pane is display; the files are the record. It exits 0 once the check is launched, 1 only
+// the Bash tool's own ceiling (a full mutation gate) is why it exists. Inside herdr or herdr-core the check runs in a
+// pane placed beside the session under the side-column rules, cap and lock it shares with interactive panes. Outside
+// both the check runs detached from the harness with the same two files. The pane is display; the files are the record. It exits 0 once the check is launched, 1 only
 // on malformed arguments, when a previous run's `<out>.result` or `.result.partial` cannot be
 // removed, or when `<out>.cmd` cannot be written — a display failure
 // must never fail the gate it is showing. On herdr-core a create call that fails also exits 0: the check may be
@@ -276,8 +275,7 @@ if (argv[0] === '--run') {
       // 0..tabs.len(), so an id-less entry cannot be emitted and a tab that exists is never left
       // out. Listed-and-absent really is an absence. Re-check if TabInfo ever gains an Option.
       // Listed and ABSENT is an observed absence and closes by id (issue #20); a list that FAILED
-      // answered nothing. Identical to the seat hook's tab stop, deliberately: two launchers making
-      // the same decision differently is what put this defect here.
+      // answered nothing.
       const act = listFailed ? 'unknown' : mine ? stopAction(mine) : 'close'
       if (act === 'unknown') {
         process.stderr.write(`${PREFIX}: focus of ${tabId} could not be observed (${listFailed || 'no readable focus'}); leaving it for SessionEnd\n`)
@@ -292,7 +290,7 @@ if (argv[0] === '--run') {
         try { host.closeTab(tabId) } catch { /* the record stays for SessionEnd */ }
       }
     } else if (paneId) {
-      // Same rule as a seat's stop, and the same THREE answers. A lookup that FAILED is not a pane
+      // THREE answers. A lookup that FAILED is not a pane
       // that is unfocused: this bare catch fed `stopAction` an undefined it could not distinguish
       // from an observed absence, so a transport blip closed the gate pane the user was watching.
       let pane, gone = false
@@ -337,7 +335,7 @@ if (argv[0] === '--run') {
   const command = argv.slice(dash + 1)
   const outFile = path.resolve(out)
   // Claude Code's session id, else Codex's CODEX_SESSION_ID, which is the session_id the seat hook's payload carries,
-  // so a gate launched from a Codex shell joins its session's seats under one lock and one cap (E10-D11, E10-D12).
+  // so a gate launched from a Codex shell joins its session's markers under one lock and one cap (E10-D11, E10-D12).
   const sessionId = shellSessionId(process.env)
   // A REUSED PATH carried the previous run's verdict: the transcript was truncated on open but the
   // result file was not touched, so the documented existence wait returned at once with a stale
@@ -456,7 +454,7 @@ if (argv[0] === '--run') {
       // by sideOccupants below when this layout carries their pane (B2).
       dropGoneGates((msg) => hookLog(sessionId, `gate "${label}": ${msg}`), (g) => gateAnswer(host, g))
       try {
-        // Same rule as the seat hook: an interactive pane counts toward the cap and can be the
+        // An interactive pane counts toward the cap and can be the
         // split target, but is never swept and never allocated a seat name. A null return is "I
         // could not look" and takes the tab path; counting an unobservable column as empty is how
         // a seventh pane got split on top of six.
@@ -479,7 +477,7 @@ if (argv[0] === '--run') {
         // The split path had no name at all until 2026-09-07: `splitTarget` takes no label and nothing
         // renamed afterwards, so a side-column gate pane was nameless for its whole run — the
         // completion rename below fires only on a FOCUSED pane. Both sibling launchers rename after
-        // a split (dctr-seat.mjs, dctr-pane.mjs). The tab path is already named by `tab create`.
+        // a split (dctr-pane.mjs). The tab path is already named by `tab create`.
         if (!tabId) try { host.renamePane(paneId, label) } catch (e) { hookLog(sessionId, `gate "${label}": rename of ${paneId} failed (${String(e.message).split('\n')[0]})`) }
         writeMarker(marker, recordOf())
         host.run(paneId, runLine(paneId, tabId))

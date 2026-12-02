@@ -1,8 +1,8 @@
-// doctrine — the seat hook's on-disk state and herdr call, shared with dctr-gate.mjs.
+// doctrine — the seat hook's and the launchers' on-disk state and herdr call.
 //
-// The hook (dctr-seat.mjs) and the gate runner (dctr-gate.mjs) both place panes beside one session,
-// so both must read the same markers under the same lock: a gate that placed itself without the
-// lock would found a second column the next wave never sees. Everything here is I/O; the decisions
+// The seat hook (dctr-seat.mjs) writes its markers, and the gate runner (dctr-gate.mjs) and pane launcher place
+// panes beside one session, all under one lock over one marker directory: a gate that placed itself without the
+// lock would found a second column the next one never sees. Everything here is I/O; the decisions
 // stay pure in dctr-lib.mjs so the selftests can run them with no herdr present.
 
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
   PREFIX, parseHerdr, movedGateName, movedGateVerdict, paneToken, pausedLine, pauseCode, EVENT_PAUSES, standingPauses, ownPauses, pauseStands, pauseMessage, pauseActionAt, autocycleToken,
-  autocycleTokenArgs, pauseToastArgs, seatLive, codexTaskName, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch, repoOf, followLinks,
+  autocycleTokenArgs, pauseToastArgs, seatLive, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch, repoOf, followLinks,
   READY_STATUSES,
 } from './dctr-lib.mjs'
 import { parseRecord } from './dctr-record.mjs'
@@ -122,9 +122,9 @@ export function reserveMarker(file) {
 
 /** The readable seats, and the markers that could not be read, kept apart. `liveSeats` throws for
  *  anything that COUNTS — an unknown count must never become a small one — but a cleanup path needs
- *  the opposite: one unreadable marker must not abandon every healthy seat's pane and renderer to
- *  run forever. Preserving the record that cannot be read does not require abandoning the ones that
- *  can. Callers that tear things down use this; callers that decide placement use liveSeats. */
+ *  the opposite: one unreadable marker must not abandon every healthy seat's marker. Preserving the
+ *  record that cannot be read does not require abandoning the ones that can. Callers that tear
+ *  things down use this; callers that decide placement use liveSeats. */
 export function liveSeatsPartial(sessionId) {
   let names
   try { names = fs.readdirSync(seatsDir(sessionId)) }
@@ -163,12 +163,12 @@ export function liveSeats(sessionId) {
  * directory on purpose, because those panes must survive SessionEnd, and the sweep there iterates
  * liveSeats() — so they are deliberately NOT returned by it and nothing in the stop or SessionEnd
  * path can reach them. They are read here for one reason: a pane the user is watching still
- * occupies a slot in the side column, so seat and gate PLACEMENT must count and stack around it.
+ * occupies a slot in the side column, so gate and pane PLACEMENT must count and stack around it.
  * Counting and destroying need different readers; sharing one reader is what would put these panes
  * back under the sweep they were moved out of.
  */
-/** The one derivation of the interactive marker directory. The launcher writes here and the seat
- *  and gate hooks read here, so a second expression for the same path is a fork that agrees only
+/** The one derivation of the interactive marker directory. The launcher writes here and reads here
+ *  when it places, and so does the gate launcher, so a second expression for the same path is a fork that agrees only
  *  by accident: it used to be spelled out again as a literal in dctr-pane.mjs. */
 export const panesDir = () => path.join(tmpRoot(), `${PREFIX}-panes`)
 
@@ -295,7 +295,8 @@ export function interactivePanes() {
 }
 
 /**
- * The occupants of this session's side column: its seats plus any interactive panes, both narrowed
+ * The occupants of this session's side column: its markers that name a side pane (gates, and seats from before
+ * cut-list C2) plus any interactive panes, both narrowed
  * to what the layout actually carries. Returns **null** for "I could not look", which every caller
  * must treat as a full column rather than an empty one — an unreadable marker directory and a
  * failed layout read both used to count as zero and permit another split.
@@ -704,34 +705,6 @@ export function codexJobScan(cwd) {
     }
   }
   return { records, unreadable }
-}
-
-/** A seat's spawn metadata, read once more after `retryMs` when the first read fails for any
- *  reason: the harness writes it in the same second the hook fires and the order is not promised,
- *  so the file can be absent or half-written, and a half-written file is a parse error rather than
- *  ENOENT. Null stays null. */
-export function readMeta(file, retryMs = 200) {
-  if (!file) return null
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) }
-    catch { if (attempt) return null }
-    sleepMs(retryMs)
-  }
-  return null
-}
-
-/** A Codex seat's spawn metadata in readMeta's shape, `{ description: <task_name> }`, from its rollout's session_meta
- *  (codexTaskName, E10-D8), or null. The same one retry as readMeta, for a first record not flushed yet. */
-export function readCodexSeat(file, retryMs = 200) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let text = null
-    try { text = fs.readFileSync(file, 'utf8') } catch { /* not written yet */ }
-    const name = codexTaskName(text)
-    if (name) return { description: name }
-    if (attempt) return null
-    sleepMs(retryMs)
-  }
-  return null
 }
 
 /** The index the Codex /clear sweep finds a pane's sessions by: one empty file `<pane token>.<session id>` per Codex

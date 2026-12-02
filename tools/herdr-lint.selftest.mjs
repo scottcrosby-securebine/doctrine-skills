@@ -211,8 +211,8 @@ clause('clause 1g: a catch around a SEAM read that turns a failed lookup into an
   tripped.some((f) => f.rule === 'E1' && f.file === 'dctr-brokenseam.mjs'), JSON.stringify(tripped))
 const seatBare = tripped.filter((f) => f.file === 'dctr-seatbare.mjs').map((f) => SEAT_SRC.replace(/herdr-lint:/g, 'was-lint:').split('\n')[f.line - 1].trim())
 const gateBare = tripped.filter((f) => f.file === 'dctr-gatebare.mjs').map((f) => GATE_SRC.replace(/herdr-lint:/g, 'was-lint:').split('\n')[f.line - 1].trim())
-clause('clause 1h: the real seat hook and gate launcher with their reasons removed are reported at their seam reads and closes, so the rule reaches the decisions behind the seam in both callers',
-  seatBare.some((l) => /host\.paneInfo\(seat\.paneId\)/.test(l)) && seatBare.some((l) => /host\.closePane\(seat\.paneId, seat\.terminal\)/.test(l)) && seatBare.length >= 10 &&
+clause('clause 1h: the real seat hook and gate launcher with their reasons removed are reported at their seam closes and reads, so the rule reaches the decisions behind the seam in both callers',
+  seatBare.some((l) => /host\.closePane\(seat\.paneId, seat\.terminal\)/.test(l)) && seatBare.length >= 2 &&
   gateBare.some((l) => /host\.paneInfo\(paneId\)/.test(l)) && gateBare.some((l) => /host\.closePane\(paneId\)/.test(l)),
   JSON.stringify({ seatBare, gateBare }))
 

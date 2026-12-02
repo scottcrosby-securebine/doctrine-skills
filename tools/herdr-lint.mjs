@@ -32,8 +32,8 @@
 // WHAT IT DOES NOT CHECK, and this list is the honest part:
 //
 //   - A seam call reached by any other name than `host.<method>(`: a destructured method, a host stored under
-//     another variable, or the split helpers the seat and the two launchers build from `host.splitRight`. Creation, display
-//     and typing methods (split, newTab, rename, relabel, run, handOff, typeText, pressEnter) are not judged at all, since none
+//     another variable, or the split helpers the two launchers build from `host.splitRight`. Creation, display
+//     and typing methods (split, newTab, rename, relabel, run, typeText, pressEnter) are not judged at all, since none
 //     decides a close.
 //   - A seam read or close method added to dctr-host.mjs under a name `SEAM` below does not list: that regex names
 //     each method, so a new one is never judged until it is added there.

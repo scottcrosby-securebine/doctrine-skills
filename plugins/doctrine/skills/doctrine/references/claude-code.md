@@ -40,7 +40,7 @@ A dead pid, or a terminal status with no result, is a failed seat. A wrapper tha
 
 **Dispatch it read-only.** Say so in the dispatch's own words. It picks its sandbox from how the request reads, before Codex sees the task, and it defaults to write-capable.
 
-**Display.** In the herdr TUI and in herdr-core, as "herdr TUI and herdr-core" below decides it, the seat hook keeps the codex seat's pane open and follows the job's log there until the record leaves running, so open no second pane. Where the hook is not running, skip the display: display never blocks a seat or a pass.
+**Display.** The seat gets no pane, so open none for it: display never blocks a seat or a pass.
 
 ## Research engines
 
@@ -53,7 +53,7 @@ A dead pid, or a terminal status with no result, is a failed seat. A wrapper tha
 
 ## Auto-cycle and the hooks
 
-On Claude Code the plugin loads the hooks, auto-cycle and the seat panes itself. The seat and gate panes run in the herdr TUI and in herdr-core, and auto-cycle's typing runs in the herdr TUI only. On Codex they run once the user installs them, as the Codex reference says.
+On Claude Code the plugin loads the hooks and auto-cycle itself. Gate panes run in the herdr TUI and in herdr-core, and auto-cycle's typing runs in the herdr TUI only. On Codex they run once the user installs them, as the Codex reference says.
 
 When you pause auto-cycle yourself, send a PushNotification whose text is exactly the pause text the hub gives. Where the PushNotification tool is not in your tool list, say in your turn that you rely on the herdr alert alone, or, in herdr-core, where no herdr alert is raised, that nothing alerts the user beyond your turn.
 
@@ -66,7 +66,7 @@ Doctrine supports two terminal hosts: the herdr TUI, which ordinary terminals ru
 3. Otherwise, `HERDR_ENV` is `1`: the herdr TUI.
 4. Otherwise neither.
 
-In herdr-core, seat panes, gate panes and `doctrine-pane`'s sessions run in the Herdr.app window, placed by the same rules as in the herdr TUI: right of your pane, stacked down to six, then tabs in your space. Herdr.app cannot rename a pane, so each such pane prints its label as its first line, and a focused seat or gate pane stays open with its result. The other doctrine hooks stand down from herdr there, so these do not run in this release: auto-cycle's typer, orchestrated lanes, which need the herdr TUI, and sidebar tokens.
+In herdr-core, gate panes and `doctrine-pane`'s sessions run in the Herdr.app window, placed by the same rules as in the herdr TUI: right of your pane, stacked down to six, then tabs in your space. Herdr.app cannot rename a pane, so each such pane prints its label as its first line, and a focused gate pane stays open with its result. The other doctrine hooks stand down from herdr there, so these do not run in this release: auto-cycle's typer, orchestrated lanes, which need the herdr TUI, and sidebar tokens.
 
 herdr's own skill text says how to drive each host, and the skills point here rather than repeat it. In either host, you dispatch a seat and wait on it as your host reference's Actions table says, and the herdr text below governs only what you start, read, message or wait on through herdr, `hc` or `herdr-app` yourself. A session the user asks to log into, watch and take over goes through `doctrine-pane`, in either host.
 

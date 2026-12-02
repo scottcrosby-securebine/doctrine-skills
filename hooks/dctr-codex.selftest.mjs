@@ -243,7 +243,7 @@ const hd = hookDirFor(home)
 const parsed1 = JSON.parse(after1.hooks)
 
 clause('clause 2d — the command exits 0 and copies the hooks directory under CODEX_HOME, runnable from there',
-  first.status === 0 && ['dctr-seat.mjs', 'dctr-restore.mjs', 'dctr-gauge.mjs', 'dctr-cycle.mjs', 'dctr-typer.mjs', 'dctr-lib.mjs', 'dctr-state.mjs', 'dctr-record.mjs', 'dctr-render.mjs']
+  first.status === 0 && ['dctr-seat.mjs', 'dctr-restore.mjs', 'dctr-gauge.mjs', 'dctr-cycle.mjs', 'dctr-typer.mjs', 'dctr-lib.mjs', 'dctr-state.mjs', 'dctr-record.mjs']
     .every((f) => fs.existsSync(path.join(hd, f))) && Buffer.compare(fs.readFileSync(path.join(hd, 'dctr-lib.mjs')), fs.readFileSync(path.join(import.meta.dirname, 'dctr-lib.mjs'))) === 0,
   `status ${first.status} out ${first.stdout} err ${first.stderr}`)
 const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node '${hd}/${script}'|${timeout}`)

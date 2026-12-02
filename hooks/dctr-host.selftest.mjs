@@ -371,14 +371,23 @@ clause('clause 1k — isAppNotFound reads the kind it is asked about, and a tran
   isAppNotFound({ stdout: '{"error":"no pane \\"P1\\""}' }, 'pane') && !isAppNotFound({ stdout: '{"error":"no pane \\"P1\\""}' }, 'tab') &&
   !isAppNotFound({ stderr: '{"error":"the window is not answering"}' }, 'pane') && !isAppNotFound({ stderr: 'no pane "x" mentioned in passing' }, 'pane'), '')
 
-// ------------------------------------------------------------------ part B: the seat hook and the gate launcher, one table, both hosts
+// ------------------------------------------------------------------ part B: the seat hook's SessionEnd sweep and the gate launcher, one table, both hosts
 const SEAT = path.join(HERE, 'dctr-seat.mjs'), GATE = path.join(HERE, 'dctr-gate.mjs')
 const SESSION = 'host-session'
 const hookEnv = (h, extra = {}) => ({ ...process.env, ...HOST_ENV[h], TMPDIR: tmp, DCTR_VIEW_REQUEST_DIR: '', CLAUDE_CONFIG_DIR: path.join(tmp, 'cfg'), CLAUDE_CODE_SESSION_ID: SESSION, ...extra })
 const seatHook = (h, payload, extra) => spawnSync('node', [SEAT], { input: JSON.stringify({ session_id: SESSION, transcript_path: path.join(tmp, 'parent.jsonl'), cwd: tmp, ...payload }), encoding: 'utf8', env: hookEnv(h, extra), timeout: 30000 })
-const start = (h, i, extra) => seatHook(h, { hook_event_name: 'SubagentStart', agent_id: `a${i}`, agent_type: 'Explore', agent_transcript_path: path.join(tmp, `a${i}.jsonl`) }, extra)
-const stop = (h, i, extra) => seatHook(h, { hook_event_name: 'SubagentStop', agent_id: `a${i}`, agent_type: 'Explore', agent_transcript_path: path.join(tmp, `a${i}.jsonl`) }, extra)
 const seatsDir = path.join(tmp, `dctr-${SESSION}`, 'seats')
+/** A side pane in the session's tab, put in the model directly, and a marker naming it, as a seat's was before cut-list
+ *  C2 and a gate's is now: what SessionEnd closes and what a gate placement counts. Its pane id is returned. */
+const sidePane = (h, i) => {
+  const m = model(), pane = `F${i}`, terminal = `tf${i}`
+  m.spaces[0].tabs[0].panes.push({ pane, terminal }); m.terminals[terminal] = 'live'; fs.writeFileSync(STATE, JSON.stringify(m))
+  fs.mkdirSync(seatsDir, { recursive: true })
+  fs.writeFileSync(path.join(seatsDir, `dctr-explore-${i}.json`), JSON.stringify({ agent: `dctr-explore-${i}`, agent_id: `a${i}`, role: 'Explore', n: i, tabId: null, paneId: pane, file: path.join(tmp, `a${i}.jsonl`), ...(h === 'hc' ? { host: 'herdr-core', terminal } : {}) }))
+  return pane
+}
+/** The side column filled to its cap with marked panes, so a gate placement takes a tab. */
+const fillColumn = (h) => { for (let i = 1; i <= SIDE_CAP; i++) sidePane(h, i) }
 const markers = () => { try { return fs.readdirSync(seatsDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(seatsDir, f), 'utf8'))) } catch { return [] } }
 const markerOf = (i) => markers().find((m) => m.agent_id === `a${i}`)
 const resetSession = () => fs.rmSync(path.join(tmp, `dctr-${SESSION}`), { recursive: true, force: true })
@@ -392,8 +401,6 @@ const focusPane = (p) => { const m = model(); m.focus = { tab: allTabs(m).find((
 
 /** How many split or tab calls (`kind`) this run's model was sent in host `h`, each its own create attempt. */
 const createCalls = (h, kind) => calls().filter((c) => `${c.bin} ${c.args.slice(0, 2).join(' ')}` === CREATE[h][kind]).length
-/** Panes in the model that were started or typed the seat renderer. */
-const renderers = () => allTabs(model()).flatMap((t) => t.panes).filter((x) => [...(x.argv ?? []), ...(x.ran ?? [])].some((a) => a.includes('dctr-render'))).length
 /** Whether this session's hook.log says a herdr-core create call failed, as B1's stand-downs must. */
 const loggedCreate = () => { try { return fs.readFileSync(path.join(tmp, `dctr-${SESSION}`, 'hook.log'), 'utf8').includes('herdr-core create call failed') } catch { return false } }
 /** A gate check that appends a line to `count` each time it runs: its result, then how many times it ran, read once any
@@ -427,40 +434,8 @@ const gateWith = (h, extra) => {
 
 /** One table: every row runs in both hosts against a fresh model and session, and asserts on the model alone. */
 const TABLE = [
-  { row: 'placement, the cap and overflow: the first seat splits right, the next five stack down, the seventh takes a tab',
-    run(h) { for (let i = 1; i <= SIDE_CAP + 1; i++) start(h, i); return model() },
-    ok: (m, h) => {
-      const side = panesOf(m, 'T1').slice(1)
-      // herdr-core cannot rename a pane or type into one: the renderer is given its label and hand-off file at creation.
-      const first = markers().find((x) => x.paneId === side[0]?.pane)
-      if (h === 'hc' && !(side[0]?.argv?.[2]?.includes(`'${first?.label}'`) && side[0].argv[2].includes(first ? handoffPath(path.join(seatsDir, `${first.agent}.json`), first.agent_id) : '?'))) return false
-      const seatTab = allTabs(m).find((t) => !['T1', 'T2'].includes(t.id))
-      return side.length === SIDE_CAP && side[0].split === 'right' && side.slice(1).every((x) => x.split === 'down') && seatTab?.panes.length === 1 &&
-        markers().length === SIDE_CAP + 1 && markers().filter((x) => x.tabId).length === 1 && m.focus.pane === 'P1'
-    } },
-  { row: 'an unfocused side seat closes on stop and its marker goes',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; stop(h, 1); return { p } },
-    ok: ({ p }) => !hasPane(model(), p) && !markerOf(1) },
-  { row: 'a FOCUSED side seat is spared on stop and keeps its marker',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; const m = model(); m.focus = { tab: 'T1', pane: p }; fs.writeFileSync(STATE, JSON.stringify(m)); stop(h, 1); return { p } },
-    ok: ({ p }) => hasPane(model(), p) && Boolean(markerOf(1)) },
-  { row: 'a side seat whose pane the user already closed: the stop reads it gone and drops its marker',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== p); fs.writeFileSync(STATE, JSON.stringify(m)); stop(h, 1); return { p } },
-    ok: () => !markerOf(1) },
-  { row: 'a side seat whose focus lookup FAILED is not closed and keeps its marker',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; stop(h, 1, { DCTR_FAKE_FAIL: JSON.stringify({ [READ[h].pane]: 'transport' }) }); return { p } },
-    ok: ({ p }) => hasPane(model(), p) && Boolean(markerOf(1)) },
-  { row: 'a tab seat: focused it is spared and renamed, unfocused it closes',
-    run(h) {
-      for (let i = 1; i <= SIDE_CAP + 2; i++) start(h, i)
-      const [a, b] = [SIDE_CAP + 1, SIDE_CAP + 2].map((i) => markerOf(i).tabId)
-      const m = model(); m.focus = { tab: a, pane: panesOf(m, a)[0].pane }; fs.writeFileSync(STATE, JSON.stringify(m))
-      stop(h, SIDE_CAP + 1); stop(h, SIDE_CAP + 2)
-      return { a, b }
-    },
-    ok: ({ a, b }) => allTabs(model()).find((t) => t.id === a)?.name.endsWith('· done') && !allTabs(model()).some((t) => t.id === b) && Boolean(markerOf(SIDE_CAP + 1)) && !markerOf(SIDE_CAP + 2) },
-  { row: 'SessionEnd closes every seat left and removes the state directory',
-    run(h) { start(h, 1); start(h, 2); const ps = markers().map((x) => x.paneId); seatHook(h, { hook_event_name: 'SessionEnd' }); return { ps } },
+  { row: 'SessionEnd closes every pane a marker names and removes the state directory',
+    run(h) { sidePane(h, 1); sidePane(h, 2); const ps = markers().map((x) => x.paneId); seatHook(h, { hook_event_name: 'SessionEnd' }); return { ps } },
     ok: ({ ps }) => ps.length === 2 && ps.every((p) => !hasPane(model(), p)) && !fs.existsSync(path.join(tmp, `dctr-${SESSION}`)) },
   { row: 'a gate runs in a split beside the session, writes exit=N, and closes its own unfocused pane',
     run(h) {
@@ -480,7 +455,7 @@ const TABLE = [
       (h === 'hc' ? marker?.host === 'herdr-core' && removed : marker && !('host' in marker)) },
   { row: 'with the column full, a gate takes a tab and closes that TAB at completion',
     run(h) {
-      for (let i = 1; i <= SIDE_CAP; i++) start(h, i)
+      fillColumn(h)
       const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
       const out = path.join(tmp, `gatetab-${h}.out`)
       execFileSync('node', [GATE, 'g', out, '--', 'true'], { env: hookEnv(h), encoding: 'utf8', cwd: tmp })
@@ -504,23 +479,8 @@ const TABLE = [
       return { done, pane }
     },
     ok: ({ done, pane }, h) => done && hasPane(model(), pane) && shows(h, pane, 'g · exit=4') && Boolean(markers().find((x) => x.role === 'gate')) },
-  { row: 'a seat PANE the user is looking at when it stops stays open, shows its label · done, and keeps its marker',
-    run(h) {
-      setExec(); start(h, 1)
-      const p = markerOf(1).paneId
-      waitFor(() => hasPane(model(), p)); focusPane(p); stop(h, 1)
-      const shown = waitFor(() => shows(h, p, '· done'))
-      sleep(1000)
-      return { p, shown }
-    },
-    ok: ({ p, shown }, h) => shown && hasPane(model(), p) && Boolean(markerOf(1)) },
-  // P2: the close and focus failures, in both hosts. A close that FAILED, or a focus nobody could read, keeps the pane
-  // and its record, for the seat's stop, for SessionEnd and for a gate's own completion.
-  { row: 'a side seat whose close FAILS keeps its pane and its marker',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; stop(h, 1, { DCTR_FAKE_FAIL: JSON.stringify({ [CLOSE[h].pane]: 'transport' }) }); return { p } },
-    ok: ({ p }) => hasPane(model(), p) && Boolean(markerOf(1)) },
   { row: 'a SessionEnd whose close FAILS keeps the pane, its marker and the state directory',
-    run(h) { start(h, 1); const p = markerOf(1).paneId; seatHook(h, { hook_event_name: 'SessionEnd' }, { DCTR_FAKE_FAIL: JSON.stringify({ [CLOSE[h].pane]: 'transport' }) }); return { p } },
+    run(h) { sidePane(h, 1); const p = markerOf(1).paneId; seatHook(h, { hook_event_name: 'SessionEnd' }, { DCTR_FAKE_FAIL: JSON.stringify({ [CLOSE[h].pane]: 'transport' }) }); return { p } },
     ok: ({ p }) => hasPane(model(), p) && Boolean(markerOf(1)) },
   { row: 'a gate whose own close FAILS at completion keeps its pane and its record',
     run(h) { return gateWith(h, { DCTR_FAKE_FAIL_IN_PANE: JSON.stringify({ [CLOSE[h].pane]: 'transport' }) }) },
@@ -528,79 +488,6 @@ const TABLE = [
   { row: 'a gate whose focus could not be read at completion closes nothing and keeps its record',
     run(h) { return gateWith(h, { DCTR_FAKE_FAIL_IN_PANE: JSON.stringify({ [READ[h].pane]: 'transport' }) }) },
     ok: ({ done, pane }) => done && hasPane(model(), pane) && Boolean(markers().find((x) => x.role === 'gate')) },
-  // RT2: a layout with an incomplete entry is partial, and a marker whose pane it does not carry is not dropped.
-  { row: 'a placement whose layout carries an incomplete entry drops no marker, even one whose pane is gone',
-    run(h) {
-      start(h, 1); const p = markerOf(1).paneId
-      const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== p); m.lsJunk = [{ tab: 'T1' }]; fs.writeFileSync(STATE, JSON.stringify(m))
-      start(h, 2)
-      return {}
-    },
-    ok: () => Boolean(markerOf(1)) && Boolean(markerOf(2)) },
-  // P1: a hand-off is the seat's own. A seat that reuses a name must not run the line left for the seat before it.
-  { row: 'a seat reusing the name of a seat that was relabelled does not run that seat\'s hand-off, and the old hand-off is gone',
-    run(h) {
-      setExec(); start(h, 1)
-      const one = markerOf(1); waitFor(() => hasPane(model(), one.paneId)); focusPane(one.paneId); stop(h, 1)
-      waitFor(() => h !== 'hc' || shows(h, one.paneId, '· done'))
-      const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== one.paneId); m.focus = { tab: 'T1', pane: 'P1' }; fs.writeFileSync(STATE, JSON.stringify(m))
-      start(h, 2)
-      const two = markerOf(2)
-      sleep(1000)
-      return { one, two }
-    },
-    ok: ({ one, two }, h) => two?.agent === one.agent && hasPane(model(), two.paneId) && !shows(h, two.paneId, '· done') &&
-      !fs.readdirSync(seatsDir).some((f) => f.endsWith('.handoff')) },
-  { row: 'a codex seat reusing the name of one handed to its watcher does not run that watcher, and the old hand-off is gone',
-    run(h) {
-      setExec()
-      const jobs = path.join(tmp, 'cfg', 'plugins', 'data', 'codex-openai-codex', 'state', `${path.basename(tmp)}-ws`, 'jobs')
-      fs.mkdirSync(jobs, { recursive: true })
-      const cx = (id, ev) => seatHook(h, { hook_event_name: ev, agent_id: id, agent_type: 'codex:codex-rescue', agent_transcript_path: path.join(tmp, `${id}.jsonl`) })
-      cx('cx1', 'SubagentStart')
-      const one = markers().find((x) => x.agent_id === 'cx1')
-      fs.writeFileSync(path.join(jobs, `job-${h}.json`), JSON.stringify({ id: `job-${h}`, status: 'running', workspaceRoot: tmp, createdAt: new Date().toISOString() }))
-      cx('cx1', 'SubagentStop')
-      waitFor(() => h !== 'hc' || shows(h, one.paneId, 'doctrine codex'))
-      const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== one.paneId); fs.writeFileSync(STATE, JSON.stringify(m))
-      cx('cx2', 'SubagentStart')
-      const two = markers().find((x) => x.agent_id === 'cx2')
-      sleep(1000)
-      fs.rmSync(path.join(jobs, `job-${h}.json`), { force: true })
-      return { one, two }
-    },
-    ok: ({ one, two }, h) => two?.agent === one?.agent && hasPane(model(), two.paneId) && !shows(h, two.paneId, 'doctrine codex') &&
-      !fs.readdirSync(seatsDir).some((f) => f.endsWith('.handoff')) },
-  { row: 'a finished codex seat closed by the next codex placement takes its hand-off file with its marker',
-    run(h) {
-      setExec()
-      const jobs = path.join(tmp, 'cfg', 'plugins', 'data', 'codex-openai-codex', 'state', `${path.basename(tmp)}-ws`, 'jobs')
-      fs.mkdirSync(jobs, { recursive: true })
-      const job = path.join(jobs, `next-${h}.json`)
-      const cx = (id, ev) => seatHook(h, { hook_event_name: ev, agent_id: id, agent_type: 'codex:codex-rescue', agent_transcript_path: path.join(tmp, `${id}.jsonl`) })
-      cx('cn1', 'SubagentStart')
-      fs.writeFileSync(job, JSON.stringify({ id: `next-${h}`, status: 'running', workspaceRoot: tmp, createdAt: new Date().toISOString() }))
-      cx('cn1', 'SubagentStop')
-      const one = markers().find((x) => x.agent_id === 'cn1')
-      const had = h !== 'hc' || fs.existsSync(handoffPath(path.join(seatsDir, `${one.agent}.json`), 'cn1'))
-      fs.writeFileSync(job, JSON.stringify({ id: `next-${h}`, status: 'completed', workspaceRoot: tmp, createdAt: new Date().toISOString() }))
-      cx('cn2', 'SubagentStart')
-      fs.rmSync(job, { force: true })
-      return { one, had }
-    },
-    ok: ({ one, had }) => had && Boolean(one?.codexJob) && !markers().some((x) => x.agent_id === 'cn1') && !fs.readdirSync(seatsDir).some((f) => f.includes('cn1')) },
-  { row: 'a gate placement that drops a seat\'s stale marker drops its hand-off file too',
-    run(h) {
-      setExec(); start(h, 1)
-      const one = markerOf(1); waitFor(() => hasPane(model(), one.paneId)); focusPane(one.paneId); stop(h, 1)
-      const had = h !== 'hc' || waitFor(() => fs.existsSync(handoffPath(path.join(seatsDir, `${one.agent}.json`), 'a1')))
-      const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== one.paneId); m.focus = { tab: 'T1', pane: 'P1' }; fs.writeFileSync(STATE, JSON.stringify(m))
-      const out = path.join(tmp, `gatestale-${h}.out`)
-      execFileSync('node', [GATE, 'g', out, '--', 'true'], { env: hookEnv(h), encoding: 'utf8', cwd: tmp })
-      waitFor(() => fs.existsSync(`${out}.result`))
-      return { had }
-    },
-    ok: ({ had }) => had && !markerOf(1) && !fs.readdirSync(seatsDir).some((f) => f.endsWith('.handoff')) },
   // RT4: a check that may already be running is never launched a second time, whatever fails after its pane exists.
   { row: 'a gate whose marker cannot be written once its pane exists runs its check exactly once',
     run(h) {
@@ -614,48 +501,14 @@ const TABLE = [
       return r
     },
     ok: ({ done, runs }) => done && runs === 1 },
-  // B2: a partial listing is an unknown layout, never a whole one missing a pane, and an empty focus is an unknown one.
-  { row: 'a placement whose listing files a live side pane under a tab with no id drops neither its marker nor its hand-off',
-    run(h) {
-      start(h, 1)
-      const one = markerOf(1), handoff = handoffPath(path.join(seatsDir, `${one.agent}.json`), 'a1')
-      fs.writeFileSync(handoff, 'true')
-      const m = model(); m.lsJunk = [{ tab: null, panes: [one.paneId] }]; fs.writeFileSync(STATE, JSON.stringify(m))
-      start(h, 2)
-      return { one, handoff }
-    },
-    ok: ({ one, handoff }) => Boolean(markerOf(1)) && fs.existsSync(handoff) && hasPane(model(), one.paneId) && Boolean(markerOf(2)) },
-  { row: 'six side seats and a listing carrying one of them with no pane: the cap holds (the seventh takes a tab) and no marker drops',
-    run(h) {
-      for (let i = 1; i <= SIDE_CAP; i++) start(h, i)
-      const m = model(); m.lsJunk = [{ nopane: markerOf(SIDE_CAP).paneId }]; fs.writeFileSync(STATE, JSON.stringify(m))
-      start(h, SIDE_CAP + 1)
-      return {}
-    },
-    ok: () => panesOf(model(), 'T1').length === SIDE_CAP + 1 && Boolean(markerOf(SIDE_CAP + 1)?.tabId) && markers().length === SIDE_CAP + 1 },
-  { row: 'a side seat and a tab seat whose focus is answered with empty strings are not closed and keep their markers',
-    run(h) {
-      for (let i = 1; i <= SIDE_CAP + 1; i++) start(h, i)
-      const side = markerOf(1).paneId, tab = markerOf(SIDE_CAP + 1).tabId
-      const blank = { DCTR_FAKE_FAIL: JSON.stringify({ [FOCUS[h]]: 'blank', 'herdr tab list': 'blank' }) }
-      stop(h, 1, blank); stop(h, SIDE_CAP + 1, blank)
-      return { side, tab }
-    },
-    ok: ({ side, tab }) => hasPane(model(), side) && allTabs(model()).some((t) => t.id === tab) && Boolean(markerOf(1)) && Boolean(markerOf(SIDE_CAP + 1)) },
   // P1-3: an empty id names no pane or tab. A herdr-core split answering one already runs its program, so reading it as
   // no pane took the tab path and ran a second copy. And a self whose space or tab has no id cannot place anything.
   { row: 'a gate whose herdr-core split answers an empty pane id runs its check exactly once',
     run(h) { setExec(); return countedGate(h, 'gatenoidsplit', noid(h, 'split')) },
     ok: (r, h) => r.done && r.runs === 1 && (h !== 'hc' || (createCalls(h, 'tab') === 0 && !markers().some((x) => x.role === 'gate') && loggedCreate())) },
   { row: 'a gate whose herdr-core tab answers an empty tab id keeps no record naming an empty tab',
-    run(h) { for (let i = 1; i <= SIDE_CAP; i++) start(h, i); setExec(); return countedGate(h, 'gatenoidtab', noid(h, 'tab')) },
+    run(h) { fillColumn(h); setExec(); return countedGate(h, 'gatenoidtab', noid(h, 'tab')) },
     ok: (r, h) => r.done && r.runs === 1 && (h !== 'hc' || (!markers().some((x) => x.role === 'gate') && loggedCreate())) },
-  { row: 'a seat whose herdr-core split answers an empty pane id makes no second renderer pane',
-    run(h) { setExec(); start(h, 1, noid(h, 'split')); sleep(500); return { renderers: renderers() } },
-    ok: ({ renderers }, h) => renderers === 1 && (h !== 'hc' || (createCalls(h, 'tab') === 0 && !markers().length && loggedCreate())) },
-  { row: 'a seat whose herdr-core tab answers an empty tab id keeps no record naming an empty tab',
-    run(h) { for (let i = 1; i <= SIDE_CAP; i++) start(h, i); setExec(); start(h, SIDE_CAP + 1, noid(h, 'tab')); sleep(500); return {} },
-    ok: (r, h) => createCalls(h, 'tab') === 1 && (h !== 'hc' || (!markerOf(SIDE_CAP + 1) && loggedCreate())) },
   { row: 'a gate whose own listing names its space or its tab with no id runs detached exactly once',
     run(h) {
       setExec()
@@ -664,9 +517,6 @@ const TABLE = [
       return { space, tab }
     },
     ok: ({ space, tab }, h) => [space, tab].every((r) => r.done && r.runs === 1 && (h !== 'hc' || r.said.includes('running detached'))) },
-  { row: 'a seat whose own listing names its tab with no id stands down and makes no pane',
-    run(h) { junk([{ noid: 'T1' }]); start(h, 1); return {} },
-    ok: (r, h) => h !== 'hc' || (!markers().length && createCalls(h, 'split') + createCalls(h, 'tab') === 0 && allTabs(model()).length === 2 && panesOf(model(), 'T1').length === 1) },
   // B1: on herdr-core a create call can fail after its pane exists and its program started (a timeout, a reply with no
   // pane), so a retry or a fallback would run a second copy. The TUI starts nothing at creation and keeps its retries.
   { row: 'a gate whose split call fails after its pane exists runs its check exactly once; the TUI retries the split and then takes a tab',
@@ -681,28 +531,16 @@ const TABLE = [
       (h === 'hc' ? !markers().some((x) => x.role === 'gate') && loggedCreate() : true) },
   { row: 'a gate whose tab call fails after its tab exists runs its check exactly once',
     run(h) {
-      for (let i = 1; i <= SIDE_CAP; i++) start(h, i)
+      fillColumn(h)
       setExec()
       const out = path.join(tmp, `gatenewtab-${h}.out`), count = path.join(tmp, `gatenewtab-${h}.count`)
       const said = execFileSync('node', [GATE, 'g', out, '--', `echo run >> ${count}`], { env: hookEnv(h, { DCTR_FAKE_FAIL: JSON.stringify({ [CREATE[h].tab]: 'after' }) }), encoding: 'utf8', cwd: tmp })
       return { said, out, ...ranOnce(out, count) }
     },
     ok: (r, h) => r.done && r.runs === 1 && r.said.includes(`${r.out}.result`) && createCalls(h, 'tab') === 1 && !markers().some((x) => x.role === 'gate') && (h !== 'hc' || loggedCreate()) },
-  { row: 'a seat whose split call fails after its pane exists makes no second pane on herdr-core; the TUI retries the split and then takes a tab',
-    run(h) { setExec(); start(h, 1, { DCTR_FAKE_FAIL: JSON.stringify({ [CREATE[h].split]: 'after' }) }); sleep(500); return { renderers: renderers() } },
-    ok: ({ renderers }, h) => h === 'hc'
-      ? renderers === 1 && createCalls(h, 'split') === 1 && createCalls(h, 'tab') === 0 && !markers().length && loggedCreate()
-      : renderers === 1 && createCalls(h, 'split') === 2 && createCalls(h, 'tab') === 1 && Boolean(markerOf(1)?.tabId) },
-  { row: 'a seat whose tab call fails after its tab exists makes no second pane, and on herdr-core leaves no reservation and logs why',
+  { row: 'a marked pane that went away by itself (its program and shell ended): SessionEnd reads it gone, drops its marker and removes its terminal',
     run(h) {
-      for (let i = 1; i <= SIDE_CAP; i++) start(h, i)
-      setExec(); start(h, SIDE_CAP + 1, { DCTR_FAKE_FAIL: JSON.stringify({ [CREATE[h].tab]: 'after' }) }); sleep(500)
-      return { tabs: allTabs(model()).length }
-    },
-    ok: ({ tabs }, h) => tabs === 3 && createCalls(h, 'tab') === 1 && !markerOf(SIDE_CAP + 1)?.paneId && (h !== 'hc' || (markers().length === SIDE_CAP && loggedCreate())) },
-  { row: 'a seat pane that went away by itself (its program and shell ended): SessionEnd reads it gone, drops its marker and removes its terminal',
-    run(h) {
-      start(h, 1)
+      sidePane(h, 1)
       const { paneId: p, terminal } = markerOf(1)
       // The pane went with its program: its terminal is finished, and only the marker's record can name it now.
       const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== p)
@@ -715,7 +553,7 @@ const TABLE = [
     ok: ({ removed, terminal }, h) => removed && !fs.existsSync(path.join(tmp, `dctr-${SESSION}`)) && (h === 'hc' ? Boolean(terminal) : terminal === undefined) },
   { row: 'a tab gate the user is looking at when it finishes is relabelled with its exit status, and stays',
     run(h) {
-      for (let i = 1; i <= SIDE_CAP; i++) start(h, i)
+      fillColumn(h)
       const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
       const out = path.join(tmp, `gatefocus-${h}.out`), go = path.join(tmp, `go-${h}`)
       execFileSync('node', [GATE, 'g', out, '--', `until [ -f ${go} ]; do sleep 0.05; done; exit 4`], { env: hookEnv(h), encoding: 'utf8', cwd: tmp })
@@ -740,31 +578,6 @@ for (const t of TABLE) {
   }
   clause(`clause 2t — ${t.row}: in the herdr TUI and in herdr-core alike, each calling only its own host`,
     res.herdr && res.hc && res['herdr-own'] && res['hc-own'], JSON.stringify(res))
-}
-
-// The codex watcher on herdr-core, which can type nothing into a pane: the seat's stop writes the watcher line to the
-// hand-off file its renderer was started with, and the renderer runs that line in its own place.
-{
-  fresh(); resetSession()
-  const cfg = path.join(tmp, 'cfg'), jobs = path.join(cfg, 'plugins', 'data', 'codex-openai-codex', 'state', `${path.basename(tmp)}-ws`, 'jobs')
-  fs.mkdirSync(jobs, { recursive: true })
-  seatHook('hc', { hook_event_name: 'SubagentStart', agent_id: 'cx', agent_type: 'codex:codex-rescue', agent_transcript_path: path.join(tmp, 'cx.jsonl') })
-  const seat = markers().find((x) => x.agent_id === 'cx')
-  const job = path.join(jobs, 'job-1.json')
-  fs.writeFileSync(job, JSON.stringify({ id: 'job-1', status: 'running', workspaceRoot: tmp, createdAt: new Date().toISOString() }))
-  seatHook('hc', { hook_event_name: 'SubagentStop', agent_id: 'cx', agent_type: 'codex:codex-rescue', agent_transcript_path: path.join(tmp, 'cx.jsonl') })
-  const handoff = handoffPath(path.join(seatsDir, `${seat?.agent}.json`), 'cx')
-  const line = fs.existsSync(handoff) ? fs.readFileSync(handoff, 'utf8') : ''
-  clause('clause 2w hc — a codex seat\'s stop on herdr-core writes the watcher line to its renderer\'s hand-off file, keeps the pane and records the job',
-    line.includes('--codex-tail') && line.includes(job) && hasPane(model(), seat?.paneId) && markers().find((x) => x.agent_id === 'cx')?.codexJob === job, JSON.stringify({ line, marker: markers() }))
-  resetSession()
-  const hand = path.join(tmp, 'hand'), tr = path.join(tmp, 'never.jsonl')
-  const child = spawnSync('sh', ['-c', `node ${JSON.stringify(path.join(HERE, 'dctr-render.mjs'))} ${tr} 'seat · label' ${hand} & sleep 0.6; printf 'echo handed-off; exit 5' > ${hand}.p; mv ${hand}.p ${hand}; wait $!`], { encoding: 'utf8', timeout: 15000 })
-  clause('clause 2r — the renderer prints its label first, then runs the hand-off line in its place and exits with its status',
-    child.stdout.split('\n')[0] === 'seat · label' && child.stdout.includes('handed-off') && child.status === 5, JSON.stringify({ out: child.stdout, status: child.status }))
-  const plain = spawnSync('node', [path.join(HERE, 'dctr-render.mjs'), tr], { encoding: 'utf8', timeout: 1500 })
-  clause('clause 2r2 — given no label and no hand-off file, as the herdr TUI types it, the renderer prints its old header first and runs on',
-    plain.stdout.startsWith('\x1b[2m── doctrine seat') && plain.signal === 'SIGTERM', JSON.stringify({ out: plain.stdout, signal: plain.signal }))
 }
 
 // Clause 3 for the table: the fake's model really is what the rows read, shown without either hook.
