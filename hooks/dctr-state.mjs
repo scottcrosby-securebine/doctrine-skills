@@ -122,9 +122,9 @@ export function reserveMarker(file) {
 
 /** The readable seats, and the markers that could not be read, kept apart. `liveSeats` throws for
  *  anything that COUNTS — an unknown count must never become a small one — but a cleanup path needs
- *  the opposite: one unreadable marker must not abandon every healthy seat's pane and renderer to
- *  run forever. Preserving the record that cannot be read does not require abandoning the ones that
- *  can. Callers that tear things down use this; callers that decide placement use liveSeats. */
+ *  the opposite: one unreadable marker must not abandon every healthy seat's marker. Preserving the
+ *  record that cannot be read does not require abandoning the ones that can. Callers that tear
+ *  things down use this; callers that decide placement use liveSeats. */
 export function liveSeatsPartial(sessionId) {
   let names
   try { names = fs.readdirSync(seatsDir(sessionId)) }

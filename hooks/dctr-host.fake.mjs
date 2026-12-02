@@ -40,8 +40,8 @@
 // announces itself.
 //
 // NOTHING OUTLIVES THE SUITE. Every supervisor watches DCTR_FAKE_OWNER, the suite's pid, and kills its program's
-// process group the moment that pid is gone, however the suite ended: a renderer started by a seat row runs forever
-// otherwise, and survives a kill of the suite's own process group because a supervisor is detached into its own.
+// process group the moment that pid is gone, however the suite ended: a pane's program survives a kill of the suite's
+// own process group otherwise, because a supervisor is detached into its own.
 
 import fs from 'node:fs'
 import path from 'node:path'

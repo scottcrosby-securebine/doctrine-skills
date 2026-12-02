@@ -204,8 +204,8 @@ jobs:
         # logging herdr shim on PATH.
         run: node hooks/dctr-codex.hooks.selftest.mjs
 
-      - name: Codex seat panes tamper test
-        # The seat hook, renderer, gate session and /clear sweep on Codex payloads, with a tripwire herdr.
+      - name: Codex seat markers tamper test
+        # The seat hook, gate session and /clear sweep on Codex payloads, with a tripwire herdr.
         run: node hooks/dctr-seat.codex.selftest.mjs
 
       - name: Codex install tamper test

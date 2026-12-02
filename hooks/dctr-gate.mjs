@@ -276,8 +276,7 @@ if (argv[0] === '--run') {
       // 0..tabs.len(), so an id-less entry cannot be emitted and a tab that exists is never left
       // out. Listed-and-absent really is an absence. Re-check if TabInfo ever gains an Option.
       // Listed and ABSENT is an observed absence and closes by id (issue #20); a list that FAILED
-      // answered nothing. Identical to the seat hook's tab stop, deliberately: two launchers making
-      // the same decision differently is what put this defect here.
+      // answered nothing.
       const act = listFailed ? 'unknown' : mine ? stopAction(mine) : 'close'
       if (act === 'unknown') {
         process.stderr.write(`${PREFIX}: focus of ${tabId} could not be observed (${listFailed || 'no readable focus'}); leaving it for SessionEnd\n`)
@@ -292,7 +291,7 @@ if (argv[0] === '--run') {
         try { host.closeTab(tabId) } catch { /* the record stays for SessionEnd */ }
       }
     } else if (paneId) {
-      // Same rule as a seat's stop, and the same THREE answers. A lookup that FAILED is not a pane
+      // THREE answers. A lookup that FAILED is not a pane
       // that is unfocused: this bare catch fed `stopAction` an undefined it could not distinguish
       // from an observed absence, so a transport blip closed the gate pane the user was watching.
       let pane, gone = false

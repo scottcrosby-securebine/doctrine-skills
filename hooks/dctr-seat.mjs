@@ -100,7 +100,7 @@ function sweepSession(host, sessionId, waitMs, log) {
           log('SessionEnd: a seat record names neither a pane nor a tab; there is nothing to close, keeping it')
           continue
         }
-        // Same rule as SubagentStop above: "not found" is an answer, and the thing we were about to close is already
+        // "Not found" is an answer, and the thing we were about to close is already
         // gone, which is the outcome we wanted. The seam returns 'gone' for that answer alone and throws for the rest.
         // herdr-lint: a close that throws is counted failed and keeps its record and the state directory; only the seam's 'gone' is an absence.
         try { if ((seat.tabId ? host.closeTab(seat.tabId, seat.terminal) : host.closePane(seat.paneId, seat.terminal)) === 'gone') log(`SessionEnd: ${seat.tabId || seat.paneId} was already gone`) }

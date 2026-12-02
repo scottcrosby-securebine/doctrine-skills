@@ -111,7 +111,7 @@ export function skipReason(env) {
   return null
 }
 
-/** skipReason for the paths that place panes in both hosts, the seat hook, the gate launcher and the pane launcher (issue
+/** skipReason for the paths that place panes in both hosts, the gate launcher and the pane launcher (issue
  *  #111): herdr-core is a host for them, not a reason to stand down. Everything else keeps skipReason. */
 export const placeSkipReason = (env) => (termHost(env) === 'herdr-core' ? null : skipReason(env))
 
@@ -161,7 +161,7 @@ export function parseHerdr(stdout) {
 export const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 
 /**
- * What to do with a seat's pane or tab once the seat has stopped, given that pane or tab's own
+ * What to do with a gate's pane or tab once its check has finished, given that pane or tab's own
  * record. THREE answers, not two: `relabel` for a definite focused, `close` for a definite
  * unfocused, and `unknown` for everything else — a lookup that failed, a reply carrying no record,
  * a record with no boolean `focused`.
@@ -221,9 +221,9 @@ export const SIDE_RATIO = 0.4
 export const isSideSeat = (s) => Boolean(s && s.paneId && !s.tabId)
 
 /**
- * Where a starting seat goes: a side pane while a slot is free and the session's own pane is known,
- * else a tab. No HERDR_PANE_ID means the hook cannot know what to split beside, and the tab path is
- * the one that needs nothing it does not already have.
+ * Where a new gate or interactive pane goes: a side pane while a slot is free and the session's own
+ * pane is known, else a tab. No HERDR_PANE_ID means the launcher cannot know what to split beside,
+ * and the tab path is the one that needs nothing it does not already have.
  */
 export const seatPlacement = (liveSeats, sessionPaneId, cap = SIDE_CAP) =>
   sessionPaneId && liveSeats.filter(isSideSeat).length < cap ? 'pane' : 'tab'
@@ -425,11 +425,12 @@ export const metadataTokenArgs = (paneId, round, exitCount, valve, { epic, phase
 export const paneToken = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_')
 
 /**
- * The split that creates a seat's side pane. The first side seat splits the session's pane right at
- * SIDE_RATIO, founding the column; each later one splits the **tallest** side pane down. Tallest,
- * not newest: stacking under the newest halves the same pane every time and a six-seat column comes
- * out 28/14/7/4/2/1 rows (measured), while splitting the tallest keeps the skew within a factor of
- * two and re-balances by itself when a mid-column seat closes and donates its rows to a neighbour.
+ * The split that creates a gate's or interactive session's side pane. The first side pane splits
+ * the session's pane right at SIDE_RATIO, founding the column; each later one splits the **tallest**
+ * side pane down. Tallest, not newest: stacking under the newest halves the same pane every time
+ * and a six-seat column comes out 28/14/7/4/2/1 rows (measured), while splitting the tallest keeps
+ * the skew within a factor of two and re-balances by itself when a mid-column pane closes and
+ * donates its rows to a neighbour.
  * `layoutPanes` is the observed layout (pane_id + rect); without it the newest side pane stands in.
  * `--no-focus` for the same reason as the tab path: a seat must never steal the user's cursor.
  *
@@ -2488,7 +2489,7 @@ export const doctorExit = (rows) => (rows.every((r) => r.ok !== false) ? 0 : 1)
 /** The hook areas the drive never exercises, which a green run says nothing about. */
 export const DOCTOR_UNEXERCISED = [
   'the context gauge (PostToolBatch, and PostToolUse on Codex)',
-  'the seat hooks (SubagentStart, SubagentStop, and the SessionEnd sweep of seat panes)',
+  'the seat hooks (SubagentStart, SubagentStop, and the SessionEnd sweep of seat markers)',
   'PermissionRequest',
   'Notification (permission_prompt, idle_prompt) and StopFailure',
   'a running background terminal holding a Stop',
