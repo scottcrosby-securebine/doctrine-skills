@@ -52,52 +52,15 @@ at runtime.
 
 ## Codex — as a visual red team
 
-On Codex CLI the visual red team comes from the other model family, Claude: run `claude -p` read-only as the hub's host reference gives it, with the render paths in the prompt, in a restyle the predecessor's renders named as the predecessor's (SKILL.md hands the red team the predecessor), and an instruction to read each image before judging. The two paths below are for Claude Code, where Codex is the other family.
+On Codex CLI the visual red team comes from the other model family, Claude: run `claude -p` read-only as the hub's host reference gives it, with the render paths in the prompt, in a restyle the predecessor's renders named as the predecessor's (SKILL.md hands the red team the predecessor), and an instruction to read each image before judging. The invocation below is for Claude Code, where Codex is the other family.
 
 Codex **sees** images, which is what makes it usable as an adversary on rendered work.
-On Claude Code these two paths are this skill's own invocation, which the hub's host
+On Claude Code `codex exec`, below, is this skill's own invocation, which the hub's host
 reference puts ahead of the `codex:codex-rescue` subagent; its own command is `codex`, so
 the seat is absent when `command -v codex` finds nothing, and a `codex` that is there and
 fails is handled as that reference says.
-Two invocation paths, chosen by one test: **is this session in a herdr TUI pane**, as the hub's host reference ("herdr TUI and herdr-core") decides it? A herdr-core terminal takes the path without herdr, even when it carries `HERDR_ENV=1`.
 
-### With herdr — a visible seat (issue #18)
-
-Inside a herdr pane, run the adversary as a live seat instead of a silent `codex exec`:
-its output is on screen while it reviews, and the command-timeout ceiling stops mattering
-because nothing blocks on the review.
-The `herdr pane` and `herdr agent` commands below are herdr's own: the hub's host reference
-("herdr TUI and herdr-core") says where herdr's text for them is. Where `herdr` is not on the
-machine, take the path below without it.
-
-```bash
-herdr pane split --current --direction right --ratio 0.4 --no-focus --cwd "$PWD" --env HISTFILE=~/.dctr_history   # note .result.pane.pane_id; the env keeps the seat's shell history out of the user's
-herdr agent start red-team --kind codex --pane <pane-id> --timeout 60000 -- --sandbox read-only
-herdr agent prompt red-team "<what to attack>. View these renders before judging: <path> <path> …"
-herdr agent wait red-team --timeout <under-your-command-ceiling>      # repeat until it returns idle
-herdr agent get red-team    # liveness — see below — BEFORE trusting any wait or read
-herdr agent read red-team --lines 200
-herdr pane close <pane-id>  # when the round is done with the seat
-```
-
-Three rules, each one a failure observed 2026-08-30/31 while this path was tested:
-
-1. **Interactive codex takes neither `-i` nor `--skip-git-repo-check`** — the second kills
-   startup outright. Name the render paths in the prompt text instead; codex views them
-   itself (verified: its `Viewed Image` tool call puts the pixels, not the metadata, in
-   front of the model). The attach-everything rule below still binds: name **every** render
-   the round produced, by path, plus any `--crop` shots, and in a restyle the predecessor's
-   renders, named as the predecessor's: SKILL.md hands the red team the predecessor.
-2. **A prompt against a dead seat succeeds.** `agent prompt` and `agent wait` can return
-   cleanly when the seat died at startup (a codex self-update loop produced exactly this).
-   `herdr agent get red-team` must show an `agent_session` id before you treat any answer
-   as the seat's; no session id means the seat never took the prompt — restart it, and
-   apply the doctrine's two-retry bound.
-3. **Do not block on the review.** Prompt without `--wait`, then poll `agent wait` with a
-   timeout under the harness's command ceiling — the same ceiling rule as the exec path,
-   solved by polling instead of backgrounding.
-
-### Without herdr — `codex exec`
+### On Claude Code — `codex exec`
 
 The hub's host reference names this invocation as the gauntlet's own way to start the red-team
 seat, and says how its absence or failure is handled.
@@ -116,10 +79,10 @@ closed with `< /dev/null` (above), and the third is a pipe into `codex exec`, wh
 Attach **every render the round produced**, not a token pair. Nothing in this skill
 composites a contact sheet and nothing needs to: the harness writes discrete PNGs at
 `<outPrefix>-<theme>-<width>.png` — 360/768/1440/2560 in each theme, eight files on a
-two-theme run — and `-i` is variadic, so pass each one with its own `-i`, plus any
-`--crop` shots the round took, and in a restyle the predecessor's renders, each on its own
-`-i` and named in the prompt as the predecessor's (SKILL.md hands the red team the
-predecessor). Do not reach for a compositing tool
+two-theme run — and `-i` is variadic, so pass each one with its own `-i`, and name each by
+its path in the prompt, plus any `--crop` shots the round took, and in a restyle the
+predecessor's renders, each on its own `-i` and named in the prompt as the predecessor's
+(SKILL.md hands the red team the predecessor). Do not reach for a compositing tool
 (`montage` and friends) to make one image out of them; the discrete files are the
 deliverable format and `floor.md` names them. A red team judging two images has judged
 two images.
