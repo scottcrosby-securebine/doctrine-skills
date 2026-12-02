@@ -22,7 +22,7 @@ process on the host, so a contained session refuses for the same reason one outs
 
 `doctrine-orchestrate` puts every session of a run, the orchestrator, each lane and the merge session, in its own herdr pane, and its sender types into those panes and its lane watcher reads them, so without herdr, or in a contained session, it refuses to start a run and says why. It also refuses on Codex and in a repo without `docs/PROJECT.md`, and stops before the run starts unless every repo of the run already ignores `SESSION_MEMORY.md`, `docs/handoffs/` and the project's records folder in `.gitignore`. Install herdr's Claude integration (`herdr integration install claude`) so herdr reports which session each pane runs, and set up auto-cycle, below, since each session of the run cycles on its own.
 
-For everything else except auto-cycle, below, herdr is optional and runs outside the skills entirely. Outside both herdr and a Herdr.app terminal there are no seat or gate panes, without herdr there are no sidebar tokens, and a gate with no pane runs detached, or to completion inside Codex's Linux sandbox, and writes the same result files. The hooks that do not need a pane, such as the restore after `/clear` and the orchestrator's write guard, run either way. On Codex, the seat panes and `doctrine-pane` also need the doctrine hooks installed, below.
+For everything else except auto-cycle, below, herdr is optional and runs outside the skills entirely. Outside both herdr and a Herdr.app terminal there are no gate panes, without herdr there are no sidebar tokens, and a gate with no pane runs detached, or to completion inside Codex's Linux sandbox, and writes the same result files. The hooks that do not need a pane, such as the restore after `/clear` and the orchestrator's write guard, run either way. On Codex, `doctrine-pane` also needs the doctrine hooks installed, below.
 
 ## Auto-cycle setup
 
@@ -49,7 +49,7 @@ On Codex CLI the steps differ:
   node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install
   ```
 
-  Re-run it after every plugin update. Without it none of auto-cycle's hooks run on Codex, and neither do the seat panes or the restore after `/clear`. `plugins/doctrine/skills/doctrine/references/codex.md` says what the install writes.
+  Re-run it after every plugin update. Without it none of auto-cycle's hooks run on Codex, and neither do the seat markers or the restore after `/clear`. `plugins/doctrine/skills/doctrine/references/codex.md` says what the install writes.
 - **herdr**, with the session running in a herdr pane.
 - **A tier below Codex's compaction point.** Codex has no setting that turns automatic compaction off, and by default it compacts at 90% of the window, so set the tier on the record's on line low enough that the warning and the handoff after it finish first. The statusline bridge is not needed there: the gauge reads the window from the session's own rollout.
 

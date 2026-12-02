@@ -1,5 +1,5 @@
-// doctrine — the host seam (issue #111): the one way to `herdr`, `hc` and `herdr-app` for the seat hook, the gate launcher
-// and the pane launcher. It runs them itself, but for the `hc attach` that types, which dctr-attach.py runs for it.
+// doctrine — the host seam (issue #111): the one way to `herdr`, `hc` and `herdr-app` for the seat hook's sweeps, the gate
+// launcher and the pane launcher. It runs them itself, but for the `hc attach` that types, which dctr-attach.py runs for it.
 //
 // Two hosts, one object each with the same methods, chosen by termHost (dctr-lib.mjs):
 //
@@ -33,7 +33,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { PREFIX, termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-lib.mjs'
+import { termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-lib.mjs'
 import { herdr, hostExec, isPaneNotFound, isTabNotFound } from './dctr-state.mjs'
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either
@@ -150,7 +150,7 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
   self: () => ({ pane: env.HERDR_PANE_ID, tab: env.HERDR_TAB_ID, space }),
   noSelf: 'no HERDR_PANE_ID in the environment',
   layout(me) {
-    // herdr-lint: creation, not destruction. An unreadable layout is null: the seat and gate take the tab path, the pane launcher refuses, and no marker drops.
+    // herdr-lint: creation, not destruction. An unreadable layout is null: the gate takes the tab path, the pane launcher refuses, and no marker drops.
     try { return herdr(['pane', 'layout', '--pane', me.pane]).result.layout.panes } catch { return null }
   },
   splitRight: (pane, cwd) => ({ paneId: herdr(splitPaneArgs(pane, 'right', cwd)).result.pane.pane_id, terminal: null }),
@@ -188,8 +188,6 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
   renameTab: (tabId, label) => { herdr(['tab', 'rename', tabId, label]) },
   /** A finished gate's result on its own pane, called from inside that pane: the TUI renames it. */
   relabelOwn: (paneId, label) => { herdr(['pane', 'rename', paneId, label]) },
-  /** A stopped seat's result on its pane, called from the hook: the TUI renames it. */
-  relabelSeat: (paneId, label) => { herdr(['pane', 'rename', paneId, label]) },
   run: (paneId, command) => { herdr(['pane', 'run', paneId, command]) },
   /** Whether a marker records a pane of this session's workspace, which a TUI pane id names before its colon. */
   mine(marker, me) { return sameHost(this, marker) && workspaceOf(marker.paneId) === workspaceOf(me.pane) },
@@ -201,16 +199,6 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
     const info = herdr(['pane', 'process-info', '--pane', paneId]).result.process_info
     return (info.foreground_processes || []).some((p) => p.name === 'script')
   },
-  /** The sidebar's agent row, herdr only. `message` is omitted on the idle report, as it always was. */
-  reportAgent: (paneId, name, state, message) => {
-    herdr(['pane', 'report-agent', paneId, '--source', `custom:${PREFIX}`, '--agent', name, '--state', state, ...(message === undefined ? [] : ['--message', message])])
-  },
-  /** Replace what a seat pane runs (the codex watcher): stop the renderer, then type the line into the pane's shell.
-   *  A failed interrupt is logged and the line is still typed; a failed `pane run` throws. */
-  handOff(paneId, command, log) {
-    try { herdr(['pane', 'send-keys', paneId, 'ctrl+c']) } catch (e) { log(`interrupting the renderer in ${paneId} failed (${String(e.message).split('\n')[0]})`) }
-    herdr(['pane', 'run', paneId, command])
-  },
 })
 
 export const hcHost = (env = process.env) => ({
@@ -220,17 +208,17 @@ export const hcHost = (env = process.env) => ({
   /** This terminal's pane, tab and space from herdr-app ls, or null when it cannot be read or is not there. */
   self() {
     let me
-    // herdr-lint: no destruction follows. A null self stands the seat down, sends the gate to its detached path, and the pane launcher refuses on it.
+    // herdr-lint: no destruction follows. A null self skips the Codex /clear sweep, sends the gate to its detached path, and the pane launcher refuses on it.
     try { me = appPanes().find((x) => x.terminal && x.terminal === env.HC_TERMINAL_ID) } catch { return null }
     // All three named, or none: a self with no space or tab id cannot place a tab, and every caller acts on null.
     return me?.pane && me.tab && me.space ? { pane: me.pane, tab: me.tab, space: me.space } : null
   },
   noSelf: `herdr-app ls could not place this terminal (HC_TERMINAL_ID ${env.HC_TERMINAL_ID || 'unset'}) in a pane`,
   /** The session tab's panes in herdr-app ls order, with no rect: herdr-core reports no geometry. A partial listing is
-   *  null, as an unreadable one is: a pane it leaves out or files under a tab with no id may be a live seat. The seat
-   *  and gate take the tab path on it and the pane launcher refuses, so none drops a marker or counts the column short. */
+   *  null, as an unreadable one is: a pane it leaves out or files under a tab with no id may be a live gate. The gate
+   *  takes the tab path on it and the pane launcher refuses, so none drops a marker or counts the column short. */
   layout(me) {
-    // herdr-lint: creation, not destruction. An unreadable or partial layout is null: the seat and gate take the tab path, the pane launcher refuses, and no marker drops.
+    // herdr-lint: creation, not destruction. An unreadable or partial layout is null: the gate takes the tab path, the pane launcher refuses, and no marker drops.
     try {
       const rows = appPanes()
       return rows.panesPartial ? null : rows.filter((x) => !x.isTab && x.tab === me.tab).map((x) => ({ pane_id: x.pane }))
@@ -241,7 +229,7 @@ export const hcHost = (env = process.env) => ({
   newTab(me, cwd, command, label) {
     const r = herdrApp(['do', 'tab.new', '--space', me.space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, command)), '--focus', 'false'])
     if (typeof r?.tab !== 'string' || !r.tab) throw new Error(`tab.new answered with no tab (${JSON.stringify(r)})`)
-    // The reply names the terminal, not its pane. A pane this listing cannot find stays null: the seat and gate close
+    // The reply names the terminal, not its pane. A pane this listing cannot find stays null: the gate closes
     // by the tab id, and the pane launcher, which needs the pane, reports the tab and records nothing.
     let paneId = null
     // herdr-lint: creation. A null pane id closes nothing and drops no marker in any caller.
@@ -287,8 +275,6 @@ export const hcHost = (env = process.env) => ({
   renameTab: (tabId, label) => { herdrApp(['do', 'tab.rename', '--id', tabId, '--name', label]) },
   /** No rename, so the gate prints its result as its pane's last line, and the shell hcArgv ends in keeps it there. */
   relabelOwn: (paneId, label) => { process.stdout.write(`${label}\n`) },
-  /** The seat's renderer is handed a line that prints the result in its place; the shell after it keeps the pane. */
-  relabelSeat(paneId, label, log, handoff) { this.handOff(paneId, `printf '%s\\n' ${shq(label)}`, log, handoff) },
   run: () => {},          // the command was passed at creation
   /** Pane ids are global here, so every herdr-core marker is this session's to look up. */
   mine(marker) { return sameHost(this, marker) },
@@ -325,14 +311,6 @@ export const hcHost = (env = process.env) => ({
     if (!Array.isArray(t?.foreground?.argv)) throw new Error(`hc get answered ${terminal} with no foreground program`)
     return JSON.stringify(t.foreground.argv) === JSON.stringify(['sh', '-c', recorderLine])
   },
-  reportAgent: () => {},  // herdr-core has no agent-row report
-  /** The codex watcher on herdr-core: the renderer was started with `handoff` as its hand-off file and runs whatever
-   *  line appears there in its place. Written whole by rename, so the renderer never reads half a line. */
-  handOff(paneId, command, log, handoff) {
-    if (!handoff) throw new Error(`no hand-off file for ${paneId}`)
-    fs.writeFileSync(`${handoff}.partial`, command)
-    fs.renameSync(`${handoff}.partial`, handoff)
-  },
 })
 
 /** A split on herdr-core. pane.split has no focus argument and takes focus inside its space (measured), so when the new
@@ -367,8 +345,8 @@ export function gateAnswer(host, g) {
   try { return (g.tabId ? host.tabInfo(g.tabId) : host.paneInfo(g.paneId)).exists ? 'found' : 'not_found' } catch { return 'failed' }
 }
 
-/** The renderer's hand-off file for a seat, beside its marker and bound to the seat by its agent id: names are reused
- *  (the lowest free index), so a file named for the marker alone would be read by the next seat to take that name. */
+/** The hand-off file a seat's renderer read before cut-list C2, beside its marker and bound to the seat by its agent id.
+ *  No seat writes one now; the gate launcher still removes one with a stale seat marker it drops (dropHandoff). */
 export const handoffPath = (marker, agentId) => `${marker}.${paneToken(agentId)}.handoff`
 /** Remove a seat's hand-off file with its marker. Bound to the agent id, so a leftover one is never read, but it is
  *  still not left lying in the seats directory. A gate's marker names no agent and has none. */
@@ -376,9 +354,4 @@ export const dropHandoff = (marker, agentId) => {
   if (!agentId) return
   for (const f of [handoffPath(marker, agentId), `${handoffPath(marker, agentId)}.partial`]) try { fs.rmSync(f, { force: true }) } catch { /* best effort */ }
 }
-/** The seat renderer's creation command, which herdr-core runs and the herdr TUI ignores: its label, printed first
- *  since no pane rename exists there, and the hand-off file the codex watcher arrives through. */
-export const seatCommand = (renderer, file, label, handoff) => `node ${shq(renderer)} ${shq(file)} ${shq(label)} ${shq(handoff)}`
-/** The line the TUI types into a seat pane: the renderer alone, as it always was. */
-export const seatRunLine = (renderer, file) => `node ${shq(renderer)} ${shq(file)}`
 

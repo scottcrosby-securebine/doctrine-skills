@@ -1,5 +1,5 @@
-// Three-clause tamper test for the seat hook, the renderer and the gate launcher on Codex CLI (E10: E10-D7 to
-// E10-D14, and E8-D6's sweep carried to Codex by E10-D22).
+// Three-clause tamper test for the seat hook and the gate launcher on Codex CLI (E10: E10-D7 to E10-D14, and E8-D6's
+// sweep carried to Codex by E10-D22). A seat gets no pane (cut-list C2): the hook keeps its marker and calls no herdr.
 //
 //   node hooks/dctr-seat.codex.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
@@ -25,8 +25,8 @@ import path from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
-  hostOf, seatTranscriptPath, codexTaskName, renderRollout, renderRecord, clearSweepSkip, clearSweepTargets, shellSessionId,
-  paneLabel, transcriptPath, restoreSkip, gateWaits, sweepAction, codexShell,
+  hostOf, seatTranscriptPath, clearSweepSkip, clearSweepTargets, shellSessionId,
+  transcriptPath, restoreSkip, gateWaits, sweepAction, codexShell,
   placeSkipReason,
 } from './dctr-lib.mjs'
 import { sleepMs, liveWork, sideOccupants } from './dctr-state.mjs'
@@ -101,9 +101,6 @@ clause('clause 3c — the tool output fixture holds the command output only insi
 clause('clause 3d — the /clear fixture is a SessionStart with source clear and a new session id; the startup one is source startup',
   CLEAR.source === 'clear' && STARTUP.source === 'startup' && CLEAR.session_id !== STARTUP.session_id && !('agent_id' in CLEAR),
   JSON.stringify({ clear: CLEAR.source, startup: STARTUP.source }))
-clause('clause 3e — Claude Code\'s renderer shows nothing for a rollout record, so a rollout needs a renderer of its own',
-  [SEAT_TASK, SEAT_CALL, SEAT_OUTPUT, SEAT_ANSWER].every((l) => renderRecord(rec(l)) === null),
-  [SEAT_TASK, SEAT_CALL, SEAT_OUTPUT, SEAT_ANSWER].map((l) => renderRecord(rec(l))).join(' | '))
 
 // ------------------------------------------------------------------------------------------------ pure decisions
 clause('clause 2a — a Claude Code seat reads as Claude, and its transcript path is the one it always was',
@@ -115,33 +112,6 @@ clause('clause 1a — a Codex SubagentStart reads as Codex, and the seat transcr
   `${hostOf(START)} ${seatTranscriptPath(START)}`)
 clause('clause 1b — a Codex SubagentStop, whose transcript_path is the PARENT\'s rollout, still reads as Codex and names the seat\'s rollout',
   hostOf(STOP) === 'codex' && seatTranscriptPath(STOP) === SEAT_ROLLOUT, `${hostOf(STOP)} ${seatTranscriptPath(STOP)}`)
-clause('clause 1c — the seat\'s name is the spawn task_name from its session_meta, and its pane label is paneLabel(agent_type, task_name)',
-  codexTaskName(fs.readFileSync(SEAT_ROLLOUT, 'utf8')) === 'echo_task' && paneLabel(START.agent_type, 'echo_task', 1) === 'default · echo_task',
-  String(codexTaskName(fs.readFileSync(SEAT_ROLLOUT, 'utf8'))))
-clause('clause 1d — no name from a rollout that is the parent\'s, not yet written, or not a rollout',
-  codexTaskName(fs.readFileSync(PARENT_ROLLOUT, 'utf8')) === null && codexTaskName('') === null && codexTaskName(null) === null &&
-  codexTaskName(SEAT_TASK) === null && codexTaskName('{"type":"session_meta","payload":{"agent_path":"/"}}') === null &&
-  codexTaskName(SEAT_META.slice(0, 200)) === null,
-  [codexTaskName(fs.readFileSync(PARENT_ROLLOUT, 'utf8')), codexTaskName(''), codexTaskName(SEAT_TASK)].join(','))
-
-const rendered = [SEAT_META, SEAT_TASK_STARTED, SEAT_DEVELOPER, SEAT_TASK, SEAT_CALL, SEAT_OUTPUT, SEAT_TOKENS, SEAT_ANSWER].map((l) => renderRollout(rec(l)))
-clause('clause 1e — the renderer shows the seat\'s task, its tool call, the command\'s own output and its answer',
-  rendered[3] === '» Message Type: NEW_TASK · Task name: /root/echo_task · Sender: /root · Payload:' &&
-  rendered[4] === '→ exec  text(await tools.exec_command({cmd:"echo sub-ok"}));' &&
-  rendered[5] === '    Script completed\n    Wall time 0.1 seconds\n    Output:\n    sub-ok' &&
-  rendered[7] === 'sub-ok',
-  JSON.stringify(rendered))
-clause('clause 2b — session metadata, events, token counts and developer messages render nothing',
-  rendered[0] === null && rendered[1] === null && rendered[2] === null && rendered[6] === null, JSON.stringify(rendered))
-clause('clause 1f — a function call and its string output render as a call and an indented result',
-  renderRollout(rec(PARENT_SPAWN)).startsWith('→ spawn_agent  {"task_name":"echo_task"') &&
-  renderRollout(rec(PARENT_SPAWN_OUT)) === '    {"task_name":"/root/echo_task"}',
-  `${renderRollout(rec(PARENT_SPAWN))} | ${renderRollout(rec(PARENT_SPAWN_OUT))}`)
-{
-  const long = { type: 'response_item', payload: { type: 'function_call_output', output: Array.from({ length: 12 }, (_, i) => `l${i}`).join('\n') } }
-  clause('clause 1g — a long tool result is cut with a marker, never silently',
-    /… 7 line\(s\) cut/.test(renderRollout(long)), renderRollout(long))
-}
 
 clause('clause 2c — the /clear sweep runs for a Codex SessionStart with source clear',
   clearSweepSkip(CLEAR) === null, String(clearSweepSkip(CLEAR)))
@@ -213,12 +183,11 @@ const waitFor = (pred, ms = 8000) => { const until = Date.now() + ms; while (Dat
   fs.writeFileSync(calls, '')
   const r = run(START)
   const m = readJson(markerOf(SESSION, 'dctr-default-1'))
-  clause('clause 1l — a Codex SubagentStart places a pane that renders the seat\'s own rollout and is named paneLabel(agent_type, task_name)',
-    r.code === 0 && callText().includes(`pane run w1:pS node '${path.join(HERE, 'dctr-render.mjs')}' '${SEAT_ROLLOUT}'`) &&
-    callText().includes('pane rename w1:pS default · echo_task') && m?.label === 'default · echo_task' && m?.file === SEAT_ROLLOUT,
+  clause('clause 1l — a Codex SubagentStart writes the seat\'s marker naming its own rollout, and calls herdr zero times',
+    r.code === 0 && callText() === '' && m?.file === SEAT_ROLLOUT && m?.agent_id === AGENT && !('paneId' in m) && !('label' in m),
     `${r.out}\ncalls:\n${callText()}\nmarker: ${JSON.stringify(m)}`)
-  clause('clause 1m — its marker names the session\'s own pane, and the pane index names the session, which the /clear sweep finds it by',
-    m?.sessionPane === 'w1:p1' && m?.agent_id === AGENT && fs.existsSync(indexOf('w1:p1', SESSION)), `${JSON.stringify(m)} index ${fs.existsSync(indexOf('w1:p1', SESSION))}`)
+  clause('clause 1m — its marker names no session pane, and no pane index entry is written (D1: the /clear sweep no longer finds seat-only sessions)',
+    m && !('sessionPane' in m) && !fs.existsSync(path.join(tmp, 'dctr-by-pane')), `${JSON.stringify(m)} index ${fs.existsSync(path.join(tmp, 'dctr-by-pane'))}`)
   fs.rmSync(path.join(tmp, 'dctr-by-pane'), { recursive: true, force: true })
   // N1: the same SubagentStart from a Codex process under a Claude Code session (codex:codex-rescue's app-server).
   fs.writeFileSync(calls, '')
@@ -233,43 +202,25 @@ const waitFor = (pred, ms = 8000) => { const until = Date.now() + ms; while (Dat
 
   fs.writeFileSync(calls, '')
   const s = run(STOP)
-  clause('clause 1n — the seat\'s SubagentStop closes that pane and removes its marker',
-    s.code === 0 && /^pane close w1:pS$/m.test(callText()) && !fs.existsSync(markerOf(SESSION, 'dctr-default-1')),
+  clause('clause 1n — the seat\'s SubagentStop removes its marker and calls herdr zero times',
+    s.code === 0 && callText() === '' && !fs.existsSync(markerOf(SESSION, 'dctr-default-1')),
     `${s.out}\ncalls:\n${callText()}`)
 }
 {
-  // The renderer, run for real on the fixture rollout: what the seat's pane shows.
-  const shown = (text) => text.includes('→ exec  text(await tools.exec_command') && /^ {4}sub-ok$/m.test(text) && /^sub-ok$/m.test(text)
-  const out = (() => {
-    const child = spawn('node', [path.join(HERE, 'dctr-render.mjs'), SEAT_ROLLOUT], { stdio: ['ignore', 'pipe', 'ignore'] })
-    let text = ''; child.stdout.on('data', (d) => { text += d })
-    // Until it has printed all three, at most 30 s, rather than a fixed 700ms a loaded host's start-up can outlast. It
-    // follows the rollout and never exits on its own; the session_meta comes first in the rollout, so a renderer that
-    // printed it did so before the answer this waits for.
-    const end = Date.now() + 30000
-    return new Promise((resolve) => { const t = setInterval(() => { if (shown(text) || Date.now() > end) { clearInterval(t); child.kill(); resolve(text) } }, 20) })
-  })()
-  const text = await out
-  clause('clause 1o — the renderer, pointed at a Codex rollout, prints the tool call, the command output and the answer, and no session_meta',
-    shown(text) && !text.includes('base_instructions'),
-    text)
-}
-{
-  // Contained: DCTR_VIEW_REQUEST_DIR set, so no herdr call at all, and a view request naming the seat.
+  // Contained: DCTR_VIEW_REQUEST_DIR set, so no herdr call at all, and no view request: a seat has no pane to request.
   fs.writeFileSync(calls, '')
   const views = path.join(tmp, 'views'); fs.mkdirSync(views)
   const r = run(START, { DCTR_VIEW_REQUEST_DIR: views, HERDR_ENV: '', HERDR_PANE_ID: '', HERDR_WORKSPACE_ID: '' })
-  const req = readJson(path.join(views, `view-${AGENT.replace(/[^A-Za-z0-9_-]/g, '_')}.json`))
-  clause('clause 1p — a contained Codex SubagentStart writes a view request naming the seat and its rollout, and calls herdr zero times',
-    r.code === 0 && callText() === '' && JSON.stringify(req ?? {}).includes(SEAT_ROLLOUT),
-    `${r.out}\nrequest: ${JSON.stringify(req)}\ncalls: ${callText()}`)
+  clause('clause 1p — a contained Codex SubagentStart writes no view request and calls herdr zero times',
+    r.code === 0 && callText() === '' && fs.readdirSync(views).length === 0,
+    `${r.out}\nrequests: ${fs.readdirSync(views).join(',')}\ncalls: ${callText()}`)
   run(STOP, { DCTR_VIEW_REQUEST_DIR: views, HERDR_ENV: '', HERDR_PANE_ID: '', HERDR_WORKSPACE_ID: '' })
-  clause('clause 1q — and its SubagentStop removes the request, still with no herdr call',
+  clause('clause 1q — and its SubagentStop writes none either, still with no herdr call',
     fs.readdirSync(views).length === 0 && callText() === '', `${fs.readdirSync(views).join(',')} | ${callText()}`)
 }
 
-// The /clear sweep. The ending chat's session holds a seat whose pane never closed and a gate still running, both
-// placed from pane w1:p1; another session holds a marker placed from pane w1:p9.
+// The /clear sweep. The ending chat's session holds a seat marker naming a pane (written before cut-list C2) and a gate
+// still running, both placed from pane w1:p1; another session holds a marker placed from pane w1:p9.
 const gatesDir = path.join(tmp, 'dctr-gates')
 const stage = () => {
   for (const sid of [OLD, 'other-pane-session', NEW]) fs.rmSync(stateOf(sid), { recursive: true, force: true })

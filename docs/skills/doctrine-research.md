@@ -162,7 +162,7 @@ Nothing has to be installed beyond `node` on your `PATH`, which the `doctrine-ru
 - Without the other-model-family seat, engine 2 is a fresh-context agent with web access and the report notes reduced engine diversity. The red team becomes a fresh-context agent prompted to refute, with the verify-from-source rule in its brief: a same-model red team, and the record says so.
 - superpowers, for parallel dispatch. Without it, the run dispatches parallel agents itself, each prompt assembled rather than summarised.
 
-The install commands and what each absence costs are in [docs/requirements.md](../requirements.md). The hub's page, [doctrine.md](doctrine.md), has the full fallbacks table. To watch the agents work in live panes, see [watching a run](../watching-a-run.md).
+The install commands and what each absence costs are in [docs/requirements.md](../requirements.md). The hub's page, [doctrine.md](doctrine.md), has the full fallbacks table. To watch a run's gate checks in panes, see [watching a run](../watching-a-run.md).
 
 ## Red flags
 

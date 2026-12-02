@@ -95,7 +95,7 @@ Nothing beyond the two plugins, `doctrine` and `doctrine-runtime`, must be insta
 
 Every substitution is written in the record and named in the exit statement. Install commands are in [requirements](../requirements.md).
 
-Optionally, on Claude Code, run it inside herdr and every probe and reviewer gets a live pane you can read while it works: [watching a run](../watching-a-run.md). On Codex the panes also need the plugin's hooks installed, as the [README](../../README.md#install) shows.
+Optionally, run it inside herdr to watch its gate checks in panes: [watching a run](../watching-a-run.md).
 
 ## Red flags
 

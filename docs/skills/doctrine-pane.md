@@ -71,7 +71,7 @@ A refusal prints `dctr-pane: <reason>` and exits 1. The agent quotes every refus
 
 ## Panes, tabs and transcripts
 
-Six panes fit beside your session. The cap counts this session's dispatched seats and gate panes as well as interactive panes, and every placement takes the same lock. Past six, the new pane opens as a tab listed in the sidebar, which you watch and take over the same way. The launcher prints `overflow=tab` when that happens. It never closes a pane to make room. Herdr.app cannot rename a pane, so there the label is the first line the pane prints.
+Six panes fit beside your session. The cap counts this session's gate panes as well as interactive panes, and every placement takes the same lock. Past six, the new pane opens as a tab listed in the sidebar, which you watch and take over the same way. The launcher prints `overflow=tab` when that happens. It never closes a pane to make room. Herdr.app cannot rename a pane, so there the label is the first line the pane prints.
 
 If you omit the tee file, the launcher picks one named for the label under `dctr-pane-logs` in your temporary directory and prints it as `tee=<path>`. Labels are reduced to letters, digits, dash and underscore, so two labels can share a file, and a repeated label reuses an earlier session's file. Give an explicit path whenever the transcript matters.
 
@@ -127,7 +127,7 @@ If you then type a command yourself, the agent's next `type` is refused with `` 
 
 - herdr 0.8.2 or later, with the session in a herdr pane, or Herdr.app with the session in one of its terminals. In herdr, `open`, `type` and `enter` refuse unless `HERDR_ENV` is `1` and `HERDR_WORKSPACE_ID` is set, and `open` also needs `HERDR_PANE_ID`. A herdr-core terminal (Herdr.app: `HC_TERMINAL_ID` set, and not a herdr TUI running inside it, which sets `TERM_PROGRAM=herdr`) is Herdr.app's even when it carries those variables. There `open` needs `herdr-app ls` to name the session's pane.
 - In Herdr.app, python3, which types the text and presses Enter. `open`, `type` and `enter` refuse without it. In herdr nothing needs it.
-- A session id, `CLAUDE_CODE_SESSION_ID` or Codex's `CODEX_SESSION_ID`, so the pane counts against the same cap and lock as seats and gates. Without one `open` refuses.
+- A session id, `CLAUDE_CODE_SESSION_ID` or Codex's `CODEX_SESSION_ID`, so the pane counts against the same cap and lock as gates. Without one `open` refuses.
 - Not a contained session: with `DCTR_VIEW_REQUEST_DIR` set, `open`, `type` and `enter` refuse, because a pane is a process on the host.
 - On Codex in a herdr TUI pane, the doctrine hooks, which you install yourself with `codex plugin add doctrine-runtime@doctrine-skills` and then `node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr" codex install`. That install lets a command in Codex's sandbox reach herdr. The pane runs on the host, outside Codex's sandbox, so whatever is typed into it runs unsandboxed.
 

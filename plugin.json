@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "doctrine-runtime",
   "version": "3.0.1",
-  "description": "The doctrine skills' runtime: the hooks (seat panes, the gate launcher, the restore after /clear, the context gauge, auto-cycle, the round and write guards, the doctrine band) and the dctr command the skills call. On Claude Code it installs with the doctrine skills plugin, which depends on it. On Codex add it with `codex plugin add doctrine-runtime@doctrine-skills`, then run its Codex install, `node \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr\" codex install`, which places dctr and the hooks.",
+  "description": "The doctrine skills' runtime: the hooks (seat markers, the gate launcher, the restore after /clear, the context gauge, auto-cycle, the round and write guards, the doctrine band) and the dctr command the skills call. On Claude Code it installs with the doctrine skills plugin, which depends on it. On Codex add it with `codex plugin add doctrine-runtime@doctrine-skills`, then run its Codex install, `node \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/doctrine-skills/doctrine-runtime/<version>/bin/dctr\" codex install`, which places dctr and the hooks.",
   "author": {
     "name": "Scott Crosby"
   },

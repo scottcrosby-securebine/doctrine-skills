@@ -12,7 +12,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
   PREFIX, parseHerdr, movedGateName, movedGateVerdict, paneToken, pausedLine, pauseCode, EVENT_PAUSES, standingPauses, ownPauses, pauseStands, pauseMessage, pauseActionAt, autocycleToken,
-  autocycleTokenArgs, pauseToastArgs, seatLive, codexTaskName, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch, repoOf, followLinks,
+  autocycleTokenArgs, pauseToastArgs, seatLive, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch, repoOf, followLinks,
   READY_STATUSES,
 } from './dctr-lib.mjs'
 import { parseRecord } from './dctr-record.mjs'
@@ -704,34 +704,6 @@ export function codexJobScan(cwd) {
     }
   }
   return { records, unreadable }
-}
-
-/** A seat's spawn metadata, read once more after `retryMs` when the first read fails for any
- *  reason: the harness writes it in the same second the hook fires and the order is not promised,
- *  so the file can be absent or half-written, and a half-written file is a parse error rather than
- *  ENOENT. Null stays null. */
-export function readMeta(file, retryMs = 200) {
-  if (!file) return null
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) }
-    catch { if (attempt) return null }
-    sleepMs(retryMs)
-  }
-  return null
-}
-
-/** A Codex seat's spawn metadata in readMeta's shape, `{ description: <task_name> }`, from its rollout's session_meta
- *  (codexTaskName, E10-D8), or null. The same one retry as readMeta, for a first record not flushed yet. */
-export function readCodexSeat(file, retryMs = 200) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let text = null
-    try { text = fs.readFileSync(file, 'utf8') } catch { /* not written yet */ }
-    const name = codexTaskName(text)
-    if (name) return { description: name }
-    if (attempt) return null
-    sleepMs(retryMs)
-  }
-  return null
 }
 
 /** The index the Codex /clear sweep finds a pane's sessions by: one empty file `<pane token>.<session id>` per Codex

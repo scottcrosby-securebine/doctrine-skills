@@ -19,15 +19,11 @@ export { kickoffHandoff, handoffHeader, restoreState }
 // folder a refusal is logged in (through runRoot, lstat, realpath, ignoresCase and followLinks) and read the run, its
 // checkout and the kickoff chain. None of them starts a process.
 //
-// The I/O lives in `dctr-seat.mjs` (the hook), `dctr-render.mjs` (the pane renderer), `dctr-gate.mjs`
+// The I/O lives in `dctr-seat.mjs` (the seat marker hook), `dctr-gate.mjs`
 // (the long-check launcher) and `dctr-state.mjs` (the markers, lock, log and herdr call they share).
 
 /** Prefix that marks everything doctrine owns. Scott's term; do not paraphrase it. */
 export const PREFIX = 'dctr'
-/** Tool results are truncated to this many lines at each end. A constant until something needs it
- *  otherwise: the transcript on disk stays complete, so a quieter view discards nothing. */
-export const RESULT_HEAD = 3
-export const RESULT_TAIL = 2
 
 /** herdr requires `[a-z][a-z0-9_-]{0,31}`, unique among live agents. Anything else is rejected. */
 export const AGENT_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/
@@ -119,48 +115,6 @@ export function skipReason(env) {
  *  #111): herdr-core is a host for them, not a reason to stand down. Everything else keeps skipReason. */
 export const placeSkipReason = (env) => (termHost(env) === 'herdr-core' ? null : skipReason(env))
 
-/** One rendered line, or null for a record that shows nothing. Pure; the renderer does the I/O. */
-export function renderRecord(rec, { head = RESULT_HEAD, tail = RESULT_TAIL } = {}) {
-  if (!rec || rec.type === 'attachment') return null
-  const msg = rec.message
-  if (!msg) return null
-  const content = msg.content
-  const out = []
-
-  if (typeof content === 'string') {
-    if (msg.role === 'user') out.push(`» ${firstLine(content)}`)
-    else out.push(content.trim())
-  } else if (Array.isArray(content)) {
-    for (const b of content) {
-      if (b.type === 'text' && b.text?.trim()) out.push(b.text.trim())
-      else if (b.type === 'tool_use') out.push(`→ ${b.name}  ${firstLine(JSON.stringify(b.input ?? {}))}`)
-      else if (b.type === 'tool_result') {
-        const raw = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '')
-        out.push(indent(truncate(raw, head, tail)))
-      }
-      // `thinking` is deliberately dropped: it is the longest content in a seat's transcript and
-      // the least useful for deciding whether to let the seat keep going.
-    }
-  }
-  const text = out.join('\n').trimEnd()
-  return text ? text : null
-}
-
-const firstLine = (s) => String(s).split('\n')[0].slice(0, 160)
-const indent = (s) => s.split('\n').map((l) => `    ${l}`).join('\n')
-
-/**
- * Head and tail of a block, with a marker naming what was cut. Never silently elides: an
- * unmarked truncation and a short result are indistinguishable, which is the same failure the
- * doctrine's unrun-check rule exists to stop.
- */
-export function truncate(text, head, tail) {
-  const lines = String(text).replace(/\s+$/, '').split('\n')
-  if (lines.length <= head + tail + 1) return lines.join('\n')
-  const cut = lines.length - head - tail
-  return [...lines.slice(0, head), `… ${cut} line(s) cut, full record on disk`, ...lines.slice(-tail)].join('\n')
-}
-
 /**
  * The first free counter for a role, given the seats already live. The caller still creates the
  * marker with O_EXCL and retries on collision — doctrine dispatches waves, so two seats of one role
@@ -241,11 +195,11 @@ export const tabCreateArgs = (workspaceId, label, cwd) =>
 export const cwdArgs = (cwd) => (cwd ? ['--cwd', cwd] : [])
 
 /**
- * Every seat pane runs an interactive shell, and `pane run` types the renderer command into it, so
- * the shell records that line and writes it to the user's `~/.bash_history` when the pane closes.
- * 1,388 of the 2,000 lines Scott's history held on 2026-09-05 were seat renderers, and his own
- * commands had scrolled off the end. The pane shell gets its own HISTFILE instead: the record is
- * kept, and kept out of his. Both creation paths carry it, since a seat is a pane on either.
+ * Every pane the launchers create runs an interactive shell, and `pane run` types a command into it,
+ * so the shell records that line and writes it to the user's `~/.bash_history` when the pane closes.
+ * 1,388 of the 2,000 lines Scott's history held on 2026-09-05 were seat renderers, run in the seat
+ * panes cut-list C2 removed, and his own commands had scrolled off the end. The pane shell gets its
+ * own HISTFILE instead: the record is kept, and kept out of his. Both creation paths carry it.
  * Bash reads HISTFILE from the environment at start-up; a bashrc that sets it would win.
  */
 export const SEAT_HISTFILE = () => `${os.homedir()}/.dctr_history`
@@ -265,14 +219,6 @@ export const SIDE_RATIO = 0.4
  * for placement (it overflows to a tab early) but fatal for splitting (no paneId to split).
  */
 export const isSideSeat = (s) => Boolean(s && s.paneId && !s.tabId)
-
-/**
- * Whether a seat gets a row in the sidebar's agent list. Scott's ruling, 2026-08-31: a side pane is
- * already on screen, so it gets no row — the left list stays for real sessions; a tab seat keeps
- * its row, because a tab with no row anywhere is invisible. Both report-agent calls (working at
- * start, idle at stop) gate on this, or the stop call would create the very row the start withheld.
- */
-export const reportsSidebarRow = (seat) => Boolean(seat && seat.tabId)
 
 /**
  * Where a starting seat goes: a side pane while a slot is free and the session's own pane is known,
@@ -435,13 +381,6 @@ export const progressLine = (settled, total, inflight, now) => {
   return `${head}, ${running.length} running, oldest ${elapsedLabel(oldest.label, now - oldest.started)}`
 }
 
-/** The codex watcher's two intervals: how often it drains the job's log, and how often it re-reads
- *  the job record to see whether the job has left running. POLL_MS alone is overridable, by
- *  DCTR_POLL_MS, for the same reason as ELAPSED_MS. PUMP_MS is NOT: an override existed briefly,
- *  nothing needed it, and no clause could show whether it was honoured. */
-export const PUMP_MS = 250
-export const POLL_MS = 2000
-
 /**
  * Run `fn` over `items` with at most `limit` in flight, results in INPUT order.
  *
@@ -481,34 +420,9 @@ export const metadataTokenArgs = (paneId, round, exitCount, valve, { epic, phase
     '--ttl-ms', String(TOKEN_TTL_MS)]
 
 /** Filename-safe token for an id: `w66:p18` -> `w66_p18`, an agent_id passes through unchanged.
- *  The contained hook names a request file by the subagent's `agent_id` (unique per seat, no herdr
- *  pane exists to name it by); the host watcher and `agent-shell view` rebuild the same token from
- *  the token the watcher carries, so the mapping must be deterministic. Every char outside
+ *  The mapping is deterministic, so a file named by it can be found again from the id. Every char outside
  *  `[A-Za-z0-9_-]` becomes `_`, so no traversal or separator survives into the filename. */
 export const paneToken = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_')
-
-/** Where a request lives. The dir is a container mount point the launcher chose, never user input;
- *  the id is tokenised so the leaf cannot escape it. */
-export const viewRequestPath = (dir, id) => `${String(dir).replace(/\/+$/, '')}/view-${paneToken(id)}.json`
-
-/** The request body the host-side viewer validates before it execs anything. Every field is a
- *  claim, not an instruction: the host checks the container against its own docker inspect and the
- *  paths against its own rules before any of this reaches an argv. `role` is display metadata only;
- *  neither the validator nor today's watcher reads it, and a host viewer that ever does must treat
- *  it as untrusted text (a label, never a path or command). */
-export const viewRequest = (containerId, rendererPath, transcriptPath, role) =>
-  ({ container_id: containerId, renderer_path: rendererPath, transcript_path: transcriptPath, role })
-
-/**
- * The container's own 64-hex id, parsed from a /proc/self/mountinfo listing — the hostname trick is
- * not enough because compose files may set `hostname:`. Docker bind-mounts /etc/hostname et al from
- * `/var/lib/docker/containers/<id>/`, so the id rides every such line. Null when the text carries
- * none, which the caller treats as "not in a docker container" and falls back to os.hostname().
- */
-export function containerIdFromMountinfo(text) {
-  const m = String(text).match(/\/containers\/([0-9a-f]{64})\//)
-  return m ? m[1] : null
-}
 
 /**
  * The split that creates a seat's side pane. The first side seat splits the session's pane right at
@@ -545,44 +459,17 @@ export const splitPaneArgs = (pane, direction, cwd) => (direction === 'right'
  *  to the herdr log for a defect in the hook. */
 export const errorLabel = (e) => (e && e.spawnargs ? 'herdr refused an action' : 'hook error')
 
-/** The seat's pane name: type plus the Agent tool's description, which is the status-line title
- *  (Scott's ruling, 2026-09-07). The counter stands in when the harness wrote no description. */
-export const paneLabel = (type, description, n) => `${slug(type)} · ${description || n}`
-
-/** Where the harness writes a seat's spawn metadata (`{agentType, description, toolUseId,
- *  spawnDepth}`): beside the seat transcript, `.meta.json` in place of `.jsonl`. */
-export const metaPath = (transcriptPath) => (transcriptPath ? transcriptPath.replace(/\.jsonl$/, '.meta.json') : null)
-
 /** The role the codex plugin's rescue subagent dispatches under. Its SubagentStop fires when the
  *  wrapper returns, about a minute in, while the codex job it started runs on for as long as an
- *  hour; the seat's pane follows the job rather than the wrapper. */
+ *  hour; the seat's marker follows the job rather than the wrapper. */
 export const CODEX_ROLE = 'codex:codex-rescue'
 
 /**
  * Is a codex job's status terminal? A record that cannot be read is NOT terminal, deliberately:
- * the watcher in dctr-seat.mjs --codex-tail treats an unreadable record as "keep waiting", and a
- * close-on-next that read a failed read as "finished" would destroy the one pane showing what the
- * job was doing, at the moment it became hardest to find out.
+ * liveWork (dctr-state.mjs) keeps waiting on a job it cannot read rather than read a failed read as
+ * finished.
  */
 export const codexTerminal = (status) => Boolean(status) && status !== 'running' && status !== 'queued'
-
-/**
- * Which finished codex panes to close when the NEXT codex seat is placed (Scott's ruling,
- * 2026-09-07: a finished codex pane stays until the next codex seat is placed, then closes; a
- * focused pane still stays — the same relabel-vs-close courtesy every other seat gets).
- *
- * Each candidate is `{ seat, status, focused }`; the hook gathers those, this decides. A seat with
- * no `codexJob` was never handed to a watcher and is not a candidate at all: an ordinary seat's
- * pane is closed by its own SubagentStop and must never be swept by somebody else's placement.
- *
- * `focused === false`, never `focused !== true`. The caller cannot always answer: a `pane get` that
- * FAILED leaves focus unknown, and unknown must not read as unfocused. The one pane that costs is
- * the focused one, the pane the user is watching — which is the same trap the ordinary stop path
- * fell into and documents at length. Only a definite "not focused" closes anything.
- * Pinned by clauses 1am, 1an and 3v in dctr-seat.selftest.mjs.
- */
-export const codexPanesToClose = (candidates) =>
-  candidates.filter((c) => c.seat?.codexJob && codexTerminal(c.status) && c.focused === false).map((c) => c.seat)
 
 /**
  * The codex job a stopping seat started: the newest record for this workspace created at or after
@@ -1795,48 +1682,6 @@ export const hostOf = (input) => (path.basename(String(input?.transcript_path ??
  *  `transcript_path`, which IS the seat's rollout there, and on Claude Code the path derived from the parent's. */
 export const seatTranscriptPath = (p) => p?.agent_transcript_path ||
   (hostOf(p) === 'codex' ? p?.transcript_path || null : transcriptPath(p?.transcript_path, p?.agent_id))
-
-/** A Codex seat's name: the task_name of the spawn_agent call that started it, which the seat rollout's first record,
- *  its session_meta, carries as `agent_path` (`/root/echo_task`, last segment `echo_task`). Codex writes no meta file
- *  beside a rollout and encrypts the task message, so this is the one title a seat has. Null for a rollout whose first
- *  line is not a complete session_meta naming a path: the parent's names none, and one not yet written is empty. */
-export function codexTaskName(rolloutText) {
-  let first
-  try { first = JSON.parse(String(rolloutText ?? '').split('\n', 1)[0]) } catch { return null }
-  if (first?.type !== 'session_meta') return null
-  const p = first.payload?.agent_path ?? first.payload?.source?.subagent?.thread_spawn?.agent_path
-  return (typeof p === 'string' && p.split('/').filter(Boolean).at(-1)) || null
-}
-
-/** A tool result's text. A code-mode exec output is a list of parts, one of them JSON whose `output` is the command's
- *  own output beside bookkeeping (chunk_id, wall time); that output is shown instead of the JSON around it. */
-const rolloutOutput = (output) => (Array.isArray(output) ? output : [{ text: output }])
-  .map((c) => {
-    const t = typeof c?.text === 'string' ? c.text : typeof c === 'string' ? c : ''
-    try { const j = JSON.parse(t); if (typeof j?.output === 'string') return j.output } catch { /* plain text */ }
-    return t
-  }).join('')
-
-/** One rendered line for a Codex rollout record, or null for one that shows nothing: renderRecord's counterpart. A seat's
- *  task (agent_message), its assistant and user messages, each tool call and each result are shown; developer messages,
- *  reasoning, event_msg, token and session records are not, as renderRecord drops thinking and attachments. */
-export function renderRollout(rec, { head = RESULT_HEAD, tail = RESULT_TAIL } = {}) {
-  if (rec?.type !== 'response_item') return null
-  const p = rec.payload || {}
-  const texts = () => (Array.isArray(p.content) ? p.content : []).filter((c) => typeof c?.text === 'string' && c.text.trim()).map((c) => c.text)
-  let out = []
-  if (p.type === 'message' && p.role === 'assistant') out = texts().map((t) => t.trim())
-  else if (p.type === 'message' && p.role === 'user') out = texts().map((t) => `» ${firstLine(t)}`)
-  else if (p.type === 'agent_message') out = texts().map((t) => `» ${t.trim().split('\n').filter(Boolean).join(' · ').slice(0, 160)}`)
-  else if (p.type === 'function_call') out = [`→ ${p.name}  ${firstLine(p.arguments ?? '')}`]
-  else if (p.type === 'custom_tool_call') out = [`→ ${p.name}  ${firstLine(p.input ?? '')}`]
-  else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-    const raw = rolloutOutput(p.output)
-    if (raw.trim()) out = [indent(truncate(raw, head, tail))]
-  }
-  const text = out.join('\n').trimEnd()
-  return text || null
-}
 
 /** Why the Codex /clear sweep stands down, or null when it runs (E10-D22, E8-D6 through E10's table). On Codex a /clear
  *  ends no session: SessionEnd fires only when the process exits (probe-clear.txt), so the ending chat's seats and gates

@@ -3,7 +3,7 @@
 //   node hooks/dctr-seat.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
 // Every decision in `dctr-lib.mjs` is pure, so all of this runs with no herdr server, no codex
-// plugin and no Claude Code — which is exactly what CI is. The hook and the renderer hold only I/O
+// plugin and no Claude Code — which is exactly what CI is. The hook and the launchers hold only I/O
 // around these functions, and that split exists so this file can exist.
 //
 // Clause 1 breaks something and confirms the right rule trips. Clause 2 confirms a known-good input
@@ -21,12 +21,12 @@ import { promisify } from 'node:util'
 import { SESSION_END_WAIT_MS, SWEEP_WAIT_MS, PLACEMENT_WAIT_MS } from './dctr-state.mjs'
 import {
   agentName, tabLabel, slug, transcriptPath, isSeatEvent, notSeatReason, skipReason, nextIndex, stopAction, anchorVerdict, shardOf, failLines, baselineReport,
-  renderRecord, truncate, AGENT_NAME_RE, PREFIX, RESULT_HEAD, RESULT_TAIL, parseHerdr, shq, tabCreateArgs,
-  seatPlacement, splitTarget, splitPaneArgs, isSideSeat, SIDE_CAP, SIDE_RATIO, reportsSidebarRow,
+  AGENT_NAME_RE, PREFIX, parseHerdr, shq, tabCreateArgs,
+  seatPlacement, splitTarget, splitPaneArgs, isSideSeat, SIDE_CAP, SIDE_RATIO,
   seatEnvArgs, SEAT_HISTFILE,
   metadataTokenArgs, TOKEN_TTL_MS, staleSideSeats,
-  paneToken, viewRequestPath, viewRequest, containerIdFromMountinfo,
-  errorLabel, paneLabel, metaPath, codexJobMatch, CODEX_ROLE, mapPool, codexPanesToClose, codexTerminal, elapsedLabel, poolShortfall, anchorCount,
+  paneToken,
+  errorLabel, codexJobMatch, CODEX_ROLE, mapPool, codexTerminal, elapsedLabel, poolShortfall, anchorCount,
   suiteOutcome, progressLine, GATE_ROLE, sweepAction, movedGateName, movedGateVerdict, termHost, herdrPane,
 } from './dctr-lib.mjs'
 
@@ -54,7 +54,6 @@ const parentEvent = { hook_event_name: 'PostToolUse', session_id: 's1', tool_nam
 const forkEvent = { hook_event_name: 'SubagentStop', session_id: 's1', agent_id: 'c1e0c2f6b7', agent_type: '', agent_transcript_path: '/x', transcript_path: PARENT }
 const goodEnv = { HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w4W' }
 const LONG_ROLE = 'a-very-long-agent-type-name-that-will-not-fit'
-const attachment = { type: 'attachment', message: { role: 'user', content: 'system context nobody asked for' } }
 
 // Clause 2 first: a valid seat event in a herdr pane must raise nothing at all.
 clause('clause 2 — a well-formed seat event in a herdr pane is accepted silently',
@@ -307,24 +306,6 @@ clause('clause 1ad — tab create and both split shapes hand the seat shell its 
     a.includes('--env') && envOf(a) === ENV_PAIR[1] && envOf(a).startsWith('HISTFILE=')),
   `${CREATE_ARGS.join(' ')} | ${splitArgs([], 'w4Z:p1').join(' ')}`)
 
-clause('clause 1i — an attachment record renders nothing',
-  renderRecord(attachment) === null && renderRecord({ type: 'user', message: { role: 'user', content: 'hello' } }) !== null,
-  JSON.stringify(renderRecord(attachment)))
-
-const longResult = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n') }] } }
-const rendered = renderRecord(longResult)
-clause('clause 1j — a long tool result is truncated and the cut is marked, never silently elided',
-  rendered.includes('line 0') && rendered.includes('line 39') && !rendered.includes('line 20') && /line\(s\) cut/.test(rendered),
-  rendered)
-
-clause('clause 1k — a tool call renders with its tool name',
-  renderRecord({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'wc -l x' } }] } }).startsWith('→ Bash'),
-  'the call is the signal you judge a running seat on')
-
-clause('clause 1l — thinking blocks render nothing',
-  renderRecord({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'x'.repeat(9000) }] } }) === null,
-  'the longest content in a transcript and the least useful for deciding to kill a seat')
-
 // Wrapped: the defect this covers is a *throw*, so an unguarded assertion would crash the run
 // instead of reporting a failed clause, and a crash names no clause.
 const emptyOk = (() => {
@@ -384,11 +365,6 @@ clause('clause 1u — the first side seat founds the column right of the session
   STACKING[STACKING.indexOf('--direction') + 1] === 'down' &&
   FOUNDING.includes('--no-focus') && STACKING.includes('--no-focus'),
   `${FOUNDING.join(' ')} | ${STACKING.join(' ')}`)
-
-clause('clause 1w — only tab seats get a sidebar row; a side pane is already on screen',
-  reportsSidebarRow(TAB_SEAT(1)) === true && reportsSidebarRow(SIDE_SEAT(1)) === false &&
-  reportsSidebarRow(RESERVATION) === false,
-  'the stop-side idle report gates on the same rule, or stop would create the row start withheld')
 
 // The measured defect this guards: stacking under the newest pane halves the same pane every time,
 // and a six-seat column rendered 28/14/7/4/2/1 rows. With the layout observed, the tallest side
@@ -562,15 +538,6 @@ clause('clause 3c — the pinned pair really is a derivation and not two hardcod
   PARENT.endsWith('.jsonl') && !PARENT.includes('subagents'),
   'the authoritative path must be reachable from the parent path by the rule under test')
 
-clause('clause 3d — the truncation fixture really is longer than the window that would keep it whole',
-  40 > RESULT_HEAD + RESULT_TAIL + 1 && truncate('a\nb', RESULT_HEAD, RESULT_TAIL) === 'a\nb',
-  'a short block must pass through untouched, or 1j proves only that truncate always fires')
-
-clause('clause 3e — the attachment fixture really is otherwise renderable',
-  attachment.message && typeof attachment.message.content === 'string' && attachment.message.content.length > 0 &&
-  renderRecord({ ...attachment, type: 'user' }) !== null,
-  'change only its type and it renders, so 1i tests the type check rather than an empty payload')
-
 clause('clause 3f — the tab label and the agent name really are different shapes',
   tabLabel('Explore', 1) !== agentName('Explore', 1) && tabLabel('Explore', 1).includes(' · ') &&
   !AGENT_NAME_RE.test(tabLabel('Explore', 1)) && slug('Explore') === 'explore',
@@ -618,38 +585,13 @@ clause('clause 3l — the ttl really is the hour the README promises, not merely
   TOKEN_TTL_MS === 3600000,
   String(TOKEN_TTL_MS))
 
-// Pane containment: a contained agent writes a request file named by its agent_id and reaches
-// nothing on the host; the id becomes part of a path, so it must never traverse.
+// An id becomes part of a path, so its token must never traverse.
 const HOSTILE_PANE = '../../etc/passwd'
-clause('clause 1aa — request tokens are filename-safe, deterministic, and cannot traverse',
+clause('clause 1aa — pane tokens are filename-safe, deterministic, and cannot traverse',
   paneToken('w66:p18') === 'w66_p18' &&
   paneToken('ad1a7dbb0d453a08d') === 'ad1a7dbb0d453a08d' &&
-  viewRequestPath('/bridge', 'ad1a7dbb0d453a08d') === '/bridge/view-ad1a7dbb0d453a08d.json' &&
-  viewRequestPath('/bridge/', 'ad1a7dbb0d453a08d') === '/bridge/view-ad1a7dbb0d453a08d.json' &&
-  !viewRequestPath('/bridge', HOSTILE_PANE).includes('..') &&
   !paneToken(HOSTILE_PANE).includes('/'),
-  `${paneToken(HOSTILE_PANE)} -> ${viewRequestPath('/bridge', HOSTILE_PANE)}`)
-
-// A compose file may set `hostname:`, so the id comes from mountinfo where docker bind-mounts
-// /etc/hostname from /var/lib/docker/containers/<id>/ — and a 12-hex short id must not satisfy it.
-const CID = 'a3f9'.repeat(16)
-const MOUNTINFO = `1537 1489 8:1 /var/lib/docker/containers/${CID}/hostname /etc/hostname rw,relatime - ext4 /dev/sda1 rw`
-clause('clause 1ab — the container id parses from mountinfo, and short or absent ids return null',
-  containerIdFromMountinfo(MOUNTINFO) === CID &&
-  containerIdFromMountinfo('1537 1489 8:1 / / rw - ext4 /dev/sda1 rw') === null &&
-  containerIdFromMountinfo(`x /containers/${CID.slice(0, 12)}/hostname y`) === null &&
-  containerIdFromMountinfo('') === null,
-  String(containerIdFromMountinfo(MOUNTINFO)))
-
-// Each field is checked, not just the key set: the host reads renderer_path and transcript_path
-// straight into an argv, so a request that swapped or dropped either while keeping the right key
-// names must fail here. role is display only.
-const REQ = viewRequest(CID, '/p/dctr-render.mjs', '/t/a.jsonl', 'Explore')
-clause('clause 1ac — a view request carries exactly the four claims, each to its own field',
-  JSON.stringify(Object.keys(REQ)) === JSON.stringify(['container_id', 'renderer_path', 'transcript_path', 'role']) &&
-  REQ.container_id === CID && REQ.renderer_path === '/p/dctr-render.mjs' &&
-  REQ.transcript_path === '/t/a.jsonl' && REQ.role === 'Explore',
-  JSON.stringify(REQ))
+  paneToken(HOSTILE_PANE))
 
 // F1 (field audit 2026-09-07): a gate pane started in the herdr server's cwd, so a relative check
 // path ran somewhere else while the detached path ran it here. Both creation calls carry the cwd
@@ -668,18 +610,6 @@ const bug = (() => { try { return undefinedVariableInTheHook } catch (e) { retur
 clause('clause 1af: a spawn-shaped error is herdr refusing, and anything else is a hook error',
   errorLabel(spawnShaped) === 'herdr refused an action' && errorLabel(bug) === 'hook error' && errorLabel(new TypeError('x')) === 'hook error',
   `${errorLabel(spawnShaped)} / ${errorLabel(bug)}`)
-
-// N17: the pane carries the seat's status-line title, type plus description (Scott's ruling), and
-// the counter stands in when the harness wrote no description.
-const META = '/home/u/.claude/projects/-proj/4a9392da-bd72-4f3f-9e18-76a56c437909/subagents/agent-ad1a7dbb0d453a08d.meta.json'
-clause('clause 1ag: the pane label is type plus description, or type plus counter without one',
-  paneLabel('general-purpose', 'Fresh refuter of N1-N16', 3) === 'general-purpose · Fresh refuter of N1-N16' &&
-  paneLabel('Explore', undefined, 3) === 'explore · 3' && paneLabel('Explore', '', 3) === 'explore · 3',
-  `${paneLabel('general-purpose', 'Fresh refuter of N1-N16', 3)} / ${paneLabel('Explore', undefined, 3)}`)
-
-clause('clause 1ah: the meta path sits beside the seat transcript with .meta.json in place of .jsonl',
-  metaPath(AUTHORITATIVE) === META && metaPath(null) === null,
-  String(metaPath(AUTHORITATIVE)))
 
 // N18: the codex plugin writes two records per dispatch, and other sessions write into the same
 // state directory. The match is by workspace and by time, newest last.
@@ -721,11 +651,6 @@ clause('clause 3w — the partial-layout fixture really carries the defect: the 
   PARTIAL_LAYOUT[1].pane_id === undefined &&
   !new Set(PARTIAL_LAYOUT.map((p) => p.pane_id)).has(SIDE_SEAT(2).paneId),
   `naive set: ${JSON.stringify([...new Set(PARTIAL_LAYOUT.map((p) => p.pane_id))])} — SIDE_SEAT(2) is live and absent from it`)
-
-clause('clause 3n — the mountinfo fixture really carries a 64-hex id under /containers/, shown without the parser',
-  MOUNTINFO.includes('/containers/') && CID.length === 64 && [...CID].every((c) => '0123456789abcdef'.includes(c)) &&
-  MOUNTINFO.includes(`/containers/${CID}/`),
-  'if the fixture lacked the docker shape, 1ab would prove the parser matches an invented format')
 
 clause('clause 3o — the hostile pane fixture really carries live traversal, and the id fixture really does not',
   HOSTILE_PANE.includes('../') && !'w66:p18'.includes('.') && !'w66:p18'.includes('/'),
@@ -831,44 +756,10 @@ clause('clause 1aq — poolShortfall counts the results a pool never produced, w
     ran === 3 && out.join(',') === '1,2,3', `ran ${ran}, out ${out.join(',')}`)
 }
 
-// Item 2 (Scott's ruling, 2026-09-07): a finished codex pane stays until the next codex seat is
-// placed, then closes; a focused pane still stays. The decision is pure so the five cases can be
-// stated at once; the hook only gathers the inputs.
-{
-  const S = (agent, codexJob) => ({ agent, codexJob, paneId: `w1:${agent}` })
-  const CANDIDATES = [
-    { seat: S('done', '/j/done.json'), status: 'completed', focused: false },   // closes
-    { seat: S('failed', '/j/failed.json'), status: 'failed', focused: false },  // closes: terminal is not "succeeded"
-    { seat: S('busy', '/j/busy.json'), status: 'running', focused: false },     // stays: still working
-    { seat: S('waiting', '/j/wait.json'), status: 'queued', focused: false },   // stays: not started yet
-    { seat: S('watched', '/j/watched.json'), status: 'completed', focused: true }, // stays: someone is looking
-    { seat: S('unreadable', '/j/gone.json'), status: null, focused: false },    // stays: a read failure is not an answer
-    { seat: S('unreachable', '/j/unreach.json'), status: 'completed', focused: undefined }, // stays: focus UNKNOWN is not "unfocused"
-    { seat: S('ordinary'), status: 'completed', focused: false },               // never a candidate: no codex job
-  ]
-  const closing = codexPanesToClose(CANDIDATES).map((s) => s.agent)
-  clause('clause 1am — close-on-next closes exactly the terminal, unfocused, codex-job panes',
-    closing.join(',') === 'done,failed', `closing ${closing.join(',') || '(none)'}`)
-
-  clause('clause 1ba — focus that could not be READ never closes a pane: unknown is not unfocused',
-    !codexPanesToClose(CANDIDATES).some((x) => x.agent === 'unreachable'),
-    'a pane get that FAILED leaves focus undefined, and the pane that costs is the focused one')
-
-  clause('clause 1an — an unreadable job record is NOT terminal, matching the watcher, which keeps waiting on one',
-    codexTerminal('completed') && codexTerminal('failed') && !codexTerminal('running') && !codexTerminal('queued') &&
-    !codexTerminal(null) && !codexTerminal(undefined) && !codexTerminal(''),
-    'a read failure must never be read as "the job is done"')
-
-  // CLAUDE.md's third clause: the fixture must really carry every distinction 1am rests on, or the
-  // clause passes by having nothing to discriminate.
-  clause('clause 3v — the candidate fixture really carries all five reasons to stay and both reasons to close',
-    CANDIDATES.filter((c) => c.status === 'running' || c.status === 'queued').length === 2 &&
-    CANDIDATES.some((c) => c.focused === true && codexTerminal(c.status)) &&
-    CANDIDATES.some((c) => c.status === null) &&
-    CANDIDATES.some((c) => c.focused === undefined && codexTerminal(c.status)) &&
-    CANDIDATES.some((c) => !c.seat.codexJob) &&
-    CANDIDATES.filter((c) => c.seat.codexJob && codexTerminal(c.status) && c.focused === false).length === 2,
-    'if the fixture lacked the focused-and-finished case, 1am would prove nothing about focus; without the focus-unknown case, 1ba would be vacuous')
-}
+// A codex seat's marker stays live while its job runs (D3): only a terminal status ends it.
+clause('clause 1an — an unreadable job record is NOT terminal, so liveWork keeps waiting on one',
+  codexTerminal('completed') && codexTerminal('failed') && !codexTerminal('running') && !codexTerminal('queued') &&
+  !codexTerminal(null) && !codexTerminal(undefined) && !codexTerminal(''),
+  'a read failure must never be read as "the job is done"')
 
 process.exit(bad ? 1 : 0)
