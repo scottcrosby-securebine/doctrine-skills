@@ -297,8 +297,8 @@ console.log('cap counting — an interactive pane occupies a column slot')
   const seats = Array.from({ length: SIDE_CAP - 1 }, (_, i) => ({ agent: `dctr-x-${i}`, paneId: `w1:s${i}` }))
   const pane = { paneId: 'w1:pX', tee, label: 'router' }
   check('an interactive pane satisfies isSideSeat', isSideSeat(pane))
-  check(`${SIDE_CAP - 1} seats alone still place as a pane`, seatPlacement(seats, 'w1:p1') === 'pane')
-  check('the same seats plus one interactive pane spill to a tab', seatPlacement(seats.concat(pane), 'w1:p1') === 'tab')
+  check(`${SIDE_CAP - 1} side markers alone still place as a pane`, seatPlacement(seats, 'w1:p1') === 'pane')
+  check('the same side markers plus one interactive pane spill to a tab', seatPlacement(seats.concat(pane), 'w1:p1') === 'tab')
   check('interactivePanes returns an array', Array.isArray(interactivePanes()))
 }
 

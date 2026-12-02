@@ -191,6 +191,20 @@ console.log('clause 1 — a reservation that cannot be made must stand down, not
     /could not reserve a seat marker \(EACCES/.test(logged), logged.trim().split('\n').pop() || '(no log)')
 }
 
+console.log('clause 1: a throw from the hook itself is not logged as herdr refusing')
+{
+  // N3 (field audit 2026-09-07). Every throw reached one catch that named herdr, so a TypeError in this file sent the
+  // reader to the herdr log. Since cut-list C2 a seat makes no host call, so the throw is driven by the stop's own
+  // marker read: the session's seats path is a FILE, and reading it as a directory throws ENOTDIR inside the try.
+  fs.rmSync(stateDir, { recursive: true, force: true }); fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(seatsDir, 'not a directory'); fs.writeFileSync(calls, '')
+  run({ hook_event_name: 'SubagentStop', agent_id: 'a9', agent_type: 'Explore', transcript_path: '/home/u/.claude/projects/-p/s.jsonl' })
+  const logged = (() => { try { return fs.readFileSync(path.join(stateDir, 'hook.log'), 'utf8') } catch { return '' } })()
+  check('the stand-down names a hook error, not a refusal', /skipped .*hook error: /.test(logged) && !/refused an action/.test(logged), logged.trim().split('\n').pop() || '(no log)')
+  let code = null; try { fs.readdirSync(seatsDir) } catch (e) { code = e.code }
+  check('the fixture really makes the seats read throw a non-spawn error, and calls no herdr', code === 'ENOTDIR' && !called(/./), `${code}; ${callLines(/./).join(' | ')}`)
+  fs.rmSync(seatsDir, { force: true })
+}
+
 console.log('clause 1: a seat writes a marker that names no pane, and its stop removes it (S2)')
 {
   const WS = path.join(tmp, 'ws', 'doctrine-skills'); fs.mkdirSync(WS, { recursive: true })
@@ -467,6 +481,11 @@ console.log('clause 1 — a stop leaves a pre-cut marker that names a pane for t
   const logged = (() => { try { return fs.readFileSync(path.join(stateDir, 'hook.log'), 'utf8') } catch { return '' } })()
   check('the stop keeps a marker that names a pane, makes no herdr call, and says why', fs.existsSync(marker) && !called(/./) && /names pane w1:sPRE/.test(logged),
     `marker ${fs.existsSync(marker)}; calls ${callLines(/./).join(' | ')}; log ${logged.trim().split('\n').pop() || '(none)'}`)
+  // Stopped, it is no longer live work (p2-r4): a host that names no in-flight list (null) must not keep auto-cycle waiting.
+  const saved = process.env.TMPDIR; process.env.TMPDIR = tmp
+  let live
+  try { live = [liveWork(SESSION, null, '/w'), liveWork(SESSION, new Set(), '/w')] } finally { process.env.TMPDIR = saved }
+  check('and once stopped it is not live work, with no in-flight list and with an empty one', live.every((v) => v === null), JSON.stringify(live))
   run({ hook_event_name: 'SessionEnd' })
   check('and SessionEnd then closes that pane and removes the state directory', called(/^pane close w1:sPRE$/m) && !fs.existsSync(stateDir), callLines(/./).join(' | '))
 }

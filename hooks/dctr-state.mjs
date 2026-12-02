@@ -163,12 +163,12 @@ export function liveSeats(sessionId) {
  * directory on purpose, because those panes must survive SessionEnd, and the sweep there iterates
  * liveSeats() — so they are deliberately NOT returned by it and nothing in the stop or SessionEnd
  * path can reach them. They are read here for one reason: a pane the user is watching still
- * occupies a slot in the side column, so seat and gate PLACEMENT must count and stack around it.
+ * occupies a slot in the side column, so gate and pane PLACEMENT must count and stack around it.
  * Counting and destroying need different readers; sharing one reader is what would put these panes
  * back under the sweep they were moved out of.
  */
-/** The one derivation of the interactive marker directory. The launcher writes here and the seat
- *  and gate hooks read here, so a second expression for the same path is a fork that agrees only
+/** The one derivation of the interactive marker directory. The launcher writes here and reads here
+ *  when it places, and so does the gate launcher, so a second expression for the same path is a fork that agrees only
  *  by accident: it used to be spelled out again as a literal in dctr-pane.mjs. */
 export const panesDir = () => path.join(tmpRoot(), `${PREFIX}-panes`)
 

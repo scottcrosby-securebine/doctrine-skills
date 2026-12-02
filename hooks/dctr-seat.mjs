@@ -7,9 +7,11 @@
 //   SubagentStart  write the seat's marker under the session's state directory
 //   SubagentStop   remove it. A codex rescue seat is the exception: its wrapper returns in about a minute
 //                  while the job it started runs on, so its marker stays, naming the job record, until
-//                  SessionEnd
-//   SessionEnd     unlink every seat marker, and sweep any gate pane or tab whose gate never closed it,
-//                  except a gate still running, whose marker moves to the unowned gate directory (E8-R13).
+//                  SessionEnd. A marker written before cut-list C2 that names a pane or tab also stays,
+//                  rewritten as stopped so liveWork no longer counts it, for SessionEnd to close that pane
+//   SessionEnd     unlink every seat marker that names no pane, and close the pane or tab any other marker
+//                  names (a finished gate's, or a pre-cut seat's), except a gate still running, whose marker
+//                  moves to the unowned gate directory and whose pane stays (E8-R13).
 //                  A lock it cannot take inside the 1.5s budget hands the sweep to a detached `--sweep` child
 //   SessionStart   Codex only, source clear: the same sweep, over the sessions whose markers name this
 //                  pane, since Codex ends no session on /clear (E10-D22). The Claude Code hooks.json does
@@ -38,8 +40,9 @@ import { hostFor } from './dctr-host.mjs'
 /**
  * SessionEnd's sweep, run inline by the hook under SESSION_END_WAIT_MS and by the detached `--sweep`
  * child under SWEEP_WAIT_MS. A gate that never closed its own pane or tab leaves it behind, and
- * nothing else will clear it; a seat leaves only its marker. Returns 'busy' when a lock was not
- * taken inside `waitMs`, having changed nothing; every other outcome is logged here.
+ * nothing else will clear it, as does a seat marker written before cut-list C2; any other seat leaves
+ * only its marker, which is unlinked. Returns 'busy' when a lock was not taken inside `waitMs`, having
+ * changed nothing; every other outcome is logged here.
  */
 function sweepSession(host, sessionId, waitMs, log) {
   // Enumerate, close and remove ALL INSIDE the placement lock. Reading the seats outside it let a
@@ -292,8 +295,9 @@ try {
         log(`stop ${seat.agent}: that name now belongs to ${current.agent_id}; leaving its marker alone`)
       } else if (current && (current.paneId || current.tabId)) {
         // A marker written before cut-list C2 names its seat's pane or tab. Nothing here closes it now, so the record
-        // stays for SessionEnd's sweep, the one path that does.
-        log(`stop ${seat.agent}: its marker names ${current.tabId ? `tab ${current.tabId}` : `pane ${current.paneId}`}; leaving it for SessionEnd to close`)
+        // stays for SessionEnd's sweep, the one path that does, marked stopped so liveWork no longer counts it.
+        writeMarker(file, { ...current, stopped: true })
+        log(`stop ${seat.agent}: its marker names ${current.tabId ? `tab ${current.tabId}` : `pane ${current.paneId}`}; marked stopped and left for SessionEnd to close`)
       } else {
         fs.rmSync(file, { force: true })
         log(`stop ${seat.agent}: marker removed`)

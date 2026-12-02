@@ -96,7 +96,7 @@ const LOCK_WAIT_MS = 5000
 // HERDR_TIMEOUT_MS, so a live holder can far outlast this. It is only the age past which a lock is
 // worth EXAMINING; whether it is broken is decided by whether its holder is running.
 const LOCK_STALE_MS = 30000
-// One derivation, shared with the seat and gate hooks that read these markers. Spelling the path
+// One derivation, shared with the gate launcher, which reads these markers when it places. Spelling the path
 // out again here made the writer and the readers agree only by accident.
 const PANES_DIR = panesDir()
 // Transcripts live BESIDE the marker directory, never inside it. A default tee under PANES_DIR put

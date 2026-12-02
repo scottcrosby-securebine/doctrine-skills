@@ -10,10 +10,9 @@
 // `pipefail` is not cosmetic: without it a piped check reports only its last stage's status.
 //
 // Run by the doctrine orchestrator at step 3 for every gate, however short; a check that would outrun
-// the Bash tool's own ceiling (a full mutation gate) is why it exists. Inside herdr or herdr-core the check runs in a pane placed
-// beside the session under the same rules, cap and lock as a seat, so a wave arriving mid-gate
-// stacks next to it. Outside both the check runs detached from the harness with the same two
-// files. The pane is display; the files are the record. It exits 0 once the check is launched, 1 only
+// the Bash tool's own ceiling (a full mutation gate) is why it exists. Inside herdr or herdr-core the check runs in a
+// pane placed beside the session under the side-column rules, cap and lock it shares with interactive panes. Outside
+// both the check runs detached from the harness with the same two files. The pane is display; the files are the record. It exits 0 once the check is launched, 1 only
 // on malformed arguments, when a previous run's `<out>.result` or `.result.partial` cannot be
 // removed, or when `<out>.cmd` cannot be written — a display failure
 // must never fail the gate it is showing. On herdr-core a create call that fails also exits 0: the check may be
@@ -336,7 +335,7 @@ if (argv[0] === '--run') {
   const command = argv.slice(dash + 1)
   const outFile = path.resolve(out)
   // Claude Code's session id, else Codex's CODEX_SESSION_ID, which is the session_id the seat hook's payload carries,
-  // so a gate launched from a Codex shell joins its session's seats under one lock and one cap (E10-D11, E10-D12).
+  // so a gate launched from a Codex shell joins its session's markers under one lock and one cap (E10-D11, E10-D12).
   const sessionId = shellSessionId(process.env)
   // A REUSED PATH carried the previous run's verdict: the transcript was truncated on open but the
   // result file was not touched, so the documented existence wait returned at once with a stale

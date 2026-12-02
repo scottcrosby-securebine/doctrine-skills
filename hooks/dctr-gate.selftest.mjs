@@ -528,7 +528,7 @@ const renames = fs.readFileSync(calls, 'utf8').split('\n').filter((l) => l.start
 }
 
 // A placement by the gate launcher drops a moved marker whose pane a server-wide lookup says is gone
-// (B3), as the seat hook's does: every placement reads the unowned directory.
+// (B3), as the pane launcher's does: every placement reads the unowned directory.
 {
   const gates = path.join(tmp, 'dctr-gates'); fs.mkdirSync(gates, { recursive: true })
   const gone = path.join(gates, 'S2.dctr-gate-4.json')

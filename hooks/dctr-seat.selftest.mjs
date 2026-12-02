@@ -341,7 +341,7 @@ const RESERVATION = {}
 const FULL_COLUMN = Array.from({ length: SIDE_CAP }, (_, i) => SIDE_SEAT(i + 1))
 const SESSION_PANE = 'w4Z:p1'
 
-clause('clause 1r — seats side-stack until the cap, then overflow to tabs',
+clause('clause 1r — markers naming a side pane stack until the cap, then overflow to tabs',
   seatPlacement([], SESSION_PANE) === 'pane' &&
   seatPlacement(FULL_COLUMN.slice(0, SIDE_CAP - 1), SESSION_PANE) === 'pane' &&
   seatPlacement(FULL_COLUMN, SESSION_PANE) === 'tab',

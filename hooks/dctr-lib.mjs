@@ -180,7 +180,8 @@ export const stopAction = (rec) => {
 }
 
 /**
- * The full argument list for creating a seat's tab. `--workspace` is not optional: without it the
+ * The full argument list for creating a tab beside the session (a gate's, a lane's, the orchestrator's or the lane
+ * watcher's). `--workspace` is not optional: without it the
  * tab lands in whatever workspace the *user* has focused, which under several concurrent sessions
  * is usually somebody else's — four seats from two sessions landed in a third session's workspace
  * the first multi-session evening (issue #20). The id is the one `skipReason` already validated.
@@ -1101,7 +1102,8 @@ export const backgroundLive = (tasks) => (Array.isArray(tasks)
 export const nonEmpty = (v) => (v === undefined || v === null ? false : Array.isArray(v) ? v.length > 0 : typeof v === 'object' ? Object.keys(v).length > 0 : Boolean(v))
 
 /**
- * Whether one seat marker is live work (E8-D7, E8-R8, R-A2): a gate while its result file is missing; a seat with a
+ * Whether one seat marker is live work (E8-D7, E8-R8, R-A2): a gate while its result file is missing; never a seat its
+ * stop marked `stopped` (a marker from before cut-list C2, kept for SessionEnd to close its pane); a seat with a
  * codex job link while the job's status is not terminal (an unreadable status is not terminal, a job file that no
  * longer exists is: the codex plugin deletes only its oldest records); any other seat while `inFlight`, the ids the
  * Stop lists as background work, is unknown (null) or lists it; and an unlisted codex seat with no link while the
@@ -1110,6 +1112,7 @@ export const nonEmpty = (v) => (v === undefined || v === null ? false : Array.is
  */
 export function seatLive(seat, { resultExists = false, jobStatus = null, jobMissing = false, inFlight = null, foundJob = null } = {}) {
   if (seat?.role === GATE_ROLE) return !resultExists
+  if (seat?.stopped) return false
   if (seat?.codexJob) return !jobMissing && !codexTerminal(jobStatus)
   if (!inFlight || inFlight.has(String(seat?.agent_id))) return true
   return seat?.role === CODEX_ROLE && Boolean(foundJob) && !codexTerminal(foundJob.status)
