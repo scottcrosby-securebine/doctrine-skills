@@ -9,7 +9,7 @@ const path = require('node:path')
 const { spawn } = require('node:child_process')
 
 // The runtime's version; hooks/dctr-bin.selftest.mjs pins it to .claude-plugin/plugin.json.
-const VERSION = '3.0.1'
+const VERSION = '3.1.0'
 
 // name: [script, second words (null where the second word is an argument), usage lines]
 const SUBS = {
