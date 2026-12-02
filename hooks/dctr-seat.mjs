@@ -290,6 +290,10 @@ try {
         log(`stop ${seat.agent}: marker could not be read; leaving it for SessionEnd`)
       } else if (current && current.agent_id !== seat.agent_id) {
         log(`stop ${seat.agent}: that name now belongs to ${current.agent_id}; leaving its marker alone`)
+      } else if (current && (current.paneId || current.tabId)) {
+        // A marker written before cut-list C2 names its seat's pane or tab. Nothing here closes it now, so the record
+        // stays for SessionEnd's sweep, the one path that does.
+        log(`stop ${seat.agent}: its marker names ${current.tabId ? `tab ${current.tabId}` : `pane ${current.paneId}`}; leaving it for SessionEnd to close`)
       } else {
         fs.rmSync(file, { force: true })
         log(`stop ${seat.agent}: marker removed`)

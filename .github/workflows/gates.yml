@@ -78,9 +78,10 @@ jobs:
         run: node hooks/dctr-seat.selftest.mjs
 
       - name: contained-posture containment tamper test
-        # The behavioral guarantee the pure test cannot reach: a contained agent
-        # (DCTR_VIEW_REQUEST_DIR set) drives the hook to write a request and call herdr zero times.
-        # Proves the negative with a tripwire herdr on PATH. Needs only node.
+        # The behavioral guarantee the pure test cannot reach: the seat hook, run as hooks.json registers it,
+        # calls herdr, hc and herdr-app zero times in the herdr TUI, in herdr-core and contained, and a contained
+        # agent (DCTR_VIEW_REQUEST_DIR set) writes no marker and no view request.
+        # Proves the negative with tripwires on PATH. Needs only node.
         run: node hooks/dctr-seat.contained.selftest.mjs
 
       - name: gate launcher tamper test

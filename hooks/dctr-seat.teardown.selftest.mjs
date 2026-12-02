@@ -116,8 +116,8 @@ const run = (payload, env = {}) => {
 // node's start-up, which a loaded host stretches without bound, out of what is timed; what is left is the hook's own
 // lock waits, closes and hand-off. `atStart` runs at that moment, so a fixture timed against the hook starts there.
 const STDIN_READY = `--import=data:text/javascript,${encodeURIComponent("import fs from 'node:fs'; const r = fs.readFileSync; fs.readFileSync = function (f, ...a) { if (f === 0) fs.writeSync(3, 'r'); return r.call(this, f, ...a) }")}`
-const runTimed = async (payload, atStart = () => {}) => {
-  const child = spawn('node', [STDIN_READY, hook], { stdio: ['pipe', 'ignore', 'ignore', 'pipe'], env: hookEnv() })
+const runTimed = async (payload, atStart = () => {}, env = {}) => {
+  const child = spawn('node', [STDIN_READY, hook], { stdio: ['pipe', 'ignore', 'ignore', 'pipe'], env: hookEnv(env) })
   const exit = new Promise((resolve) => child.on('exit', (code) => resolve(code)))
   const booted = await new Promise((resolve) => { const t = setTimeout(() => resolve(false), 30000); child.stdio[3].once('data', () => { clearTimeout(t); resolve(true) }) }), t0 = Date.now()
   atStart()
@@ -129,6 +129,8 @@ const runTimed = async (payload, atStart = () => {}) => {
 }
 const called = (re) => { try { return re.test(fs.readFileSync(calls, 'utf8')) } catch { return false } }
 const callLines = (re) => { try { return fs.readFileSync(calls, 'utf8').split('\n').filter((l) => re.test(l)) } catch { return [] } }
+/** A live holder of the lock in `dir`: this process's own pid, which breakIfOrphaned will never steal. */
+const holdLock = (dir) => { fs.mkdirSync(path.join(dir, 'placement.lock'), { recursive: true }); fs.writeFileSync(path.join(dir, 'placement.lock', 'pid'), String(process.pid)) }
 
 console.log('clause 2 — a healthy teardown closes everything and leaves nothing behind')
 {
@@ -233,17 +235,28 @@ console.log('clause 1: a codex seat keeps its marker on the job, not on the wrap
   const otherJob = job('task-other', now + 1000, path.join(tmp, 'ws', 'elsewhere'), 'running')
   const runningJob = job('task-run', now, WS, 'running')
   const R = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
-  const codexSeat = () => fs.writeFileSync(path.join(seatsDir, 'dctr-codex-codex-rescue-1.json'), JSON.stringify({ agent: 'dctr-codex-codex-rescue-1', agent_id: 'cx-1', role: 'codex:codex-rescue', n: 1, file: '/t/x.jsonl' }))
-  const stop = (cwd) => run({ hook_event_name: 'SubagentStop', agent_id: 'cx-1', agent_type: 'codex:codex-rescue', transcript_path: '/home/u/.claude/projects/-p/s.jsonl', cwd }, { HOME: home })
+  // The seat is made by the real SubagentStart, never by writing its marker, so the marker is the one the hook writes.
+  const codexSeat = (id = 'cx-1') => run({ hook_event_name: 'SubagentStart', agent_id: id, agent_type: 'codex:codex-rescue', transcript_path: '/home/u/.claude/projects/-p/s.jsonl', cwd: WS }, { HOME: home })
+  const stop = (cwd, id = 'cx-1') => run({ hook_event_name: 'SubagentStop', agent_id: id, agent_type: 'codex:codex-rescue', transcript_path: '/home/u/.claude/projects/-p/s.jsonl', cwd }, { HOME: home })
+  const setJob = (status) => { const r = { ...R(runningJob), status }; fs.writeFileSync(`${runningJob}.tmp`, JSON.stringify(r)); fs.renameSync(`${runningJob}.tmp`, runningJob) }
 
   const MARK = path.join(seatsDir, 'dctr-codex-codex-rescue-1.json')
 
-  reset(); codexSeat(); stop(WS)
+  reset(); codexSeat()
+  check('the real SubagentStart wrote the codex seat\'s marker', fs.existsSync(MARK) && R(MARK).agent_id === 'cx-1' && R(MARK).role === 'codex:codex-rescue', fs.readdirSync(seatsDir).join(','))
+  stop(WS)
   check('the marker stays after the wrapper stops', fs.existsSync(MARK))
   check('and records WHICH job the seat started, the newest running one for this workspace',
     R(MARK).codexJob === runningJob, JSON.stringify(R(MARK).codexJob))
   check("and a record in another workspace's state directory is not chosen, though newer", R(MARK).codexJob !== foreignJob)
   check('and no herdr call was made', !called(/./), callLines(/./).join(' | '))
+  // The job finishes, then a SECOND codex seat starts and stops. A close-on-next prune, which removed a finished codex
+  // seat's marker at the next codex placement, would take the first marker here.
+  setJob('completed')
+  codexSeat('cx-2'); stop(WS, 'cx-2')
+  check('a finished codex seat\'s marker survives the next codex seat\'s start and stop', fs.existsSync(MARK) && R(MARK).agent_id === 'cx-1' && R(MARK).codexJob === runningJob,
+    fs.readdirSync(seatsDir).join(','))
+  setJob('running')
   run({ hook_event_name: 'SessionEnd' })
   check('the marker stays until SessionEnd, which removes it and the state directory with no herdr call',
     !fs.existsSync(MARK) && !fs.existsSync(stateDir) && !called(/./), fs.existsSync(stateDir) ? fs.readdirSync(stateDir).join(',') : callLines(/./).join(' | '))
@@ -262,6 +275,24 @@ console.log('clause 1: a codex seat keeps its marker on the job, not on the wrap
   check('and with CLAUDE_CONFIG_DIR set, the marker records the job under that dir, not under HOME',
     fs.existsSync(MARK) && R(MARK).codexJob === cfgJob, fs.existsSync(MARK) ? JSON.stringify(R(MARK).codexJob) : '(no marker)')
   fs.rmSync(cfg, { recursive: true, force: true })
+
+  // B3: between the stop's marker read and its job-path write, the name can be freed and reused by a NEW seat, or the
+  // marker removed. The write must not replace that seat's record, nor recreate a removed one. Driven by holding the
+  // placement lock while the stop finds its job, changing the marker, then freeing the lock.
+  const raced = async (change) => {
+    reset(); codexSeat(); holdLock(stateDir)
+    await runTimed({ hook_event_name: 'SubagentStop', agent_id: 'cx-1', agent_type: 'codex:codex-rescue', transcript_path: '/home/u/.claude/projects/-p/s.jsonl', cwd: WS },
+      () => setTimeout(() => { change(); fs.rmSync(path.join(stateDir, 'placement.lock'), { recursive: true, force: true }) }, 300), { HOME: home })
+    return (() => { try { return fs.readFileSync(path.join(stateDir, 'hook.log'), 'utf8') } catch { return '' } })()
+  }
+  const stolen = { agent: 'dctr-codex-codex-rescue-1', agent_id: 'cx-NEW', role: 'codex:codex-rescue', n: 1, file: '/t/new.jsonl' }
+  let log1 = await raced(() => fs.writeFileSync(MARK, JSON.stringify(stolen)))
+  check('the stop does not overwrite a marker that now belongs to a replacement seat',
+    fs.existsSync(MARK) && R(MARK).agent_id === 'cx-NEW' && !('codexJob' in R(MARK)) && /no longer this seat's/.test(log1),
+    `${fs.existsSync(MARK) ? JSON.stringify(R(MARK)) : '(absent)'}; log ${log1.trim().split('\n').pop()}`)
+  log1 = await raced(() => fs.rmSync(MARK, { force: true }))
+  check('a marker removed while the stop worked is NOT recreated',
+    !fs.existsSync(MARK) && /no longer this seat's/.test(log1), `${fs.existsSync(MARK) ? JSON.stringify(R(MARK)) : '(absent)'}; log ${log1.trim().split('\n').pop()}`)
 
   reset(); codexSeat(); stop(path.join(tmp, 'ws', 'nowhere'))
   const logged = (() => { try { return fs.readFileSync(path.join(stateDir, 'hook.log'), 'utf8') } catch { return '' } })()
@@ -283,11 +314,10 @@ console.log('clause 1: a codex seat keeps its marker on the job, not on the wrap
     reset(); codexSeat(); stop(WS)
     const running = [liveWork(SESSION, new Set(), WS), liveWork(SESSION, null, WS)]
     check('a codex seat whose wrapper stopped is live work while its job runs', running.every(isLive), JSON.stringify(running))
-    const finished = { ...R(runningJob), status: 'completed' }
-    fs.writeFileSync(`${runningJob}.tmp`, JSON.stringify(finished)); fs.renameSync(`${runningJob}.tmp`, runningJob)
+    setJob('completed')
     const done = [liveWork(SESSION, new Set(), WS), liveWork(SESSION, null, WS)]
     check('and is not once the job is terminal, though its marker stays', done.every((v) => v === null) && fs.existsSync(MARK), JSON.stringify(done))
-    job('task-run', now, WS, 'running')
+    setJob('running')
   } finally { process.env.TMPDIR = saved }
 
   console.log('clause 3: the codex fixtures really carry what their clauses lean on, proved without the hook')
@@ -308,8 +338,6 @@ const gate = (agent, ids, done) => {
   if (done) fs.writeFileSync(`${out}.result`, 'exit=0\n')
   fs.writeFileSync(path.join(seatsDir, `${agent}.json`), JSON.stringify({ agent, role: 'gate', n: 1, tabId: null, paneId: null, ...ids, file: out, label: agent }))
 }
-/** A live holder of the lock in `dir`: this process's own pid, which breakIfOrphaned will never steal. */
-const holdLock = (dir) => { fs.mkdirSync(path.join(dir, 'placement.lock'), { recursive: true }); fs.writeFileSync(path.join(dir, 'placement.lock', 'pid'), String(process.pid)) }
 /** The gate launcher run once in this session's herdr TUI pane, its check never started (the fake's `pane run` runs nothing). */
 const launchGate = (tag, env = {}) => { try { execFileSync('node', [gateLauncher, tag, path.join(tmp, `${tag}.out`), '--', 'true'], { timeout: 30000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: hookEnv({ CLAUDE_CODE_SESSION_ID: SESSION, ...env }) }) } catch { /* its log and the calls are what is read */ } }
 const waitFor = (pred, ms = 8000) => { const until = Date.now() + ms; while (Date.now() < until) { if (pred()) return true; sleepMs(50) } return pred() }
@@ -381,8 +409,10 @@ console.log('clause 1 — a RESUMED session id never overwrites its own earlier 
 console.log('clause 1 — SessionEnd unlinks seat markers, which name no pane, with no host call (S5, D2)')
 {
   reset(); fs.rmSync(gatesDir, { recursive: true, force: true })
-  const paneless = (agent, id) => fs.writeFileSync(path.join(seatsDir, `${agent}.json`), JSON.stringify({ agent, agent_id: id, role: 'Explore', n: 1, file: '/t/x.jsonl' }))
+  // Seat markers made by the real SubagentStart, so they are the shape the hook writes.
+  const paneless = (agent, id) => run({ hook_event_name: 'SubagentStart', agent_id: id, agent_type: 'Explore', transcript_path: '/home/u/.claude/projects/-p/s.jsonl' })
   paneless('dctr-explore-1', 'p-1'); paneless('dctr-explore-2', 'p-2')
+  check('the two starts wrote two seat markers and called no herdr', fs.readdirSync(seatsDir).filter((f) => f.endsWith('.json')).length === 2 && !called(/./), fs.readdirSync(seatsDir).join(','))
   run({ hook_event_name: 'SessionEnd' })
   check('two pane-less seat markers: the state directory goes and nothing calls herdr', !fs.existsSync(stateDir) && !called(/./),
     fs.existsSync(stateDir) ? fs.readdirSync(seatsDir).join(',') : callLines(/./).join(' | '))
@@ -395,7 +425,8 @@ console.log('clause 1 — SessionEnd unlinks seat markers, which name no pane, w
     fs.existsSync(seatsDir) ? fs.readdirSync(seatsDir).join(',') : '(no seats dir)')
   check('and the only herdr call was that gate\'s close', callLines(/./).length === 1 && called(/^pane close w1:g1$/m), callLines(/./).join(' | '))
 
-  // A bare reservation names nothing, not even an agent: it is still counted and kept, as before.
+  // A bare reservation names nothing, not even an agent: it is still counted and kept, as before. Written by hand: it is
+  // what a hook killed between reserving a name and completing its marker leaves, which no event produces on purpose.
   reset(); fs.writeFileSync(path.join(seatsDir, 'dctr-explore-9.json'), '{}')
   run({ hook_event_name: 'SessionEnd' })
   check('a bare reservation is not a seat marker: it keeps the state directory', fs.existsSync(path.join(seatsDir, 'dctr-explore-9.json')))
@@ -425,6 +456,21 @@ console.log('clause 1 — SessionEnd exits inside its budget when the lock is bu
     waitFor(() => called(/^pane close w1:s1$/m) && !fs.existsSync(stateDir)), callLines(/close/).join(' | ') || '(no close)')
 }
 
+console.log('clause 1 — a stop leaves a pre-cut marker that names a pane for the SessionEnd sweep, which closes it (rt1)')
+{
+  // A marker written before cut-list C2 names its seat's pane. The stop has no pane to close any more, so it must not
+  // unlink that record: SessionEnd is what closes the pane, and only while a marker names it.
+  reset(); fs.rmSync(gatesDir, { recursive: true, force: true })
+  const marker = path.join(seatsDir, 'dctr-explore-1.json')
+  fs.writeFileSync(marker, JSON.stringify({ agent: 'dctr-explore-1', agent_id: 'pre-1', role: 'Explore', n: 1, tabId: null, paneId: 'w1:sPRE', file: '/t/x.jsonl', label: 'explore · 1' }))
+  run({ hook_event_name: 'SubagentStop', agent_id: 'pre-1', agent_type: 'Explore', transcript_path: '/home/u/.claude/projects/-p/s.jsonl' })
+  const logged = (() => { try { return fs.readFileSync(path.join(stateDir, 'hook.log'), 'utf8') } catch { return '' } })()
+  check('the stop keeps a marker that names a pane, makes no herdr call, and says why', fs.existsSync(marker) && !called(/./) && /names pane w1:sPRE/.test(logged),
+    `marker ${fs.existsSync(marker)}; calls ${callLines(/./).join(' | ')}; log ${logged.trim().split('\n').pop() || '(none)'}`)
+  run({ hook_event_name: 'SessionEnd' })
+  check('and SessionEnd then closes that pane and removes the state directory', called(/^pane close w1:sPRE$/m) && !fs.existsSync(stateDir), callLines(/./).join(' | '))
+}
+
 console.log('clause 1 — a finishing seat must not delete a replacement that reused its name')
 {
   // F3. SubagentStop matches its seat on agent_id when READING, then removes the marker under the placement lock.
@@ -432,7 +478,8 @@ console.log('clause 1 — a finishing seat must not delete a replacement that re
   // replacement. Driven by holding the lock while the stop reads, then publishing the replacement before freeing it.
   reset(); fs.rmSync(gatesDir, { recursive: true, force: true })
   const marker = path.join(seatsDir, 'dctr-explore-1.json')
-  fs.writeFileSync(marker, JSON.stringify({ agent: 'dctr-explore-1', agent_id: 'agent-OLD', role: 'Explore', n: 1, file: '/t/x.jsonl' }))
+  run({ hook_event_name: 'SubagentStart', agent_id: 'agent-OLD', agent_type: 'Explore', transcript_path: '/home/u/.claude/projects/-p/s.jsonl' })
+  check('the real SubagentStart wrote the old seat\'s marker', fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker, 'utf8')).agent_id === 'agent-OLD')
   holdLock(stateDir)
   const replacement = JSON.stringify({ agent: 'dctr-explore-1', agent_id: 'agent-NEW', role: 'Explore', n: 1, file: '/t/y.jsonl' })
   let swapped = false
@@ -619,4 +666,3 @@ console.log('clause 3 — the fixtures really carry their defects, proved withou
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(failures ? `\n${failures} FAILED` : '\nall clauses passed')
 process.exit(failures ? 1 : 0)
-

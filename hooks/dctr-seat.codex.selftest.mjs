@@ -244,7 +244,7 @@ clause('clause 3f — the staged ending session carries a seat and a running gat
 {
   stage()
   const r = await runTimed(CLEAR)
-  clause('clause 1r — a Codex /clear closes the ending chat\'s seat pane and moves its running gate, never closing the gate',
+  clause('clause 1r — a Codex /clear closes the pane a seat marker written before the cut names, and moves the ending chat\'s running gate, never closing the gate',
     r.code === 0 && /^pane close w1:s1$/m.test(callText()) && !/close w1:g1/.test(callText()) && readJson(movedGate)?.paneId === 'w1:g1',
     `exit ${r.code}\ncalls:\n${callText()}\nmoved: ${JSON.stringify(readJson(movedGate))}`)
   clause('clause 1s — the ending chat\'s state directory goes, and another pane\'s session is untouched',
@@ -279,7 +279,7 @@ clause('clause 3f — the staged ending session carries a seat and a running gat
   clause('clause 1u — with the ending session\'s lock held, the hook still exits under 1,500 ms from its payload and closes nothing yet',
     r.booted && r.code === 0 && r.took < 1500 && !/close/.test(callText()), `took ${r.took}ms, booted ${r.booted}; calls: ${callText()}`)
   fs.rmSync(path.join(stateOf(OLD), 'placement.lock'), { recursive: true, force: true })
-  clause('clause 1v — and once the lock is free, the detached sweep closes the seat and moves the gate within 5 s',
+  clause('clause 1v — and once the lock is free, the detached sweep closes the pre-cut seat marker\'s pane and moves the gate within 5 s',
     waitFor(() => /^pane close w1:s1$/m.test(callText()) && fs.existsSync(movedGate) && !fs.existsSync(stateOf(OLD)), 5000),
     `calls: ${callText()}; moved ${fs.existsSync(movedGate)}; old ${fs.existsSync(stateOf(OLD))}`)
 }

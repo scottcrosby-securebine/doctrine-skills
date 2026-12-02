@@ -455,7 +455,7 @@ if (argv[0] === '--run') {
       // by sideOccupants below when this layout carries their pane (B2).
       dropGoneGates((msg) => hookLog(sessionId, `gate "${label}": ${msg}`), (g) => gateAnswer(host, g))
       try {
-        // Same rule as the seat hook: an interactive pane counts toward the cap and can be the
+        // An interactive pane counts toward the cap and can be the
         // split target, but is never swept and never allocated a seat name. A null return is "I
         // could not look" and takes the tab path; counting an unobservable column as empty is how
         // a seventh pane got split on top of six.
@@ -478,7 +478,7 @@ if (argv[0] === '--run') {
         // The split path had no name at all until 2026-09-07: `splitTarget` takes no label and nothing
         // renamed afterwards, so a side-column gate pane was nameless for its whole run — the
         // completion rename below fires only on a FOCUSED pane. Both sibling launchers rename after
-        // a split (dctr-seat.mjs, dctr-pane.mjs). The tab path is already named by `tab create`.
+        // a split (dctr-pane.mjs). The tab path is already named by `tab create`.
         if (!tabId) try { host.renamePane(paneId, label) } catch (e) { hookLog(sessionId, `gate "${label}": rename of ${paneId} failed (${String(e.message).split('\n')[0]})`) }
         writeMarker(marker, recordOf())
         host.run(paneId, runLine(paneId, tabId))

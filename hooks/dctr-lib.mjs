@@ -111,8 +111,8 @@ export function skipReason(env) {
   return null
 }
 
-/** skipReason for the paths that place panes in both hosts, the gate launcher and the pane launcher (issue
- *  #111): herdr-core is a host for them, not a reason to stand down. Everything else keeps skipReason. */
+/** skipReason for the paths that run in both hosts (issue #111): the seat hook, which stands down with it outside both,
+ *  and the gate and pane launchers, which place panes. herdr-core is a host for them, not a reason to stand down. Everything else keeps skipReason. */
 export const placeSkipReason = (env) => (termHost(env) === 'herdr-core' ? null : skipReason(env))
 
 /**
@@ -195,8 +195,8 @@ export const tabCreateArgs = (workspaceId, label, cwd) =>
 export const cwdArgs = (cwd) => (cwd ? ['--cwd', cwd] : [])
 
 /**
- * Every pane the launchers create runs an interactive shell, and `pane run` types a command into it,
- * so the shell records that line and writes it to the user's `~/.bash_history` when the pane closes.
+ * Every pane the launchers create in the herdr TUI runs an interactive shell, and `pane run` types a command into it
+ * (herdr-core passes the command as argv at creation instead), so the TUI shell records that line and writes it to the user's `~/.bash_history` when the pane closes.
  * 1,388 of the 2,000 lines Scott's history held on 2026-09-05 were seat renderers, run in the seat
  * panes cut-list C2 removed, and his own commands had scrolled off the end. The pane shell gets its
  * own HISTFILE instead: the record is kept, and kept out of his. Both creation paths carry it.
@@ -205,15 +205,16 @@ export const cwdArgs = (cwd) => (cwd ? ['--cwd', cwd] : [])
 export const SEAT_HISTFILE = () => `${os.homedir()}/.dctr_history`
 export const seatEnvArgs = () => ['--env', `HISTFILE=${SEAT_HISTFILE()}`]
 
-/** How many seats stack beside the session before the rest overflow to tabs. Scott's call,
- *  2026-08-31: six. On a 56-row terminal a full column leaves ~9 rows per seat; the seventh seat
+/** How many gate and interactive panes stack beside the session before the rest overflow to tabs. Scott's call,
+ *  2026-08-31: six. On a 56-row terminal a full column leaves ~9 rows per pane; the seventh pane
  *  and beyond keep the tab behavior. */
 export const SIDE_CAP = 6
-/** Width of the seat column: the session keeps 60% of the tab. */
+/** Width of the side column: the session keeps 60% of the tab. */
 export const SIDE_RATIO = 0.4
 
 /**
- * A live seat riding in a side pane rather than a tab. A marker without a tabId is a side seat —
+ * A marker riding in a side pane rather than a tab: a gate's, or a seat's written before cut-list C2. A marker without a
+ * tabId is a side seat —
  * no separate mode field, so the two can never disagree. The paneId requirement excludes another
  * seat's reservation ('{}', written with O_EXCL before the record): counting one would be harmless
  * for placement (it overflows to a tab early) but fatal for splitting (no paneId to split).
@@ -229,7 +230,8 @@ export const seatPlacement = (liveSeats, sessionPaneId, cap = SIDE_CAP) =>
   sessionPaneId && liveSeats.filter(isSideSeat).length < cap ? 'pane' : 'tab'
 
 /**
- * Side-seat markers whose pane the observed layout no longer carries. The marker is advisory and
+ * Markers naming a side pane (a gate's, or a seat's from before cut-list C2) whose pane the observed layout no longer
+ * carries. The marker is advisory and
  * the layout authoritative: a pane closed by hand, or a stop whose cleanup never ran, leaves a
  * marker that still counts toward the cap and — worse — becomes the split target, so the split
  * fails on pane_not_found and every later seat in the session demotes to a tab (QuoteBine,
@@ -484,8 +486,8 @@ export function codexJobMatch(records, cwd, notBefore) {
   return mine.reduce((a, b) => (Date.parse(b.createdAt) > Date.parse(a.createdAt) ? b : a))
 }
 
-/** The role a gate the launcher runs is registered under. It shares the seat markers, the cap and the
- *  lock, so a wave arriving while a gate runs stacks beside it instead of founding a second column. */
+/** The role a gate the launcher runs is registered under. Its marker sits beside the seat markers under the same
+ *  lock, so liveWork reads a running gate as live work and its pane counts against the side-column cap. */
 export const GATE_ROLE = 'gate'
 
 /**
@@ -1669,7 +1671,7 @@ export function notifyDecision(event, f = {}) {
   return pauseReason('R8')
 }
 
-// ---------------------------------------------------------------- Codex host: seats, their panes, the /clear sweep (E10)
+// ---------------------------------------------------------------- Codex host: seats, their markers, the /clear sweep (E10)
 //
 // One set of hook scripts serves both hosts (E10's ruling: never a Codex-only copy of a hook). What differs is read
 // from the payload here. Facts about Codex CLI 0.156.1 below are from the E10 probes (doctrine-skills-project,
@@ -1685,8 +1687,8 @@ export const seatTranscriptPath = (p) => p?.agent_transcript_path ||
   (hostOf(p) === 'codex' ? p?.transcript_path || null : transcriptPath(p?.transcript_path, p?.agent_id))
 
 /** Why the Codex /clear sweep stands down, or null when it runs (E10-D22, E8-D6 through E10's table). On Codex a /clear
- *  ends no session: SessionEnd fires only when the process exits (probe-clear.txt), so the ending chat's seats and gates
- *  would hold their panes and column slots through the whole new chat. The new chat's SessionStart with source clear,
+ *  ends no session: SessionEnd fires only when the process exits (probe-clear.txt), so the ending chat's gates, and any
+ *  seat marker written before cut-list C2, would hold their panes and column slots through the whole new chat. The new chat's SessionStart with source clear,
  *  which Codex fires at its first prompt, sweeps them instead. Claude Code sweeps on SessionEnd and stands down here. */
 export const clearSweepSkip = (p) => restoreSkip(p) ?? (hostOf(p) === 'codex' ? null : 'not a Codex session; Claude Code sweeps on SessionEnd')
 

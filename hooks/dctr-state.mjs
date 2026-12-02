@@ -1,8 +1,8 @@
-// doctrine — the seat hook's on-disk state and herdr call, shared with dctr-gate.mjs.
+// doctrine — the seat hook's and the launchers' on-disk state and herdr call.
 //
-// The hook (dctr-seat.mjs) and the gate runner (dctr-gate.mjs) both place panes beside one session,
-// so both must read the same markers under the same lock: a gate that placed itself without the
-// lock would found a second column the next wave never sees. Everything here is I/O; the decisions
+// The seat hook (dctr-seat.mjs) writes its markers, and the gate runner (dctr-gate.mjs) and pane launcher place
+// panes beside one session, all under one lock over one marker directory: a gate that placed itself without the
+// lock would found a second column the next one never sees. Everything here is I/O; the decisions
 // stay pure in dctr-lib.mjs so the selftests can run them with no herdr present.
 
 import fs from 'node:fs'
@@ -295,7 +295,8 @@ export function interactivePanes() {
 }
 
 /**
- * The occupants of this session's side column: its seats plus any interactive panes, both narrowed
+ * The occupants of this session's side column: its markers that name a side pane (gates, and seats from before
+ * cut-list C2) plus any interactive panes, both narrowed
  * to what the layout actually carries. Returns **null** for "I could not look", which every caller
  * must treat as a full column rather than an empty one — an unreadable marker directory and a
  * failed layout read both used to count as zero and permit another split.
