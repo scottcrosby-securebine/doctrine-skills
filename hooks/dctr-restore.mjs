@@ -15,7 +15,7 @@
 // carrying the new session id and transcript path, which the auto-cycle typer waits for before it types the resume
 // line (B5, E8-D15). It always exits 0 and calls no herdr and nothing on the network. Every reason it stood down is printed
 // to stderr and logged, so a skip and a silent success are never the same signal. The decisions are pure,
-// in dctr-lib.mjs and dctr-record.mjs; this file holds only the reads around them.
+// in the modules dctr-lib.mjs re-exports and dctr-record.mjs; this file holds only the reads around them.
 
 import fs from 'node:fs'
 import { restoreSkip, followKickoff, restoreContext, hostOf, codexUnderClaude, UNDER_CLAUDE_WHY, herdrPane } from './dctr-lib.mjs'

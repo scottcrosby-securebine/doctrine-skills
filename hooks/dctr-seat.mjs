@@ -17,7 +17,7 @@
 //                  pane, since Codex ends no session on /clear (E10-D22). The Claude Code hooks.json does
 //                  not subscribe it; the Codex install does
 //
-// The same file serves Codex CLI: hostOf() in dctr-lib.mjs reads which harness sent the payload.
+// The same file serves Codex CLI: hostOf() in dctr-codexhost.mjs reads which harness sent the payload.
 //
 // It always exits 0. A hook that fails must never fail the run it is watching: this is not a gate,
 // it cannot block a phase, it cannot reset a counter and it cannot produce a finding. Every reason

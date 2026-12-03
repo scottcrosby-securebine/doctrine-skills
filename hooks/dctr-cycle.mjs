@@ -5,7 +5,7 @@
 // `record:` line: the chain the restore hook and the gauge follow) is Open or Blocked and its last auto-cycle on/off
 // line is on; a subagent's event always stands down.
 //
-// On Stop it does what cycleDecision in dctr-lib.mjs decides, which owns the order and every condition: it appends
+// On Stop it does what cycleDecision in dctr-pauses.mjs decides, which owns the order and every condition: it appends
 // one paused line, writes nothing, or launches dctr-typer.mjs detached with the facts it needs (pausing instead when
 // the transcript it would hand the typer cannot be read). On Notification and StopFailure it appends the paused line
 // notifyDecision returns, if any; a StopFailure in a session of the run first appends its limits.log line (limitLine:
@@ -22,7 +22,7 @@
 // active, it starts the Codex watcher (dctr-watch.mjs) detached.
 //
 // Every other event past the stand-down alerts each standing pause once (standingPauses, the one pause model), after
-// the session skip (ownPauses in dctr-lib.mjs): the
+// the session skip (ownPauses in dctr-pauses.mjs): the
 // toast and the pane's systemMessage, each tracked by its own marker; while auto-cycle is active it publishes the
 // `autocycle` sidebar token (autocycleToken). With DCTR_VIEW_REQUEST_DIR set it calls herdr zero times. It always
 // exits 0.
@@ -233,7 +233,7 @@ try {
   alertPaused({ recordPath, repo: path.basename(path.resolve(projectDir)), phase: header.phase, paneId, sessionId, log })
   const shown = pauseMessageOnce(recordPath, sessionId)
   if (shown) messages.push(shown)
-  // Paused while a pause stands after the session skip (ownPauses in dctr-lib.mjs), the cycle count once none does, so a resolved
+  // Paused while a pause stands after the session skip (ownPauses in dctr-pauses.mjs), the cycle count once none does, so a resolved
   // pause stops showing paused (LB2, E8-R25).
   if (active && paneId) publishToken(paneId, autocycleToken(parseRecord(fs.readFileSync(recordPath, 'utf8')).entries, sessionStartLine(recordPath), sessionId), log)
   if (messages.length) process.stdout.write(JSON.stringify({ systemMessage: messages.join('\n') }))

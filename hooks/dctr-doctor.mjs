@@ -6,7 +6,7 @@
 // gives each host a scratch home (Codex: CODEX_HOME with herdr's integration, the doctrine install and a probe logger,
 // each trusted; Claude Code: CLAUDE_CONFIG_DIR with herdr's integration and the logger, the doctrine loaded with
 // --plugin-dir from this checkout), a fixture project whose record is Open with auto-cycle off, and drives each host
-// in a pane as doctorVerdict in dctr-lib.mjs describes. It prints one row per signal, by stable code, then the hook
+// in a pane as doctorVerdict in dctr-doctorverdict.mjs describes. It prints one row per signal, by stable code, then the hook
 // areas the drive does not exercise (DOCTOR_UNEXERCISED), then the verdict.
 //
 // Exit 0 no signal drifts (a signal the run could not observe prints `unobs` and the verdict names it), 1 drift (the

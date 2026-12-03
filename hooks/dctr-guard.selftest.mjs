@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-guard.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Clause 1 pins guardAllowed in dctr-lib.mjs, the one definition of the allowed paths, each allowed path beside a
+// Clause 1 pins guardAllowed in dctr-writeguard.mjs, the one definition of the allowed paths, each allowed path beside a
 // refused twin, and the hooks.json reader this suite uses, on planted copies and on the real file. Clause 2 drives
 // hooks/dctr-guard.mjs end to end on a fixture run, spawning it with a JSON payload on stdin and a tripwire `herdr`
 // first on PATH, some runs under a preload that makes one fs operation throw EIO or stall, or makes a judgement die or print garbage when it hits. Clause 3 proves the fixtures carry what each case needs without calling the guard.

@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-seat.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Every decision in `dctr-lib.mjs` is pure, so all of this runs with no herdr server, no codex
+// Every decision in the modules `dctr-lib.mjs` re-exports is pure, so all of this runs with no herdr server, no codex
 // plugin and no Claude Code — which is exactly what CI is. The hook and the launchers hold only I/O
 // around these functions, and that split exists so this file can exist.
 //

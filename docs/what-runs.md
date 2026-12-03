@@ -26,7 +26,7 @@ The hook set also loads one hooks module, `hooks/band/register.tsx`, the **doctr
 | `dctr-attach.py` | `dctr-pane.mjs`, in Herdr.app only | Types one text, or presses one Enter, as given on its stdin, in a session's terminal by attaching to it for about a second, then leaves. It sends nothing when the session's transcript changed while it attached. It writes nothing else. It needs python3. |
 | `dctr-watch.mjs` | `dctr-cycle.mjs`, on Codex only | Codex fires no hook for an API error, an idle session or a background command's exit. This watches for them in the session's rollout, the process tree under the Codex process and, in a herdr pane, herdr's reading of that pane, and hands the cycle hook the event Claude Code would have fired. It writes only its own lines to `hook.log`. |
 
-Four modules are only imported by the others: `dctr-lib.mjs` (the decisions), `dctr-state.mjs` (the files, locks and herdr calls), `dctr-host.mjs` (the host seam: the herdr TUI or herdr-core) and `dctr-record.mjs` (the record line parser).
+Sixteen modules are only imported by the others: the twelve that hold the decisions (`dctr-naming.mjs`, `dctr-pool.mjs`, `dctr-kickoff.mjs`, `dctr-usage.mjs`, `dctr-pauses.mjs`, `dctr-run.mjs`, `dctr-writeguard.mjs`, `dctr-typerstep.mjs`, `dctr-codexhost.mjs`, `dctr-codexinstall.mjs`, `dctr-doctorverdict.mjs` and `dctr-shell.mjs`), `dctr-lib.mjs` (which re-exports them), `dctr-state.mjs` (the files, locks and herdr calls), `dctr-host.mjs` (the host seam: the herdr TUI or herdr-core) and `dctr-record.mjs` (the record line parser).
 
 ## Scripts a skill tells a run to invoke
 

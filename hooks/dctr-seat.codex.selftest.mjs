@@ -11,7 +11,7 @@
 //   probe-clear.txt   the SessionStart payloads (startup, then clear with a new session id) around a TUI /clear
 // Paths inside the payloads are rewritten to this suite's temp directory where the hook must read the file; every
 // other field is as Codex wrote it. The two session_meta lines carry base_instructions cut to 40 characters and
-// only the fields named in hooks/dctr-lib.mjs's Codex block kept, since the originals are some 60 KB of prompt.
+// only the fields named in hooks/dctr-codexhost.mjs's Codex block kept, since the originals are some 60 KB of prompt.
 //
 // Clause 1 breaks something and the check trips, clause 2 is a known-good input that stays quiet, and clause 3
 // proves each fixture carries the property its clause depends on without calling the code under test. A

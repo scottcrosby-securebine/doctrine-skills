@@ -1,7 +1,7 @@
 // doctrine — the host seam (issue #111): the one way to `herdr`, `hc` and `herdr-app` for the seat hook's sweeps, the gate
 // launcher and the pane launcher. It runs them itself, but for the `hc attach` that types, which dctr-attach.py runs for it.
 //
-// Two hosts, one object each with the same methods, chosen by termHost (dctr-lib.mjs):
+// Two hosts, one object each with the same methods, chosen by termHost (dctr-naming.mjs):
 //
 //   herdr       the TUI multiplexer, through dctr-state.mjs's herdr(). Every argv here is the one the seat hook and
 //               the two launchers sent before the seam existed, byte for byte.

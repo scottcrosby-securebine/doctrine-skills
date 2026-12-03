@@ -2798,7 +2798,7 @@ const MUTATIONS = [
     from: "export const gateWaits = (pid1Cmdline) => path.basename(String(pid1Cmdline ?? '').split('\\0')[0]) === 'codex-linux-sandbox'",
     to: "export const gateWaits = (pid1Cmdline) => /codex/.test(String(pid1Cmdline ?? ''))" },
   // ---------------------------------------------------------------- the Codex host (E10 e10-hookport, seat III)
-  // Each reverts one behaviour the Codex port added, in dctr-lib.mjs's Codex section or in a hook's Codex branch; the
+  // Each reverts one behaviour the Codex port added, in a Codex section of the modules dctr-lib.mjs re-exports or in a hook's Codex branch; the
   // suites that pin them are dctr-codex.seams.selftest.mjs (pure, on real captures) and dctr-codex.hooks.selftest.mjs (end to end).
   { name: 'every payload reads as Claude Code, so no Codex branch is ever taken (S3)', file: 'dctr-codexhost.mjs',
     clause: 'clause 1a — hostOf: a payload whose transcript_path is a rollout- file is codex',

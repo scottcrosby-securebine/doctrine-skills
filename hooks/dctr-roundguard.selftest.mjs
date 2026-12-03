@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-roundguard.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Clause 1 pins roundGuardDecision in dctr-lib.mjs: each refusal case beside its known-good twin. Clause 2 drives
+// Clause 1 pins roundGuardDecision in dctr-shell.mjs: each refusal case beside its known-good twin. Clause 2 drives
 // hooks/dctr-roundguard.mjs end to end with a tripwire `herdr` first on PATH and a scratch TMPDIR. Clause 3 proves
 // fixtures without calling the decision or the hook; each clause's label says what it proves. The one coverage
 // guarantee: TABLES lists the fixture tables, every clause-3 proof obtains its fixture through prove(), and

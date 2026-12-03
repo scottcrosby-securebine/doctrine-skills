@@ -8,7 +8,7 @@
 // `<autocycle dir>/<session>.<key>.claim` and writes its pid into it, ending with nothing sent when the claim is
 // already taken (one launch per record state, RB3-1). It sends no /clear, and waits with no time limit, while any
 // other claim on its pane is held, a sender's or the lane watcher's (D148). Then it loops: each poll it gathers what typerStep in
-// dctr-lib.mjs needs (the record, the stop file, herdr's pane reading, the restore file, the transcripts) and does what
+// dctr-typerstep.mjs needs (the record, the stop file, herdr's pane reading, the restore file, the transcripts) and does what
 // typerStep decides, which decides every step: wait, abort with nothing written, pause, send /clear, send the resume
 // line (RESUME_LINE, the /doctrine:doctrine-resume command) or confirm the new session's first turn. The typer itself
 // pauses with R17 when a send fails and on an unexpected error. It appends `auto-cycle: cycle <n> tree <hash>` once,
@@ -121,7 +121,7 @@ try {
     if ((stage === 'resume' || (codex && stage === 'confirm')) && !restore) { restore = readRestore(); if (restore) restoreSeen = now }
     // Since the claim means after the key line the Stop computed at launch (claimKey, its latest auto-cycle line after the session skip), never
     // after a fresh read, so a pause written between the Stop and this typer's start still stops it (RB8-1), after the
-    // session skip (pausedSinceClaim in dctr-lib.mjs).
+    // session skip (pausedSinceClaim in dctr-pauses.mjs).
     // Read after the restore file, so the poll that first finds the new session counts its pauses as that session's.
     const pausedSinceClaim = pausedSinceClaimOf(rec.entries, a.keyLine, [a.session, restore?.session].filter(Boolean))
     const pane = active && !stopRepo && !pausedSinceClaim ? readPane() : null
@@ -156,7 +156,7 @@ try {
     if (step.act === 'wait') { sleepMs(times.poll); now += times.poll; continue }
     // An abort writes nothing because its stop is already recorded: the user's own off line, a state line no longer
     // Open or Blocked (with or without a stop file), or a paused line written since the claim that the session skip
-    // leaves (pausedSinceClaim in dctr-lib.mjs). A confirm is success.
+    // leaves (pausedSinceClaim in dctr-pauses.mjs). A confirm is success.
     // Every other stop is a pause: R1 for a stop file on a record still active, R14 to R18 for a failure (RN3-3, RB4-1).
     if (step.act === 'abort' || step.act === 'confirm') { log(`${step.act}: ${step.reason}`); process.exit(0) }
     if (step.act === 'pause') pausing(step.reason)
