@@ -1,7 +1,6 @@
 // Seat, pane and herdr naming, placement and the launchers' argument lists.
 // Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
 import os from 'node:os'
-import { TOKEN_TTL_MS } from './dctr-pool.mjs'
 
 /** Prefix that marks everything doctrine owns. Scott's term; do not paraphrase it. */
 export const PREFIX = 'dctr'
@@ -234,6 +233,12 @@ export function staleSideSeats(liveSeats, layoutPanes) {
   const live = new Set(layoutPanes.map((p) => p.pane_id))
   return liveSeats.filter((s) => isSideSeat(s) && !live.has(s.paneId))
 }
+
+/** How long a run's sidebar tokens live without a refresh (issue #19). Each per-round record write
+ *  republishes them, so a live run never blinks out; a run that dies stops writing and its row
+ *  clears itself within the hour instead of sitting stale forever. An hour rather than the ten
+ *  minutes the issue's probe used, because a single wave can outlast ten minutes between writes. */
+export const TOKEN_TTL_MS = 3600000
 
 /**
  * The report-metadata call that publishes doctrine's round and gate counters as sidebar tokens

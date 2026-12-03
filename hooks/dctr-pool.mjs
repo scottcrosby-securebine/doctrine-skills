@@ -1,10 +1,6 @@
 // The mutation runner's harness: anchors, shards, suite outcomes, the ordered pool and its progress line.
 // Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
 
-/** How long a run's sidebar tokens live without a refresh (issue #19). Each per-round record write
- *  republishes them, so a live run never blinks out; a run that dies stops writing and its row
- *  clears itself within the hour instead of sitting stale forever. An hour rather than the ten
- *  minutes the issue's probe used, because a single wave can outlast ten minutes between writes. */
 /**
  * How many of `expected` results a pool never produced. The mutation gate's own guard against the
  * defect it exists to catch, one level up: a pool that silently runs nothing leaves every slot
@@ -93,8 +89,6 @@ export const baselineReport = (suite, first, again) => {
   return [`  FAIL baseline ${suite} — every suite must pass before any mutation means anything; ${alone}:`,
     ...failLines(first.out).map((l) => `      · ${l}`), ...(again.code === 0 ? [] : failLines(again.out).map((l) => `      · alone: ${l}`))]
 }
-
-export const TOKEN_TTL_MS = 3600000
 
 /** How often a long run reports where it is (user ruling, 2026-09-07: a long gate must show where it
  *  is). Two users: the launcher re-names its pane with elapsed time, and the mutation gate prints a
