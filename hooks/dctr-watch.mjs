@@ -10,7 +10,7 @@
 // none). Each poll it reads the rollout, herdr's agent_status and agent_session, once the turn has ended the process
 // listing for codexBackground, and, for the background work's exit, what this turn's Stop itself
 // persisted about waiting (stopHeldFile), never the rollout's state at the turn end, which Codex writes only after the
-// Stop returns (E10H-R2-B2). It does what watchStep in dctr-lib.mjs decides: wait, exit, or hand dctr-cycle.mjs the event Claude
+// Stop returns (E10H-R2-B2). It does what watchStep in dctr-codexhost.mjs decides: wait, exit, or hand dctr-cycle.mjs the event Claude
 // Code would have fired, as that event's payload on stdin, so the hook's own decisions (notifyDecision, cycleDecision)
 // judge it exactly as they judge a real one. A turn whose provider stops answering never ends, so once the rollout
 // has not been written for WATCH_TIMES.stall while the turn is unfinished it hands on a StopFailure naming the stall

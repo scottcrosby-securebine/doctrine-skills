@@ -22,7 +22,7 @@
 // the rollout has no window yet. The load is the transcript's FIRST main-thread usage reading, the resume load,
 // a rollout's first token_count with input on Codex. The tier
 // is read as the gauge reads it (`resolveTier`: a number, `<n>%` or `default`), and any error it reports refuses, its
-// floor raise included. The arithmetic is `capacityDecision` in dctr-lib.mjs. It reads the transcript once and the
+// floor raise included. The arithmetic is `capacityDecision` in dctr-usage.mjs. It reads the transcript once and the
 // bridge file, and calls nothing else.
 //
 // start (E15-SK10) starts the run's orchestrator session from a session with no DCTR_ROLE, inside herdr, in a repo

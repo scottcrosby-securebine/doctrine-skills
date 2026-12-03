@@ -7,12 +7,12 @@
 // through every symlink, component by component, one whose target is gone included) under /tmp or the temp directory
 // (each also by its real path), which die with the session. Where the command's cds leave its base unknown, the
 // record is not read and the incoming text is judged against the call's cwd. A Bash command is read through lexShell
-// in dctr-lib.mjs, the one pass over its shell syntax. The refusal is a PreToolUse deny whose reason reaches the
+// in dctr-shell.mjs, the one pass over its shell syntax. The refusal is a PreToolUse deny whose reason reaches the
 // orchestrator before the line exists, and it fires once per round per record per session: the latch file
 // `roundguard.json` in the session's own state directory (dctr-state.mjs stateDir, the seat hook's) holds the refusal,
 // so an identical retry goes through. A latch that cannot be read or written allows the call. A fixed directory
 // shared under /tmp would let another local user pre-create it or plant a symlink. Every decision is
-// roundGuardDecision in dctr-lib.mjs; this file reads the payload, the record and the latch.
+// roundGuardDecision in dctr-shell.mjs; this file reads the payload, the record and the latch.
 //
 // It stands down exactly where dctr-token.mjs does (a contained session, outside herdr, no HERDR_PANE_ID), because a
 // publish that cannot happen is not missing, and it calls no herdr. Any error allows the call: a guard over a

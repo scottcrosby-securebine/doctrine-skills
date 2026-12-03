@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-orchestrate.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Clause 1 pins `capacityDecision` in dctr-lib.mjs on the seven cases E15-D51 names, the margin read from
+// Clause 1 pins `capacityDecision` in dctr-usage.mjs on the seven cases E15-D51 names, the margin read from
 // HANDOFF_COST_TOKENS. Clause 2 runs the command on fixture transcripts: the window from the host's own reading, a
 // Claude Code session's bridge file or a Codex rollout's model_context_window, refused as unknown where there is none,
 // the load from the first usage reading (E15-D209), and the refusals that are not arithmetic. Clause 3 proves the

@@ -14,7 +14,7 @@ const absolute = (p: string) => /^(?:[a-zA-Z]:)?[\\/]/.test(p)
 /** `read(path)` resolves a file's text, or null when it cannot be read. */
 export type Read = (path: string) => Promise<string | null>
 
-/** The chain the restore hook follows (followKickoff in dctr-lib.mjs): SESSION_MEMORY.md under `root`, its kickoff's
+/** The chain the restore hook follows (followKickoff in dctr-kickoff.mjs): SESSION_MEMORY.md under `root`, its kickoff's
  *  handoff, that handoff's `record:` line resolved absolute, else under `root`, else under its parent. Null where it
  *  stops. */
 export async function followChain(root: string, read: Read): Promise<{ phase: string; recordText: string } | null> {

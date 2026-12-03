@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-typer.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Clause 1 pins typerStep in dctr-lib.mjs, one observation at a time. Clause 2 drives hooks/dctr-typer.mjs end to
+// Clause 1 pins typerStep in dctr-typerstep.mjs, one observation at a time. Clause 2 drives hooks/dctr-typer.mjs end to
 // end with a `herdr` PATH shim that logs every call and plays a scripted pane: its session, status and focus, what
 // /clear does (a restore file written, none, or a stale one) and whether the new session replies to the resume
 // line. Each E8-D15 Check case asserts its sends (/clear, resume). The shim never reaches a herdr server. Clause 3

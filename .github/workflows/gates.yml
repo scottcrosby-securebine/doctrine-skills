@@ -72,7 +72,7 @@ jobs:
         run: node tools/brief-registry.mjs --selftest
 
       - name: herdr seat hook tamper test
-        # Every decision in hooks/dctr-lib.mjs is pure, so this needs no herdr server, no codex
+        # Every decision in the modules hooks/dctr-lib.mjs re-exports is pure, so this needs no herdr server, no codex
         # plugin and no Claude Code. What it cannot cover is the live path: the first real run
         # found a defect nineteen passing clauses did not, and clause 1m exists because of it.
         run: node hooks/dctr-seat.selftest.mjs
@@ -109,7 +109,7 @@ jobs:
         run: node hooks/dctr-host.selftest.mjs
 
       - name: orchestrator capacity command tamper test
-        # The capacity arithmetic in dctr-lib.mjs on the cases E15-D51 names, and the command on fixture
+        # The capacity arithmetic in dctr-usage.mjs on the cases E15-D51 names, and the command on fixture
         # transcripts for the window it derives and the first usage reading it loads. Pure node.
         run: node hooks/dctr-orchestrate.selftest.mjs
 

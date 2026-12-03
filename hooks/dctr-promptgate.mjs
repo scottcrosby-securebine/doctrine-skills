@@ -1,12 +1,12 @@
 // doctrine — the auto-cycle prompt gate (E10 S1, D19, D28, D41).
 //
-// UserPromptSubmit on both hosts (hooks.json, and CODEX_HOOKS in dctr-lib.mjs), beside dctr-cycle.mjs. A payload that
+// UserPromptSubmit on both hosts (hooks.json, and CODEX_HOOKS in dctr-codexinstall.mjs), beside dctr-cycle.mjs. A payload that
 // does not carry RESUME_MARK, neither in its text nor in any string once decoded (carriesMark: a JSON escape can hide
 // it from the text), is never touched: the gate prints nothing and exits 0 before it imports anything but node's own
 // modules. A marked payload whose `prompt` is not a string is blocked. A marked prompt passes only when this pane's restore file names the
 // payload's session_id, so the auto-cycle's resume line runs only in the session its /clear started; otherwise the gate
 // prints a block naming the auto-cycle and writes the pane's gated marker, which the typer reads as the /clear not
-// taking. promptGate in dctr-lib.mjs owns that decision.
+// taking. promptGate in dctr-pauses.mjs owns that decision.
 //
 // It fails closed for a marked prompt: everything past the marker check, the imports included, runs inside one catch
 // that prints the block. Both hosts let a prompt through when a hook exits non-zero, prints malformed JSON or times

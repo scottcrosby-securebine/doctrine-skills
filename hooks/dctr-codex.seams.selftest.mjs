@@ -1,4 +1,4 @@
-// Behavioral tamper test for the Codex host's pure seams in dctr-lib.mjs (E10 e10-hookport, seams S1, S4, S5 and
+// Behavioral tamper test for the Codex host's pure seams in dctr-codexhost.mjs (E10 e10-hookport, seams S1, S4, S5 and
 // the watcher and typer decisions built on them), per CLAUDE.md's three clauses.
 //
 //   node hooks/dctr-codex.seams.selftest.mjs      exit 0 all clauses passed, 1 otherwise

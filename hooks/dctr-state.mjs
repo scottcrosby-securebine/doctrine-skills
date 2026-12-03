@@ -3,7 +3,7 @@
 // The seat hook (dctr-seat.mjs) writes its markers, and the gate runner (dctr-gate.mjs) and pane launcher place
 // panes beside one session, all under one lock over one marker directory: a gate that placed itself without the
 // lock would found a second column the next one never sees. Everything here is I/O; the decisions
-// stay pure in dctr-lib.mjs so the selftests can run them with no herdr present.
+// stay pure in the modules dctr-lib.mjs re-exports so the selftests can run them with no herdr present.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -860,7 +860,7 @@ export function appendRecordLine(recordPath, line) {
  *  hook's session (pausedLine), unless a standing pause names the same pause, or,
  *  for the idle pause, unless any pause stands (pauseStands, E8-D18, E8-R27, E8-R28). Given the hook's session, an
  *  R7, R8 or R9 line from before that session's latest turn end does not count (E8-R29, E8-R31), and the session skip
- *  (ownPauses in dctr-lib.mjs) applies; the typer passes none, so its
+ *  (ownPauses in dctr-pauses.mjs) applies; the typer passes none, so its
  *  pauses keep the plain rule. Never a state line: the record's last state line is left as it was. `{ written }`. */
 export function appendPaused(recordPath, reason, sessionId = null) {
   if (pauseStands(parseRecord(fs.readFileSync(recordPath, 'utf8')).entries, sessionStartLine(recordPath), reason, sessionId ? turnEndLine(sessionId, recordPath) : 0, sessionId)) return { written: false }
@@ -886,8 +886,8 @@ const pauseMarker = (kind, recordPath, line) =>
   path.join(autoCycleDir(), `${kind}-${recordHash(recordPath)}-${line}`)
 
 /**
- * Raise the toast once for each of the record's standing pauses (standingPauses in dctr-lib.mjs, B3, E8-D26),
- * after the session skip (ownPauses in dctr-lib.mjs), and publish the paused token naming the last of them. Each line's alerted marker is taken
+ * Raise the toast once for each of the record's standing pauses (standingPauses in dctr-pauses.mjs, B3, E8-D26),
+ * after the session skip (ownPauses in dctr-pauses.mjs), and publish the paused token naming the last of them. Each line's alerted marker is taken
  * first, exclusively, and outlives the session, so a later session, a concurrent hook or the typer never raises
  * that line again (F2). herdr is called only given a pane: the hook passes none in a contained session, which is the
  * one guard keeping herdr out of it. True when this call raised any.
@@ -909,7 +909,7 @@ export function alertPaused({ recordPath, repo, phase, paneId, sessionId = null,
 /**
  * The pane message for each standing pause not yet shown (E8-R23), one line each: `doctrine auto-cycle paused:
  * <reason>. <what to do>`, which the Stop, Notification or StopFailure hook prints as a systemMessage, the first of
- * them to run after the line is written in a session the session skip (ownPauses in dctr-lib.mjs) leaves it to. Its own marker, apart from the toast's: the detached typer raises the toast
+ * them to run after the line is written in a session the session skip (ownPauses in dctr-pauses.mjs) leaves it to. Its own marker, apart from the toast's: the detached typer raises the toast
  * and has no pane output of its own, so one marker for both left its pauses with no pane message (SP1). Null when
  * there is nothing to print.
  */
@@ -942,7 +942,7 @@ export function liveWork(sessionId, inFlight = null, cwd = null) {
 }
 
 /**
- * Every process on the host as codexAncestor and codexBackground in dctr-lib.mjs read them (E10H-R3-B4): pid, ppid,
+ * Every process on the host as codexAncestor and codexBackground in dctr-codexhost.mjs read them (E10H-R3-B4): pid, ppid,
  * state and start time from /proc/<pid>/stat, argv0 from its cmdline, and `session`, the CODEX_SESSION_ID in its
  * environment: '' when it has none, null when the environment cannot be read. A process that exits mid-read is left
  * out, as it is gone. With no /proc on macOS it reads ps instead (psProcs); elsewhere without /proc, `{ error }`.

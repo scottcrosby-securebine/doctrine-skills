@@ -29,7 +29,7 @@
 //   deadline <role> <seat> line <n>  a seat past the deadline of its wave line, record line n, whose handle file did not
 //                                grow between two polls
 //   pause <role> line <n> <reason>  a record newly showing a standing pause, at record line n: an auto-cycle paused
-//                                line the session skip (ownPauses in dctr-lib.mjs) leaves for the role's last read session, a Blocked
+//                                line the session skip (ownPauses in dctr-pauses.mjs) leaves for the role's last read session, a Blocked
 //                                state, an unanswered question or an alarm with no ruling after it
 //   ready <role> <session> <at>  a last assistant message, timestamped at, ending with the ready line for longer than
 //                                READY_LIMIT_MS, with no cycle line since the poll that first saw it
@@ -209,7 +209,7 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
   function standing(role, entries, paneSessionId) {
     // Each pause is named by the record line that stands for it, so a new pause with the same reason is a new event.
     const now = new Set(), idle = new Set(), last = (pred) => entries.filter(pred).at(-1)?.line
-    // The session skip (ownPauses in dctr-lib.mjs), for the role's last read session. An idle stop (R8) waits on nobody.
+    // The session skip (ownPauses in dctr-pauses.mjs), for the role's last read session. An idle stop (R8) waits on nobody.
     for (const p of ownPauses(standingPauses(entries), paneSessionId)) {
       const t = `pause ${role} line ${p.line} auto-cycle paused: ${p.reason}`
       now.add(t); if (pauseCode(p.reason) === 'R8') idle.add(t)

@@ -2,7 +2,7 @@
 //
 //   node hooks/dctr-gauge.selftest.mjs      exit 0 all clauses passed, 1 otherwise
 //
-// Clause 1 pins the pure decisions in dctr-lib.mjs on hand-built transcripts and tiers. Clause 2 drives
+// Clause 1 pins the pure decisions in dctr-usage.mjs and dctr-pauses.mjs on hand-built transcripts and tiers. Clause 2 drives
 // hooks/dctr-gauge.mjs end to end over fixture trees (memory file, handoff, record, transcript, bridge file)
 // with a tripwire `herdr` first on PATH: the hook must never exec one (SC1). Clause 3 proves the fixtures carry
 // what those clauses rest on without calling the gauge.

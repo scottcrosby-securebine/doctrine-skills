@@ -9,7 +9,7 @@ per CLAUDE.md, internal review history does not ship.
 
 ## Open
 
-**Moving a gate's pane can leak it** ([#100](https://github.com/scottcrosby-securebine/doctrine-skills/issues/100)). When the gate launcher places a gate it drops the marker of every side pane whose pane is not in the session tab's layout (`staleSideSeats` in `hooks/dctr-lib.mjs`), without asking herdr whether the pane still exists elsewhere. A gate pane you move to another tab therefore loses its marker on the next placement, and one its gate left open because you were reading it stays open until you close it. Until it is fixed, leave gate panes where the launcher put them.
+**Moving a gate's pane can leak it** ([#100](https://github.com/scottcrosby-securebine/doctrine-skills/issues/100)). When the gate launcher places a gate it drops the marker of every side pane whose pane is not in the session tab's layout (`staleSideSeats` in `hooks/dctr-naming.mjs`), without asking herdr whether the pane still exists elsewhere. A gate pane you move to another tab therefore loses its marker on the next placement, and one its gate left open because you were reading it stays open until you close it. Until it is fixed, leave gate panes where the launcher put them.
 
 **`dctr-project.mjs board` overwrites whatever `board.md` is** ([#101](https://github.com/scottcrosby-securebine/doctrine-skills/issues/101)). It writes `<Records>/board.md` whole and unconditionally, so a phase record of that name would be replaced, and a `board.md` that is a symlink has its target overwritten, which can lie outside the records folder. No record is named `board.md` today, since records are date-prefixed.
 

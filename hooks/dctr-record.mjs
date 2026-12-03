@@ -115,7 +115,7 @@ export function parseRecord(text) {
 }
 
 // The kickoff chain's readers (doctrine-backup's kickoff line, a handoff's header lines, the state a live phase
-// reads), here rather than in dctr-lib.mjs so the band, a hooks module that cannot import node:*, reads with them too.
+// reads), here rather than in dctr-kickoff.mjs so the band, a hooks module that cannot import node:*, reads with them too.
 
 /** The `handoff:` path from the first line of `## Next Session Kickoff` that has the machine shape
  *  `handoff: <path> | state: <word>` (doctrine-backup), backticks stripped, or null for `none`, for no
@@ -167,7 +167,7 @@ export const SECTION_LINE = /^## (.+)$/
 
 /** The header of a project or epic file: its `# ` title and the `<Key>: <value>` lines above the first `## ` section,
  *  each with its 1-based line, a repeated key keeping its last. The one reader of those lines, used by
- *  dctr-project.mjs's parseDoc and dctr-lib.mjs's runRoot, so the two never name different Records. */
+ *  dctr-project.mjs's parseDoc and dctr-run.mjs's runRoot, so the two never name different Records. */
 export function docHeader(text) {
   const head = { title: null, headers: Object.create(null) }
   const lines = String(text).split('\n')

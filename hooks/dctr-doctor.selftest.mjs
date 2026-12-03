@@ -1,4 +1,4 @@
-// Three-clause tamper test for the doctor's verdict (doctorVerdict in dctr-lib.mjs, E10 S12), on observations the
+// Three-clause tamper test for the doctor's verdict (doctorVerdict in dctr-doctorverdict.mjs, E10 S12), on observations the
 // doctor captured from live runs on both hosts (dctr-doctor.fixtures.json, written by `dctr-doctor.mjs --save`). No
 // live host: each tamper edits one captured fact the way a host update would move it. The same three clauses cover
 // the summary the doctor prints, the scan of hooks/ and skills/ for account identifiers with the redaction --save

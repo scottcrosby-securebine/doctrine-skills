@@ -1,6 +1,6 @@
 // doctrine — context gauge hook (E8-D4, E8-D21, E8-D10, E8-D11).
 //
-// PostToolBatch, no matcher, in hooks.json. While auto-cycle is active (autoCycleActive in dctr-lib.mjs: the record
+// PostToolBatch, no matcher, in hooks.json. While auto-cycle is active (autoCycleActive in dctr-pauses.mjs: the record
 // Open or Blocked, its last auto-cycle on/off line on, and no `.doctrine/auto-cycle.stop` in the session's repo or
 // the record's, U4), it reads how much of the context window the main session has used and,
 // the first time that reaches the tier, hands the session the warning as facts, appends
@@ -12,7 +12,7 @@
 //
 // A seat's batch stands down before anything is read or written (E8-D21). It always exits 0 and calls no herdr
 // and nothing on the network (SC1). Every reason it stood down goes to stderr and the session's hook.log. The
-// decisions are pure, in dctr-lib.mjs and dctr-record.mjs; this file holds the reads and writes around them and the
+// decisions are pure, in the modules dctr-lib.mjs re-exports and dctr-record.mjs; this file holds the reads and writes around them and the
 // facts read straight off the record and the latch that those decisions take as input.
 
 import fs from 'node:fs'

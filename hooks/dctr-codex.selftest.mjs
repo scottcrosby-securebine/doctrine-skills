@@ -236,6 +236,8 @@ const run = (args, env = {}) => {
   return spawnSync('node', [cli, ...args], { encoding: 'utf8', env: e })
 }
 const first = run(['install', '--codex-home', home])
+// The installed shim imports every module the library now lives in, so loading it in a fresh process is what shows the copy runs.
+const loads1 = spawnSync('node', ['--input-type=module', '-e', 'await import(process.argv[1])', path.join(hookDirFor(home), 'dctr-lib.mjs')], { encoding: 'utf8' })
 const after1 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
 const second = run(['install', '--codex-home', home])
 const after2 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
@@ -244,8 +246,8 @@ const parsed1 = JSON.parse(after1.hooks)
 
 clause('clause 2d — the command exits 0 and copies the hooks directory under CODEX_HOME, runnable from there',
   first.status === 0 && ['dctr-seat.mjs', 'dctr-restore.mjs', 'dctr-gauge.mjs', 'dctr-cycle.mjs', 'dctr-typer.mjs', 'dctr-lib.mjs', 'dctr-state.mjs', 'dctr-record.mjs']
-    .every((f) => fs.existsSync(path.join(hd, f))) && Buffer.compare(fs.readFileSync(path.join(hd, 'dctr-lib.mjs')), fs.readFileSync(path.join(import.meta.dirname, 'dctr-lib.mjs'))) === 0,
-  `status ${first.status} out ${first.stdout} err ${first.stderr}`)
+    .every((f) => fs.existsSync(path.join(hd, f))) && Buffer.compare(fs.readFileSync(path.join(hd, 'dctr-lib.mjs')), fs.readFileSync(path.join(import.meta.dirname, 'dctr-lib.mjs'))) === 0 && loads1.status === 0,
+  `status ${first.status} out ${first.stdout} err ${first.stderr} load ${loads1.status} ${loads1.stderr}`)
 const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node '${hd}/${script}'|${timeout}`)
 const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => h.command.includes(hd)))
   .map((g) => `${ev}|${g.matcher || ''}|${g.hooks[0].command}|${g.hooks[0].timeout}`))

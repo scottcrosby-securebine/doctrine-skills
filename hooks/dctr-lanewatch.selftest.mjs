@@ -341,7 +341,7 @@ clause('clause 2o — each unwoken, unfinished and no-agent skip line naming the
 
 // E15-D214: the pane only through laneOf.
 const copy = path.join(tmp, 'copy'); fs.cpSync(import.meta.dirname, copy, { recursive: true })
-const libCopy = path.join(copy, 'dctr-lib.mjs'), lib = fs.readFileSync(libCopy, 'utf8')
+const libCopy = path.join(copy, 'dctr-run.mjs'), lib = fs.readFileSync(libCopy, 'utf8')
 const READER = 'found = { time: m[1], caller: m[2], role: r, pane, worktree'
 fs.writeFileSync(libCopy, lib.replace(READER, "found = { time: m[1], caller: m[2], role: r, pane: r === 'a' ? 'w7:p7' : pane, worktree"))
 const viaReader = fixture({ a: { pane: 'w1:p1' } })

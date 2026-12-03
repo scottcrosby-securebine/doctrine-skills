@@ -3,7 +3,7 @@
 // PreToolUse, matcher `Write|Edit|MultiEdit|NotebookEdit` in hooks.json, its own group. It acts only in a session whose
 // DCTR_ROLE is `orchestrator` (runRole's reading, made here before the library loads), and it does not stand down on agent_id, so it covers the orchestrator's seats,
 // which inherit that environment wherever their working tree is. There it allows a Write, Edit, MultiEdit or NotebookEdit
-// only to a path guardAllowed in dctr-lib.mjs allows, judged where the path really lies (guardReal), against the context
+// only to a path guardAllowed in dctr-writeguard.mjs allows, judged where the path really lies (guardReal), against the context
 // guardContext reads from the run; it refuses every other one with the PreToolUse deny shape and, where the run resolves
 // (a context error after that included) and the call names its path, appends one line `<ISO 8601 UTC time> <tool> <path>` to <run>/guard.log, the path as the
 // call gave it, made absolute against its cwd and never normalized, a backslash written \\, LF \n and CR \r. It keeps no latch, so an identical retry is

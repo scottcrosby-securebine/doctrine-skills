@@ -8,7 +8,7 @@
 // it and says so);
 // clause 2 confirms create, reset, archive and remove do what the seams say, the launch line and the restore-hook and
 // prompt-gate chain a create sets up included; clause 3 proves the fixtures carry what those clauses rest on without
-// running dctr-lane.mjs. laneOf, the pure lane.log reader in dctr-lib.mjs, is pinned here too.
+// running dctr-lane.mjs. laneOf, the pure lane.log reader in dctr-run.mjs, is pinned here too.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a clause means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
