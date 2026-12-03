@@ -1,19 +1,5 @@
-// Shared decisions for doctrine's hooks: the herdr seat visibility (issue #17), the restore hook's kickoff chain
-// (E8-D1) and the context gauge (E8-D4, E8-D10, E8-D11).
-//
-// Everything here is a pure function of a hook payload plus observed state. No herdr, no clock, and no
-// filesystem outside the functions named here. That is what lets `dctr-seat.selftest.mjs` cover the whole of it with
-// fixtures on a machine that has neither herdr nor a codex plugin, which is what CI is. The functions that read the
-// filesystem are runRoot, which looks for `.git` and reads the project file because callers must reach it with no
-// arguments (E15-D94), and the write guard's presentStrict, guardSpell, ignoresCase, guardReal, guardRun and
-// guardContext, which test presence, walk a path's links, spell it through realpath, read the volume's case, decide the
-// folder a refusal is logged in (through runRoot, lstat, realpath, ignoresCase and followLinks) and read the run, its
-// checkout and the kickoff chain. None of them starts a process.
-//
-// The I/O lives in `dctr-seat.mjs` (the seat marker hook), `dctr-gate.mjs`
-// (the long-check launcher) and `dctr-state.mjs` (the markers, lock, log and herdr call they share).
-//
-// The code now lives in the modules below; this file re-exports exactly the names it exported (e20-split).
+// Re-exports, under their old names, what this file exported before e20-split moved its code into the modules
+// named below. Importers still use this file until their unit phase repoints them; the last of those deletes it.
 
 export { AGENT_NAME_RE, CODEX_ROLE, GATE_ROLE, ID_RE, MAX_SEAT_INDEX, PREFIX, SEAT_HISTFILE, SELF_PANE, SIDE_CAP, SIDE_RATIO, agentName, codexJobMatch, codexTerminal, cwdArgs, errorLabel, exitLine, gateRunCommand, herdrPane, isSeatEvent, isSideSeat, metadataTokenArgs, movedGateName, movedGateVerdict, nextIndex, notSeatReason, paneToken, parseHerdr, placeSkipReason, seatEnvArgs, seatPlacement, shq, skipReason, slug, splitPaneArgs, splitTarget, staleSideSeats, stopAction, sweepAction, tabCreateArgs, tabLabel, termHost, transcriptPath } from './dctr-naming.mjs'
 export { ELAPSED_MS, TOKEN_TTL_MS, anchorCount, anchorVerdict, baselineReport, elapsedLabel, failLines, mapPool, poolShortfall, progressLine, shardOf, suiteOutcome } from './dctr-pool.mjs'
