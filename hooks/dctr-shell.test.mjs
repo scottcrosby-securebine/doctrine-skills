@@ -102,35 +102,35 @@ const fakeFs = ({ links, exists = [] }) => ({
   readlink: (p) => links[p],
 })
 
-test('notThere is true for ENOENT and ENOTDIR only, not for another ENO code', () => {
+test('notThere is true for ENOENT and ENOTDIR, and false for EIO, EACCES, ENOSPC, an Error with no code, null and undefined', () => {
   assert.equal(notThere(errno('ENOENT')), true)
   assert.equal(notThere(errno('ENOTDIR')), true)
   for (const e of [errno('EIO'), errno('EACCES'), errno('ENOSPC'), new Error('x'), null, undefined]) assert.equal(notThere(e), false)
 })
 
-test('lexShell drops a # comment to the end of its line, a ; inside it included, and keeps a # inside a word', () => {
+test('lexShell drops the comment in echo a # b; c up to its newline, the ; in it included, and keeps the # in echo a#b', () => {
   assert.deepEqual(lexShell('echo a # b; c\nd'), { segments: [['echo', 'a'], ['d']], payloads: [], redirects: [] })
   assert.deepEqual(lexShell('echo a#b').segments, [['echo', 'a#b']])
 })
 
-test('lexShell reads a single-quoted string as part of one word and its text as a payload', () => {
+test("lexShell reads 'a; b'x and pre'fix' as one word each and '' as an empty word, each quoted text a payload, and splits an unquoted echo a; b at the ;", () => {
   assert.deepEqual(lexShell("echo 'a; b'x | c"), { segments: [['echo', 'a; bx'], ['c']], payloads: ['a; b'], redirects: [] })
   assert.deepEqual(lexShell('echo a; b').segments, [['echo', 'a'], ['b']])
   assert.deepEqual(lexShell("echo pre'fix' '' tail"), { segments: [['echo', 'prefix', '', 'tail']], payloads: ['fix', ''], redirects: [] })
 })
 
-test('lexShell reads a double-quoted string as one word, a $(...) inside it whole, and its text as a payload', () => {
+test('lexShell reads "a; b $(c "d")" as one word with its $(...) whole and "" as an empty word, each text a payload, and r.md as the >> target', () => {
   assert.deepEqual(lexShell('echo "a; b $(c "d")" >> r.md'),
     { segments: [['echo', 'a; b $(c "d")', '>>', 'r.md']], payloads: ['a; b $(c "d")'], redirects: [{ path: 'r.md', seg: 0 }] })
   assert.deepEqual(lexShell('echo "" x'), { segments: [['echo', '', 'x']], payloads: [''], redirects: [] })
 })
 
-test('lexShell decodes \\n and \\t in a payload as printf and echo -e write them, and leaves the word as written', () => {
+test('lexShell decodes \\n and \\t in a single-quoted printf payload and a double-quoted echo -e payload, and leaves each word as written', () => {
   assert.deepEqual(lexShell("printf 'a\\nb\\tc'"), { segments: [['printf', 'a\\nb\\tc']], payloads: ['a\nb\tc'], redirects: [] })
   assert.deepEqual(lexShell('echo -e "d\\ne\\tf"'), { segments: [['echo', '-e', 'd\\ne\\tf']], payloads: ['d\ne\tf'], redirects: [] })
 })
 
-test('lexShell reads a heredoc body as a payload, never as code', () => {
+test('lexShell reads node x; y in a quoted-delimiter heredoc body as a payload and no segment, with r.md as the >> target and next as the following segment', () => {
   assert.deepEqual(lexShell("cat >> r.md <<'EOF'\nnode x; y\nEOF\nnext"),
     { segments: [['cat', '>>', 'r.md', '<<', 'EOF'], ['next']], payloads: ['node x; y'], redirects: [{ path: 'r.md', seg: 0 }] })
 })
@@ -139,14 +139,14 @@ test('lexShell unescapes \\\\, \\$ and \\` in an unquoted heredoc body', () => {
   assert.deepEqual(lexShell('cat <<EOF\nGate: \\`/tmp/x/r3.out\\` \\$HOME \\\\\nEOF').payloads, ['Gate: `/tmp/x/r3.out` $HOME \\'])
 })
 
-test('lexShell ends a heredoc body at its delimiter in each form tested here: with a dash quoted or not, double-quoted, a backslash in an unquoted one, <<- with a tab-indented terminator, and not on a line that only starts with it', () => {
+test('lexShell ends a heredoc body at its delimiter for each row of HEREDOCS: END-RECORD quoted and unquoted, "EOF", E\\OF, a two-line body, <<- with a tab-indented terminator, and not at the line EOF.extra', () => {
   for (const [name, h] of rows(HEREDOCS)) {
     const l = lexShell(h.cmd)
     assert.deepEqual({ segments: l.segments, payloads: l.payloads }, { segments: h.segments, payloads: h.payloads }, name)
   }
 })
 
-test('lexShell opens no heredoc for a here-string or for a << inside (( ))', () => {
+test('lexShell opens no heredoc for each row of NO_HEREDOC, the here-string <<< "x" and 1<<2 inside (( )), so next stays a segment', () => {
   for (const [name, h] of rows(NO_HEREDOC)) {
     const l = lexShell(h.cmd)
     assert.deepEqual({ segments: l.segments, payloads: l.payloads }, { segments: h.segments, payloads: h.payloads }, name)
@@ -167,15 +167,15 @@ test('lexShell lists the redirect targets of these cases as it reads them: > x.m
     [{ path: 'o.md', seg: 1 }, { path: 't.md', seg: 1 }, { path: '>', seg: 1 }, { path: 'o.md', seg: 1 }])
 })
 
-test('runsToken is true where node runs dctr-token.mjs or dctr token runs, past assignments and keywords', () => {
+test('runsToken is true for each RUNS row: node with the token script, after X=1, inside if/then, dctr token, a quoted dctr path, /usr/bin/node', () => {
   for (const c of rows(RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), true, c)
 })
 
-test('runsToken is false where dctr-token.mjs sits in a comment, a quoted printf or echo argument or a heredoc body, another dctr subcommand runs, or node runs another script with no argument ending dctr-token.mjs', () => {
+test('runsToken is false for each NOT_RUNS row: the token command after a # with or without a ; before it, inside a quoted printf or echo argument, in a heredoc body, echo dctr token, dctr gate token, and node on other.mjs', () => {
   for (const c of rows(NOT_RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), false, c)
 })
 
-test('roundGuardTarget names the path a Write or Edit gives, and null for a tool other than Write, Edit or Bash or a missing path', () => {
+test('roundGuardTarget returns file_path as given for Write, absolute or the relative r.md, and for Edit, and null for a Write with no file_path and for Read', () => {
   assert.equal(roundGuardTarget('Write', { file_path: REC }), REC)
   assert.equal(roundGuardTarget('Edit', { file_path: '/x/y.ts' }), '/x/y.ts')
   assert.equal(roundGuardTarget('Write', { file_path: 'r.md' }, ENV), 'r.md')
@@ -183,7 +183,7 @@ test('roundGuardTarget names the path a Write or Edit gives, and null for a tool
   assert.equal(roundGuardTarget('Read', { file_path: REC }), null)
 })
 
-test('roundGuardTarget reads a tee target with ~/ expanded, resolves a relative redirect against the cwd, and names none holding a $ or a backtick', () => {
+test('roundGuardTarget expands the tee target ~/r/rec.md, resolves >> rel.md against the cwd, and is null for >> "$R/r.md", >> `pwd`/r.md and >> r.txt', () => {
   const target = (c) => roundGuardTarget('Bash', { command: c }, ENV, lexShell(c))
   assert.equal(target(F.teeNoToken[1].command), '/home/u/r/rec.md')
   assert.equal(target('echo x >> rel.md'), '/home/u/r/rel.md')
@@ -192,14 +192,14 @@ test('roundGuardTarget reads a tee target with ~/ expanded, resolves a relative 
   assert.equal(target('echo x >> r.txt'), null)
 })
 
-test('roundGuardTarget resolves a Bash record against one literal cd before it, and not one after it', () => {
+test('roundGuardTarget resolves a Bash record against cd /home/u/proj and against the relative cd sub before it, and ignores cd /elsewhere after it', () => {
   const target = (c) => roundGuardTarget('Bash', { command: c }, ENV, lexShell(c))
   assert.equal(target(`cd /home/u/proj && cat >> .doctrine/records/e1.md <<EOF\n${LINE(3)}\nEOF`), '/home/u/proj/.doctrine/records/e1.md')
   assert.equal(target('cd sub && echo x >> a.md'), '/home/u/r/sub/a.md')
   assert.equal(target('echo x >> a.md; cd /elsewhere'), '/home/u/r/a.md')
 })
 
-test("roundGuardTarget names no record after a cd it does not read as one literal directory: a $ or backtick, -, ~, bare, an option, two arguments, or a second cd", () => {
+test('roundGuardTarget is null, without throwing, for each UNKNOWN_CDS row before >> rec.md: cd "$D", cd -, cd ~/proj, a bare cd, two cds, cd -P, cd with two arguments, and cd `pwd`', () => {
   for (const cd of rows(UNKNOWN_CDS).map(([, c]) => c)) {
     const c = `${cd} && echo x >> rec.md`
     let t
@@ -208,11 +208,11 @@ test("roundGuardTarget names no record after a cd it does not read as one litera
   }
 })
 
-test("followLinks takes a link target's .. after the link before it, follows a chain, and follows a link whose target is gone", () => {
+test("followLinks returns the real path for each FS row: a target's .. taken after the link before it, into /tmp and out of it, a relative then absolute chain, a link whose target is gone, and a path with . and .. and no links", () => {
   for (const [name, f] of rows(FS)) assert.equal(followLinks(f.start, fakeFs(f)), f.real, name)
 })
 
-test('followLinks follows at most max links of a cycle, 40 by default, and then keeps the path as written', () => {
+test('followLinks on a two-link cycle reads 0 links with max 0, 3 with max 3 and 40 by default, then keeps the next link as written, ending on /c/q/f.out and /c/p/f.out', () => {
   // Past 200 lstat calls the fake answers missing, which ends any walk, so a walk with no cap stops and shows its count.
   const walk = (opts) => {
     let reads = 0, lstats = 0
@@ -229,7 +229,7 @@ test('followLinks follows at most max links of a cycle, 40 by default, and then 
   assert.equal(three.real, '/c/q/f.out')
 })
 
-test('followLinks in strict mode throws an error that is not notThere, and reads ENOENT and ENOTDIR as a missing component', () => {
+test('followLinks in strict mode throws EIO and EACCES from lstat and EIO from readlink, keeps the path for those EIO cases outside strict mode, and keeps it for ENOENT and ENOTDIR in strict mode', () => {
   const failing = (code) => ({ lstat: () => { throw errno(code) }, readlink: () => null })
   assert.throws(() => followLinks('/a/b', { ...failing('EIO'), strict: true }), { code: 'EIO' })
   assert.equal(followLinks('/a/b', failing('EIO')), '/a/b')
@@ -242,7 +242,7 @@ test('followLinks in strict mode throws an error that is not notThere, and reads
   assert.equal(followLinks('/a/b', badLink), '/a/b')
 })
 
-test('gatePaths reads paths ending .out, .output or .result, a .result naming its stem too, and no other', () => {
+test('gatePaths keeps /d/a.out, /d/b.output, /d/x.result with its stem /d/x and /d/c.log.result with /d/c.log, and drops .jsonl, .log, .out.bak, checkout and an http:// URL', () => {
   assert.deepEqual(gatePaths('see /d/a.out, /d/b.output. /d/c.log.result /d/x.result /d/y.jsonl /d/z.log /d/w.out.bak /d/checkout http://h/w.out', { tmpdir: '/t' }), [
     { written: '/d/a.out', abs: '/d/a.out' }, { written: '/d/b.output', abs: '/d/b.output' },
     { written: '/d/c.log.result', abs: '/d/c.log.result' }, { written: '/d/c.log', abs: '/d/c.log' },
@@ -250,14 +250,14 @@ test('gatePaths reads paths ending .out, .output or .result, a .result naming it
   ])
 })
 
-test('gatePaths resolves a relative path against cwd, expands ~/ to home and a leading $TMPDIR/ or ${TMPDIR}/ to tmpdir, and drops one still holding $', () => {
+test('gatePaths resolves g/r.out against cwd, expands ~/ to home and a leading $TMPDIR/ or ${TMPDIR}/ to tmpdir, and drops $HOME/v.out, dir/$RUN/g.out, prefix/$TMPDIR/r.out and ${TMPDIR}.out', () => {
   assert.deepEqual(gatePaths('g/r.out ~/h.out $TMPDIR/t.out ${TMPDIR}/u.output $HOME/v.out dir/$RUN/g.out prefix/$TMPDIR/r.out ${TMPDIR}.out', { home: '/home/u', cwd: '/home/u/r', tmpdir: '/var/tmpx' }), [
     { written: 'g/r.out', abs: '/home/u/r/g/r.out' }, { written: '~/h.out', abs: '/home/u/h.out' },
     { written: '$TMPDIR/t.out', abs: '/var/tmpx/t.out' }, { written: '${TMPDIR}/u.output', abs: '/var/tmpx/u.output' },
   ])
 })
 
-test('a Bash round line written without running dctr-token.mjs is refused naming the publish, and with it allowed', () => {
+test('an echo of round 3 into the record is refused naming the publish and the token script when the call does not run dctr-token.mjs, and allowed when it ends && node dctr-token.mjs', () => {
   const d = decide(F.bashNoToken), t = decide(F.bashToken)
   refuses(d, 'does not run dctr-token.mjs', 'ONE Bash call', '/p/hooks/dctr-token.mjs')
   assert.equal(d.round, 3)
@@ -266,7 +266,7 @@ test('a Bash round line written without running dctr-token.mjs is refused naming
   assert.equal(t.round, 3)
 })
 
-test('a round line written by Write or Edit to a .md is refused naming its tool, and to a .mjs or .ts it is no round write', () => {
+test('a round line written by Write or Edit to the record .md is refused naming its tool, and by Write to x.mjs or doc.md.mjs or Edit to x.ts is allowed with no round', () => {
   const w = decide(F.writeMd), e = decide(F.editMd)
   refuses(w, 'Write tool, which cannot run dctr-token.mjs', 'ONE Bash call')
   refuses(e, 'Edit tool, which cannot run dctr-token.mjs')
@@ -275,7 +275,7 @@ test('a round line written by Write or Edit to a .md is refused naming its tool,
   for (const f of [F.writeMjs, F.editTs, F.writeMdMjs]) { const d = decide(f); allows(d); assert.equal(d.round, null) }
 })
 
-test('a Write that re-writes the rounds already on disk writes no new round, and over a record without them it does', () => {
+test('a Write of rounds 1 and 2 over a record holding both is allowed with no round, and over a record with no rounds is refused as round 2', () => {
   const same = decide(F.rewrite, R.old12), fresh = decide(F.rewrite, R.fresh)
   allows(same)
   assert.equal(same.round, null)
@@ -283,7 +283,7 @@ test('a Write that re-writes the rounds already on disk writes no new round, and
   assert.equal(fresh.round, 2)
 })
 
-test('a round line whose time is a $(date) with a quoted format inside is read once the expansion is replaced', () => {
+test('a round 3 line whose time is $(date -u +"...") is read as round 3, refused without dctr-token.mjs and allowed with it', () => {
   const d = decide(F.dateQuoted), t = decide(F.dateQuotedToken)
   refuses(d, 'does not run dctr-token.mjs')
   assert.equal(d.round, 3)
@@ -291,7 +291,7 @@ test('a round line whose time is a $(date) with a quoted format inside is read o
   assert.equal(t.round, 3)
 })
 
-test('a round line whose revision is a nested $(... "$(pwd)") is read once every level is replaced', () => {
+test('a round 3 line whose revision is $(basename "$(pwd)") is read as round 3, refused without dctr-token.mjs and allowed with it', () => {
   const d = decide(F.nested), t = decide(F.nestedToken)
   refuses(d, 'does not run dctr-token.mjs')
   assert.equal(d.round, 3)
@@ -299,7 +299,7 @@ test('a round line whose revision is a nested $(... "$(pwd)") is read once every
   assert.equal(t.round, 3)
 })
 
-test('a round line printf assembles with %s for its time, or its time and revision, is a round write', () => {
+test('a round 1 line printf assembles with %s for its time, or for its time and revision, is refused without dctr-token.mjs and allowed with it', () => {
   const d = decide(F.printfFmtNoToken), t = decide(F.printfFmtToken), r = decide(F.printfFmtRev)
   refuses(d, 'does not run dctr-token.mjs')
   assert.equal(d.round, 1)
@@ -312,7 +312,7 @@ test('a round line printf assembles with %s for its time, or its time and revisi
   assert.equal(rt.round, 1)
 })
 
-test('a record naming a gate transcript under a tmp dir is refused, telling the orchestrator to append a correction; a durable one is not', () => {
+test('a record naming /tmp/x/gate.out is refused with one reason, telling the orchestrator to append a correction, and one naming /home/u/r/gate.out or /tmp/agent.jsonl is allowed', () => {
   const d = decide(F.bashToken, R.tmpOut)
   refuses(d, '/tmp/x/gate.out lies under /tmp, which dies with the session', 'append a correction line', 'never edit the earlier line', 'doctrine step 5')
   assert.equal(d.reasons.length, 1)
@@ -320,14 +320,14 @@ test('a record naming a gate transcript under a tmp dir is refused, telling the 
   allows(decide(F.bashToken, R.tmpJsonl))
 })
 
-test('a gate path under a tmp dir in the incoming text is refused, telling the call to record it at a durable path; a durable one is not', () => {
+test('a gate path /tmp/g.output in the incoming text is refused, telling the call to record it at a durable path and not to append a correction, and /home/u/r/g.output is allowed', () => {
   const d = decide(F.inTextGate)
   refuses(d, '/tmp/g.output lies under /tmp', 'record the gate transcript at a durable path (doctrine step 3)')
   assert.ok(!d.reasons.some((r) => r.includes('correction')), JSON.stringify(d.reasons))
   allows(decide(F.inTextHome))
 })
 
-test("the round guard judges a command's relative gate path under its literal cd base, not the call's cwd", () => {
+test("the round guard judges the kit command's relative gate path under its cd base: refused under cd /tmp/k, allowed under cd /home/u/fixture with the call's cwd /tmp/w", () => {
   const tmp = decide(F.kitTmp), durable = decide(F.kitDurable, null, { ...ENV, cwd: '/tmp/w' })
   assert.equal(tmp.target, '/tmp/k/.doctrine/records/truncate.md')
   refuses(tmp, '.doctrine/records/gate-r1.out.result (resolves to /tmp/k/', 'record the gate transcript at a durable path')
@@ -336,26 +336,26 @@ test("the round guard judges a command's relative gate path under its literal cd
   assert.equal(durable.round, 1)
 })
 
-test('the round guard judges a gate path where env.resolve says it lies, so a durable-looking path linked into a tmp dir is refused', () => {
+test('the round guard refuses /home/u/r/link.out when env.resolve maps it to /tmp/real/link.out, and allows it with no env.resolve', () => {
   const resolve = (p) => (p === '/home/u/r/link.out' ? '/tmp/real/link.out' : p)
   refuses(decide(F.inTextLink, null, { ...ENV, resolve }), '/home/u/r/link.out (resolves to /tmp/real/link.out) lies under /tmp')
   allows(decide(F.inTextLink))
 })
 
-test('the round guard judges gate paths under each of env.tmpDirs and no other, a sibling such as /tmp-other included', () => {
+test('the round guard refuses /var/tmpx/g.out under env.tmpDirs, allows /tmp-other/g.out, and allows /tmp/g.output when env.tmpDirs holds only /var/tmpx', () => {
   refuses(decide(F.inTextVar), '/var/tmpx/g.out lies under /var/tmpx')
   allows(decide(F.inTextTmpOther))
   allows(decide(F.inTextGate, null, { ...ENV, tmpDirs: ['/var/tmpx'] }))
 })
 
-test('roundGuardDecision is a no-op for another tool, a missing input, or a call with no round line', () => {
+test('roundGuardDecision returns the no-op decision for Read, for a Bash call with null input, and for echo hi into the record with no round line', () => {
   const none = { refuse: false, reasons: [], round: null, target: null }
   assert.deepEqual(roundGuardDecision('Read', { file_path: REC }, null, ENV), none)
   assert.deepEqual(roundGuardDecision('Bash', null, null, ENV), none)
   assert.deepEqual(decide(bash(`echo hi >> ${REC}`)), none)
 })
 
-test('roundGuardReason names every reason and the round it refuses once', () => {
+test('roundGuardReason joins 1, 2, 3 or 4 reasons with ; and names the round it refuses once', () => {
   assert.equal(roundGuardReason({ reasons: ['a', 'b', 'c'], round: 7 }),
     'doctrine round guard: a; b; c. Fix it and repeat the write; this guard refuses round 7 once.')
   assert.equal(roundGuardReason({ reasons: ['w', 'x', 'y', 'z'], round: 12 }),
@@ -366,7 +366,7 @@ test('roundGuardReason names every reason and the round it refuses once', () => 
     'doctrine round guard: only. Fix it and repeat the write; this guard refuses round 1 once.')
 })
 
-test('the fixtures carry what their tests claim, read as text', () => {
+test('the F, R, FS, CYCLE, RUNS, NOT_RUNS, HEREDOCS, NO_HEREDOC and UNKNOWN_CDS fixtures, read as text, hold the round lines, token calls, paths and shell forms this test lists', () => {
   assert.ok(F.bashNoToken[1].command.includes(LINE(3)) && !/dctr[- ]token/.test(F.bashNoToken[1].command))
   assert.ok(F.bashToken[1].command.endsWith(`&& ${TOKEN(3)}`))
   assert.ok(F.nested[1].command.includes('$(basename "$(pwd)")'))
