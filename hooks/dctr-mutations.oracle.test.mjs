@@ -3,7 +3,8 @@
 //      each unusable argument exits 2. A test that fails without an assertion failure catches nothing.
 //   2. A known-good case stays quiet: test files that catch every selected entry exit 0, each caught line naming
 //      its catching test, flagged when that is not the entry's own `test:`.
-//   3. Each fixture is proved to carry its defect by running `node --test` on a hand-mutated copy, without the mode.
+//   3. Each fixture is proved to carry its defect without the mode: by running `node --test` on a hand-mutated copy, or,
+//      for a fixture whose name node reads as a glob, by `node --test` given that name running only the other file.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -95,7 +96,8 @@ const byHand = (t, dir, testFile, entry) => {
   }
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
-  return spawnSync('node', ['--test', '--test-reporter=tap', path.join(copy, testFile)], { cwd: copy, encoding: 'utf8', env })
+  // Relative to the copy, so no part of the temp directory's path reaches node's glob or the file's reported name.
+  return spawnSync('node', ['--test', '--test-reporter=tap', testFile], { cwd: copy, encoding: 'utf8', env })
 }
 
 test('a test file that catches every selected entry is reported caught and exits 0', (t) => {
@@ -245,7 +247,7 @@ test('two entries each caught by a different test are judged apart', (t) => {
 test('a tests value that is not a test file under hooks exits 2 and runs nothing', (t) => {
   const { dir, trip } = fixture(t, [E.sum])
   const cases = [['dctr-mutations.mjs', /ending in \.test\.mjs/], ['dctr-record.selftest.mjs', /ending in \.test\.mjs/], ['catching.test', /ending in \.test\.mjs/],
-    [path.join(dir, 'catching.test.mjs'), /absolute path/], ['sub/catching.test.mjs', /no test file at hooks\/sub\/catching\.test\.mjs$/]]
+    [path.join(dir, 'catching.test.mjs'), /absolute path/], [`hooks/${path.join(fs.realpathSync(dir), 'catching.test.mjs')}`, /absolute path/], ['sub/catching.test.mjs', /no test file at hooks\/sub\/catching\.test\.mjs$/]]
   for (const [tests, why] of cases) {
     const r = run(dir, ['--file', UNIT, '--tests', tests])
     assert.equal(r.status, 2, `${tests}\n${say(r)}`)
@@ -426,7 +428,7 @@ test('a bad tests value or unit exits 2 before any temp directory is made', (t) 
   fs.symlinkSync('tripwire.mjs', path.join(dir, 'linked.test.mjs'))
   fs.symlinkSync('sub', path.join(dir, 'linksub'))
   const cases = [[UNIT, 'dctr-mutations.mjs'], [UNIT, 'absent.test.mjs'], [UNIT, 'linked.test.mjs'], ['dctr-nothing.mjs', 'catching.test.mjs'],
-    [UNIT, path.join(dir, 'catching.test.mjs')], [UNIT, 'sub/../catching.test.mjs'], [UNIT, 'linksub/deep.test.mjs'], [UNIT, 'catching.test.mjs hooks/catching.test.mjs'], [UNIT, 'catching.test.mjs absent.test.mjs']]
+    [UNIT, path.join(dir, 'catching.test.mjs')], [UNIT, `hooks/${path.join(fs.realpathSync(dir), 'catching.test.mjs')}`], [UNIT, 'sub/../catching.test.mjs'], [UNIT, 'linksub/deep.test.mjs'], [UNIT, 'catching.test.mjs hooks/catching.test.mjs'], [UNIT, 'catching.test.mjs absent.test.mjs']]
   for (const [unit, tests] of cases) {
     const r = run(dir, ['--file', unit, '--tests', ...tests.split(' ')], { TMPDIR: '/dev/null' })
     assert.equal(r.status, 2, `${tests}\n${say(r)}`)
@@ -451,6 +453,28 @@ test('a temp directory whose name holds a percent sign still judges entries', (t
   const r = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs'], { TMPDIR: tmp })
   assert.equal(r.status, 0, say(r))
   assert.match(lineFor(r, E.sum.name)[0] || '', /^ +caught /, say(r))
+})
+
+test('a temp directory whose name holds a glob character judges the requested test file', (t) => {
+  const { dir } = fixture(t, [E.sum])
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-oracle-glob-'))
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }))
+  const tmp = path.join(parent, '[ab]')
+  fs.mkdirSync(tmp)
+  // Without the mode: node --test given a path through [ab] runs the sibling a/ file and not the one asked for.
+  for (const [at, name] of [[tmp, 'bracket probe'], [path.join(parent, 'a'), 'sibling probe']]) {
+    fs.mkdirSync(path.join(at, 'probe'), { recursive: true })
+    fs.writeFileSync(path.join(at, 'probe', 'p.test.mjs'), `import test from 'node:test'\ntest(${JSON.stringify(name)}, () => {})\n`)
+  }
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  const hand = spawnSync('node', ['--test', '--test-reporter=tap', path.join(tmp, 'probe', 'p.test.mjs')], { cwd: parent, encoding: 'utf8', env })
+  assert.ok(hand.status === 0 && passes(hand, 'sibling probe') && !/ - bracket probe$/m.test(hand.stdout), say(hand))
+  fs.rmSync(path.join(tmp, 'probe'), { recursive: true })
+  const r = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs'], { TMPDIR: tmp })
+  assert.equal(r.status, 0, say(r))
+  assert.equal(caughtLine(r, E.sum.name), `${E.sum.name} — hooks/catching.test.mjs: add sums (flagged: the entry names no test)`, say(r))
+  assert.match(lines(r).at(-1), /^1 caught, 0 missed, 0 unjudged$/, say(r))
 })
 
 test('several test files are judged together, the unit named before or after them', (t) => {
@@ -585,6 +609,23 @@ test('a tests value holding a character outside A-Z a-z 0-9 . _ / - exits 2 befo
     return [tests, r.status, /made only of A-Z a-z 0-9 \. _ \/ -, not /.test(lines(r).at(-1) || ''), fs.existsSync(trip)]
   })
   assert.deepEqual(got, cases.map((tests) => [tests, 2, true, false]))
+  // Without the mode, in a copy whose unit is mutated so each glob-named fixture's own test fails when run.
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-oracle-glob-'))
+  t.after(() => fs.rmSync(copy, { recursive: true, force: true }))
+  for (const f of [UNIT, 'empty.test.mjs', '[x].test.mjs', '@(x).test.mjs', '+(y).test.mjs']) fs.copyFileSync(path.join(dir, f), path.join(copy, f))
+  fs.writeFileSync(path.join(copy, UNIT), UNIT_SRC.replace(E.sum.from, E.sum.to))
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  for (const [f, name] of [['[x].test.mjs', 'bracket add sums'], ['@(x).test.mjs', 'at add sums'], ['+(y).test.mjs', 'plus add sums']]) {
+    const direct = spawnSync('node', ['--test-reporter=tap', f], { cwd: copy, encoding: 'utf8', env })
+    assert.ok(direct.status === 1 && fails(direct, name), `${f}\n${say(direct)}`)
+    const glob = spawnSync('node', ['--test', '--test-reporter=tap', f, 'empty.test.mjs'], { cwd: copy, encoding: 'utf8', env })
+    assert.ok(glob.status === 0 && /^# tests 1$/m.test(glob.stdout) && passes(glob, 'nothing checked') && !glob.stdout.includes(name), `${f}\n${say(glob)}`)
+  }
+  // A legal name in the same arguments is judged.
+  const legal = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs'])
+  assert.equal(legal.status, 0, say(legal))
+  assert.match(lines(legal).at(-1), /^1 caught, 0 missed, 0 unjudged$/, say(legal))
 })
 
 test('the summary is the last line when the reader of the output pipe is slow', (t) => {

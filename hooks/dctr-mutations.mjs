@@ -6080,11 +6080,12 @@ if (ORACLE) {
   // Each is a path under hooks/, as `hooks/<rel>` or `<rel>`. Anything else could be this runner, an old selftest or a
   // file outside hooks/, and `node --test` would execute it in the copy.
   for (const t of ORACLE.tests) {
+    // Before the character check, so an absolute path gets this refusal whatever characters its directories hold.
+    const rel = t.replace(/^hooks\//, '')
+    if (path.isAbsolute(t) || path.isAbsolute(rel)) await refuse(`--tests takes a path under hooks/, not the absolute path ${t}`)
     // node --test reads each file argument as a glob, extended globs such as @(x) and +(y) included, so a name outside
     // these characters could run another file or nothing, silently.
     if (!/^[A-Za-z0-9._/-]+$/.test(t)) await refuse(`--tests takes a path made only of A-Z a-z 0-9 . _ / -, not ${t}`)
-    if (path.isAbsolute(t)) await refuse(`--tests takes a path under hooks/, not the absolute path ${t}`)
-    const rel = t.replace(/^hooks\//, '')
     const name = path.relative(HERE, path.resolve(HERE, rel))
     if (rel.split(/[/\\]/).includes('..') || name.split(path.sep)[0] === '..' || path.isAbsolute(name)) await refuse(`--tests takes a path inside hooks/ with no .. segment, not ${t}`)
     if (!name.endsWith('.test.mjs')) await refuse(`--tests takes a file ending in .test.mjs, not ${t}`)
@@ -6142,12 +6143,15 @@ if (ORACLE) {
   fs.writeFileSync(reporter, "export default async function* (source) { for await (const { type, data } of source) if (type === 'test:pass' || type === 'test:fail') yield JSON.stringify({ type, name: data.name, file: data.file, kind: data.details?.type, assertion: data.details?.error?.cause?.code === 'ERR_ASSERTION' && data.details.error.cause.name === 'AssertionError', skip: data.skip, todo: data.todo }) + '\\n' }\n")
   /** The real tests that passed, and those that failed on an assertion in reporter order, each keyed by its file and name. */
   const runTests = async (dir) => {
-    const paths = tests.map((t) => path.join(dir, t))
+    const paths = tests.map((t) => `../${path.basename(dir)}/${t}`)
     const real = fs.realpathSync(dir)
     let code = 0
     let out = ''
     try {
-      // A file URL, because node reads a bare reporter path as a module specifier; an absolute path, because node hands a relative one to its child as an argument, where a leading dash is an option.
+      // A file URL, because node reads a bare reporter path as a module specifier. node reads each test file argument as a
+      // glob, so it gets no part of the temp directory's path, where a glob character would run another file or none: each
+      // is ../<copy>/<checked name>, the copy being baseline or a number. Not ./<name>: node strips the ./ and hands the
+      // bare name to its child, where a leading dash is an option.
       out = (await execFileAsync('node', ['--test', `--test-reporter=${pathToFileURL(reporter).href}`, ...paths], { cwd: dir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env })).stdout
     } catch (e) { code = e.code ?? e.signal; out = String(e.stdout || '') }
     const passed = new Set()
@@ -6155,7 +6159,7 @@ if (ORACLE) {
     for (const l of out.split('\n')) {
       let r
       try { r = JSON.parse(l) } catch { continue }
-      // Node reports the file itself as a test named after it, and a suite, a skip and a todo are no test's own result.
+      // Node reports the file itself as a test named by its argument, and a suite, a skip and a todo are no test's own result.
       // Node sets skip and todo only on a test so marked, and its reason may be an empty string, so presence is what counts.
       if (r?.kind !== 'test' || paths.includes(r.name) || 'skip' in r || 'todo' in r) continue
       // A failure counts as an assertion only when its cause is named AssertionError and has code ERR_ASSERTION, so a plain
