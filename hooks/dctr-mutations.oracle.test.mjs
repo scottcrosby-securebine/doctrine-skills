@@ -41,6 +41,9 @@ const TESTS = {
   'mixed.test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('throws first', () => { if (add(2, 3) !== 5) throw new Error('not five') })\ntest('add sums', () => assert.equal(add(2, 3), 5))\n`,
   'same.test.mjs': `import test from 'node:test'\nimport { add } from './${UNIT}'\ntest('add sums', () => { add(2, 3) })\n`,
   'late.test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('stable', () => {})\nif (add(2, 3) !== 5) test('add sums', () => assert.fail('add sums fails'))\n`,
+  'plainerr.test.mjs': `import test from 'node:test'\nimport { add } from './${UNIT}'\ntest('add sums', () => { if (add(2, 3) !== 5) throw Object.assign(new Error('x'), { code: 'ERR_ASSERTION' }) })\n`,
+  '[x].test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('bracket add sums', () => assert.equal(add(2, 3), 5))\n`,
+  'suitebody.test.mjs': `import test, { describe } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('top', () => {})\ntest('throws', () => { if (add(2, 3) !== 5) throw new Error('not five') })\ndescribe('body', () => { if (add(2, 3) !== 5) assert.fail('the body fails'); test('inside', () => {}) })\n`,
   'sub/deep.test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from '../${UNIT}'\ntest('add sums deep', () => assert.equal(add(2, 3), 5))\n`,
 }
 
@@ -557,4 +560,91 @@ test('the new fixtures carry their defects without the mode', (t) => {
   assert.ok(both.status === 1 && codeOf(both, 'add sums') === 'ERR_ASSERTION' && codeOf(both, 'neg negates') === 'ERR_ASSERTION', say(both))
   const catching = byHand(t, dir, 'catching.test.mjs', E.sum)
   assert.ok(codeOf(catching, 'add sums') === 'ERR_ASSERTION' && passes(catching, 'neg negates'), say(catching))
+})
+
+test('a plain error carrying the assertion code catches nothing', (t) => {
+  const { dir } = fixture(t, [E.sum])
+  const hand = byHand(t, dir, 'plainerr.test.mjs', E.sum)
+  assert.ok(hand.status === 1 && fails(hand, 'add sums') && /^  error: 'x'$/m.test(hand.stdout), say(hand))
+  const r = run(dir, ['--file', UNIT, '--tests', 'plainerr.test.mjs'])
+  assert.equal(r.status, 1, say(r))
+  assert.match(lineFor(r, E.sum.name)[0] || '', /^ +unjudged /, say(r))
+  assert.match(lines(r).at(-1), /^0 caught, 0 missed, 1 unjudged$/, say(r))
+})
+
+test('a tests value holding a glob character exits 2 before any temp directory is made', (t) => {
+  const { dir, trip } = fixture(t, [E.sum])
+  assert.ok(fs.statSync(path.join(dir, '[x].test.mjs')).isFile())
+  for (const tests of ['[x].test.mjs', '*.test.mjs', '?atching.test.mjs', '{catching,addonly}.test.mjs', 'sub/!deep.test.mjs']) {
+    const r = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs', tests], { TMPDIR: '/dev/null' })
+    assert.equal(r.status, 2, `${tests}\n${say(r)}`)
+    assert.match(lines(r).at(-1) || '', /glob character/, `${tests}\n${say(r)}`)
+    assert.equal(fs.existsSync(trip), false, `${tests}\n${say(r)}`)
+  }
+})
+
+test('the summary is the last line when the reader of the output pipe is slow', (t) => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...E.twice, name: `slow reader ${i} ${'x'.repeat(2000)}` }))
+  const { dir } = fixture(t, many)
+  const status = path.join(dir, 'status')
+  const env = { ...process.env, DCTR_JOBS: '2' }
+  delete env.DCTR_SHARD
+  const r = spawnSync('sh', ['-c', '(node "$1" --file "$2" --tests catching.test.mjs; echo $? > "$3") | (sleep 1; cat)', 'sh', path.join(dir, 'dctr-mutations.mjs'), UNIT, status],
+    { cwd: path.dirname(dir), encoding: 'utf8', env, timeout: 60000, maxBuffer: 1 << 24 })
+  const tail = `${r.stdout.length} bytes, last line: ${(lines(r).at(-1) || '').slice(0, 80)}`
+  assert.equal(lines(r).at(-1), '0 caught, 0 missed, 40 unjudged', tail)
+  assert.ok(r.stdout.length > 65536, tail)
+  assert.equal(lines(r).filter((l) => /^ +unjudged slow reader /.test(l)).length, 40, tail)
+  assert.equal(fs.readFileSync(status, 'utf8').trim(), '1', tail)
+})
+
+test('a repeated file flag exits 2 whatever its value, and so does an empty one', (t) => {
+  const { dir, trip } = fixture(t, [E.sum])
+  for (const args of [['--file', '', '--file', UNIT, '--tests', 'catching.test.mjs'], ['--file', UNIT, '--file', '', '--tests', 'catching.test.mjs'], ['--file', '', '--tests', 'catching.test.mjs']]) {
+    const r = run(dir, args)
+    assert.equal(r.status, 2, `${JSON.stringify(args)}\n${say(r)}`)
+    assert.match(r.stdout, /^usage: /m, `${JSON.stringify(args)}\n${say(r)}`)
+    assert.doesNotMatch(r.stdout, /caught/, `${JSON.stringify(args)}\n${say(r)}`)
+    assert.equal(fs.existsSync(trip), false, `${JSON.stringify(args)}\n${say(r)}`)
+  }
+})
+
+test('a test file that declares no test, named beside one that does, is judged over the combined baseline', (t) => {
+  const { dir } = fixture(t, [E.sum])
+  const r = run(dir, ['--file', UNIT, '--tests', 'notests.test.mjs', 'catching.test.mjs'])
+  assert.equal(r.status, 0, say(r))
+  assert.match(caughtLine(r, E.sum.name) || '', /^add subtracts — hooks\/catching\.test\.mjs: add sums /, say(r))
+  assert.match(lines(r).at(-1), /^1 caught, 0 missed, 0 unjudged$/, say(r))
+})
+
+test('an entry with no test whose mutant fails two tests names the first in reporter order, flagged', (t) => {
+  const { dir } = fixture(t, [E.both])
+  const r = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs'])
+  assert.equal(r.status, 0, say(r))
+  assert.equal(caughtLine(r, E.both.name), `${E.both.name} — hooks/catching.test.mjs: add sums (flagged: the entry names no test)`, say(r))
+})
+
+test('a describe body that fails on an assertion never catches an entry', (t) => {
+  const { dir } = fixture(t, [E.sum])
+  const clean = byHand(t, dir, 'suitebody.test.mjs')
+  assert.ok(clean.status === 0 && passes(clean, 'top') && passes(clean, 'throws') && passes(clean, 'body') && passes(clean, 'inside'), say(clean))
+  // A failed describe body alone leaves node --test at exit 0, so the plain throw beside it makes the run red without an assertion failure.
+  const hand = byHand(t, dir, 'suitebody.test.mjs', E.sum)
+  assert.ok(hand.status === 1 && passes(hand, 'top') && codeOf(hand, 'throws') === 'ERR_TEST_FAILURE' && /^not ok 3 - body\n  ---\n  duration_ms: \S+\n  type: 'suite'\n(?:(?!  \.\.\.\n)[^\n]*\n)*?  code: 'ERR_ASSERTION'/m.test(hand.stdout) && !/ - inside$/m.test(hand.stdout), say(hand))
+  const r = run(dir, ['--file', UNIT, '--tests', 'suitebody.test.mjs'])
+  assert.equal(r.status, 1, say(r))
+  assert.match(lineFor(r, E.sum.name)[0] || '', /^ +unjudged /, say(r))
+})
+
+test('entries carrying a test name pass the anchor check and the shard selection', (t) => {
+  const { dir, trip } = fixture(t, [{ ...E.sum, test: 'add sums' }, { ...E.neg, test: 'neg negates' }])
+  const a = run(dir, ['--anchors'])
+  assert.equal(a.status, 0, say(a))
+  assert.equal(lines(a).at(-1), 'all 2 anchors occur exactly once', say(a))
+  // The full run's selection, stopped by an unusable TMPDIR before its work tree exists and before any suite runs.
+  const env = { ...process.env, DCTR_SHARD: '0/1', TMPDIR: '/dev/null' }
+  const s = spawnSync('node', [path.join(dir, 'dctr-mutations.mjs')], { cwd: path.dirname(dir), encoding: 'utf8', env, timeout: 60000 })
+  assert.match(s.stdout, /^shard 0\/1: 2 of 2 mutations$/m, say(s))
+  assert.match(s.stderr, /ENOTDIR|ENOENT/, say(s))
+  assert.equal(fs.existsSync(trip), false, say(s))
 })
