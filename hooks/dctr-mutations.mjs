@@ -45,7 +45,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs', 'dctr-pane.sel
   'dctr-seat.mjs', 'dctr-seat.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-gate.mjs', 'dctr-gate.selftest.mjs',
   'dctr-project.mjs', 'dctr-project.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-token.mjs', 'hooks.json',
   // dctr-record.mjs is read by dctr-project.mjs too (parseRecord), so without it every project suite dies on load.
-  'dctr-record.mjs', 'dctr-record.selftest.mjs', 'dctr-restore.mjs', 'dctr-restore.selftest.mjs',
+  'dctr-record.mjs', 'dctr-restore.mjs', 'dctr-restore.selftest.mjs',
   'dctr-gauge.mjs', 'dctr-gauge.selftest.mjs', 'dctr-bridge.mjs', 'dctr-bridge.selftest.mjs',
   'dctr-cycle.mjs', 'dctr-cycle.selftest.mjs', 'dctr-typer.mjs', 'dctr-typer.selftest.mjs',
   'dctr-seat.codex.selftest.mjs',
@@ -123,7 +123,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs', 'dctr-pane.sel
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-record.selftest.mjs', 'dctr-codex.seams.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-orchestrate.selftest.mjs', 'dctr-project.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-roundguard.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-bridge.selftest.mjs', 'dctr-doctor.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-guard.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-page.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-gate.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-pane.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-host.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-orchestrate.selftest.mjs', 'dctr-project.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-roundguard.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-bridge.selftest.mjs', 'dctr-doctor.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-guard.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-page.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-gate.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-pane.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-host.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -1151,8 +1151,8 @@ const MUTATIONS = [
   { name: 'the parsed options reach the builder', file: 'dctr-token.mjs', clause: 'T-token: each well-formed call makes exactly one herdr call',
     from: 'const args = metadataTokenArgs(process.env.HERDR_PANE_ID, round, exitCount, valve, opts)',
     to: 'const args = metadataTokenArgs(process.env.HERDR_PANE_ID, round, exitCount, valve)' },
-  // e8-restore (2026-09-23): the record parser and the restore hook. Each named clause is in dctr-record.selftest.mjs
-  // or dctr-restore.selftest.mjs, and each was shown red by hand before it was listed.
+  // e8-restore (2026-09-23): the record parser and the restore hook. Each named clause was in the record parser's old
+  // selftest, now ported to dctr-record.test.mjs, or is in dctr-restore.selftest.mjs, and each was shown red by hand before it was listed.
   { name: "the state is the first state line, not the last", file: "dctr-record.mjs",
     clause: "clause 1i \u2014 state is the LAST state entry, and the wrapper is read", test: "the mixed record's state is its last state line and its wrapper the last wrapper line",
     from: "      state = { kind: 'state', line, raw: l, value: l.replace(STATE_LINE, '').replace(/\\*\\*/g, '').trim() }",
@@ -1331,10 +1331,6 @@ const MUTATIONS = [
     clause: "clause 1t", test: "the deadline table parsed as one record reads every row whole, the deadline beside the handle, before or after via or in the prose after it",
     from: "[.,;:]?(?=\\\\s|$)`, 'i')",
     to: "[.,]?(?=\\\\s|$)`, 'i')" },
-  { name: "clause 3i takes a deadline-shaped handle for the row's clause", file: "dctr-record.selftest.mjs",
-    clause: "clause 3i",
-    from: "handle deadline ${D2} deadline ${D} via doctrine-backup`",
-    to: "handle deadline ${D2} deadline ${D}x via doctrine-backup`" },
   { name: "a deadline clause is read in one case only", file: "dctr-record.mjs",
     clause: "clause 1t", test: "the deadline table parsed as one record reads every row whole, the deadline beside the handle, before or after via or in the prose after it",
     from: "[.,;:]?(?=\\\\s|$)`, 'i')",
@@ -6045,7 +6041,7 @@ if (ARGS.length && !(ARGS.length === 1 && ARGS[0] === '--anchors') && !ORACLE) {
 // retire an entry's text without anyone noticing; this is what keeps the table usable for its one remaining job.
 // It is decided here, before DCTR_SHARD is read, so it always covers the whole table.
 /** The most entries the table may hold. Lower it in the commit that deletes entries; nothing raises it. */
-const TABLE_CEILING = 1691
+const TABLE_CEILING = 1690
 if (ARGS.length === 1) {
   let bad = 0
   for (const m of MUTATIONS) {

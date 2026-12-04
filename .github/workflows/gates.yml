@@ -130,10 +130,11 @@ jobs:
         # root whose page must equal what status prints. Tripwire herdr on PATH; binds loopback, and a LAN address where the host has one.
         run: node hooks/dctr-page.selftest.mjs
 
-      - name: record line parser tamper test
-        # Three clauses over hooks/dctr-record.mjs: every record line form is returned with its fields,
-        # no prose line is, and the fixture is proved to carry each form without the parser. Pure node.
-        run: node hooks/dctr-record.selftest.mjs
+      - name: record line parser tests
+        # node --test over hooks/dctr-record.mjs: every record line form is returned with its fields, no prose line
+        # or near miss is, the last state line and the wrapper token are read, the handoff and doc header readers,
+        # and fixture tests proving each table carries what the parser tests rest on without the parser. Pure node.
+        run: node --test hooks/dctr-record.test.mjs
 
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
