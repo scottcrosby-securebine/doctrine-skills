@@ -43,6 +43,8 @@ const TESTS = {
   'late.test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('stable', () => {})\nif (add(2, 3) !== 5) test('add sums', () => assert.fail('add sums fails'))\n`,
   'plainerr.test.mjs': `import test from 'node:test'\nimport { add } from './${UNIT}'\ntest('add sums', () => { if (add(2, 3) !== 5) throw Object.assign(new Error('x'), { code: 'ERR_ASSERTION' }) })\n`,
   '[x].test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('bracket add sums', () => assert.equal(add(2, 3), 5))\n`,
+  '@(x).test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('at add sums', () => assert.equal(add(2, 3), 5))\n`,
+  '+(y).test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('plus add sums', () => assert.equal(add(2, 3), 5))\n`,
   'suitebody.test.mjs': `import test, { describe } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from './${UNIT}'\ntest('top', () => {})\ntest('throws', () => { if (add(2, 3) !== 5) throw new Error('not five') })\ndescribe('body', () => { if (add(2, 3) !== 5) assert.fail('the body fails'); test('inside', () => {}) })\n`,
   'sub/deep.test.mjs': `import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { add } from '../${UNIT}'\ntest('add sums deep', () => assert.equal(add(2, 3), 5))\n`,
 }
@@ -243,7 +245,7 @@ test('two entries each caught by a different test are judged apart', (t) => {
 test('a tests value that is not a test file under hooks exits 2 and runs nothing', (t) => {
   const { dir, trip } = fixture(t, [E.sum])
   const cases = [['dctr-mutations.mjs', /ending in \.test\.mjs/], ['dctr-record.selftest.mjs', /ending in \.test\.mjs/], ['catching.test', /ending in \.test\.mjs/],
-    [path.join(dir, 'catching.test.mjs'), /absolute path/], ['sub/catching.test.mjs', /no test file at hooks\/sub\/catching\.test\.mjs$/], ['sub\\catching.test.mjs', /no test file at /]]
+    [path.join(dir, 'catching.test.mjs'), /absolute path/], ['sub/catching.test.mjs', /no test file at hooks\/sub\/catching\.test\.mjs$/]]
   for (const [tests, why] of cases) {
     const r = run(dir, ['--file', UNIT, '--tests', tests])
     assert.equal(r.status, 2, `${tests}\n${say(r)}`)
@@ -572,15 +574,17 @@ test('a plain error carrying the assertion code catches nothing', (t) => {
   assert.match(lines(r).at(-1), /^0 caught, 0 missed, 1 unjudged$/, say(r))
 })
 
-test('a tests value holding a glob character exits 2 before any temp directory is made', (t) => {
+test('a tests value holding a character outside A-Z a-z 0-9 . _ / - exits 2 before any temp directory is made', (t) => {
   const { dir, trip } = fixture(t, [E.sum])
-  assert.ok(fs.statSync(path.join(dir, '[x].test.mjs')).isFile())
-  for (const tests of ['[x].test.mjs', '*.test.mjs', '?atching.test.mjs', '{catching,addonly}.test.mjs', 'sub/!deep.test.mjs']) {
+  for (const f of ['[x].test.mjs', '@(x).test.mjs', '+(y).test.mjs']) assert.ok(fs.statSync(path.join(dir, f)).isFile())
+  // node --test reads @(x) and +(y) as extended globs that match no file, and runs the other file alone.
+  const cases = ['@(x).test.mjs', '+(y).test.mjs', '[x].test.mjs', '*.test.mjs', '?atching.test.mjs', '{catching,addonly}.test.mjs', 'sub/!deep.test.mjs',
+    'catching .test.mjs', 'sub\\catching.test.mjs']
+  const got = cases.map((tests) => {
     const r = run(dir, ['--file', UNIT, '--tests', 'catching.test.mjs', tests], { TMPDIR: '/dev/null' })
-    assert.equal(r.status, 2, `${tests}\n${say(r)}`)
-    assert.match(lines(r).at(-1) || '', /glob character/, `${tests}\n${say(r)}`)
-    assert.equal(fs.existsSync(trip), false, `${tests}\n${say(r)}`)
-  }
+    return [tests, r.status, /made only of A-Z a-z 0-9 \. _ \/ -, not /.test(lines(r).at(-1) || ''), fs.existsSync(trip)]
+  })
+  assert.deepEqual(got, cases.map((tests) => [tests, 2, true, false]))
 })
 
 test('the summary is the last line when the reader of the output pipe is slow', (t) => {

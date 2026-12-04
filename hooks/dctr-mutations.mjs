@@ -6080,8 +6080,9 @@ if (ORACLE) {
   // Each is a path under hooks/, as `hooks/<rel>` or `<rel>`. Anything else could be this runner, an old selftest or a
   // file outside hooks/, and `node --test` would execute it in the copy.
   for (const t of ORACLE.tests) {
-    // node --test reads each file argument as a glob, so `[x].test.mjs` would run x.test.mjs or nothing, silently.
-    if (/[*?[\]{}!]/.test(t)) await refuse(`--tests takes a plain path, not one holding a glob character: ${t}`)
+    // node --test reads each file argument as a glob, extended globs such as @(x) and +(y) included, so a name outside
+    // these characters could run another file or nothing, silently.
+    if (!/^[A-Za-z0-9._/-]+$/.test(t)) await refuse(`--tests takes a path made only of A-Z a-z 0-9 . _ / -, not ${t}`)
     if (path.isAbsolute(t)) await refuse(`--tests takes a path under hooks/, not the absolute path ${t}`)
     const rel = t.replace(/^hooks\//, '')
     const name = path.relative(HERE, path.resolve(HERE, rel))
@@ -6157,7 +6158,8 @@ if (ORACLE) {
       // Node reports the file itself as a test named after it, and a suite, a skip and a todo are no test's own result.
       // Node sets skip and todo only on a test so marked, and its reason may be an empty string, so presence is what counts.
       if (r?.kind !== 'test' || paths.includes(r.name) || 'skip' in r || 'todo' in r) continue
-      // A throw that is not an assertion, a missing fixture's ENOENT, a timeout or a cancellation carries no ERR_ASSERTION.
+      // A failure counts as an assertion only when its cause is named AssertionError and has code ERR_ASSERTION, so a plain
+      // throw, a missing fixture's ENOENT, a timeout and a cancellation do not count.
       // Node gives the file's real path, and a temp directory may sit behind a link (/var on macOS).
       const id = JSON.stringify([path.relative(real, r.file ?? ''), r.name])
       if (r.type === 'test:pass') passed.add(id)
