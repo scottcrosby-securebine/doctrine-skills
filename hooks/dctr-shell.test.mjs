@@ -1,6 +1,8 @@
 // node:test suite over hooks/dctr-shell.mjs: each export tested at its own seam, each refusal or positive case beside
 // its known-good twin. Pure: no tmp dir, no process, no herdr; followLinks walks a fake filesystem and gatePaths and
-// roundGuardDecision are handed their tmp dirs. Every module-scope table, emptied, trips a test.
+// roundGuardDecision are handed their tmp dirs. Every module-scope table, emptied, trips a test. Titles say what lexShell
+// reads, words, quotes and heredoc bodies as it splits them; that differs from bash on forms no test here pins (a
+// non-breaking space, case...esac inside "$(...)", printf '\\n', <<"END\$", a newline inside a quoted assignment).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -151,7 +153,7 @@ test('lexShell opens no heredoc for a here-string or for a << inside (( ))', () 
   }
 })
 
-test('lexShell lists each >, >> or >| target with no digits or & written before it, quoted or not (not 1>>, &>> or a quoted 2>), as it reads it, then the non-option words of a tee, so a > target comes before the tee arguments of its segment', () => {
+test('lexShell lists each >, >> or >| target with no digits (quoted or not) and no unquoted & written before it (not 1>>, &>> or a quoted 2>), as it reads it, then the non-option words of a tee, so a > target comes before the tee arguments of its segment', () => {
   assert.deepEqual(lexShell('echo a > x.md 2> e.log; echo b >| z.md; printf c | tee -a ~/r/rec.md y.md').redirects,
     [{ path: 'x.md', seg: 0 }, { path: 'z.md', seg: 1 }, { path: '~/r/rec.md', seg: 3 }, { path: 'y.md', seg: 3 }])
   assert.deepEqual(lexShell('echo d >> w.md 1>> n.md &>> v.md').redirects, [{ path: 'w.md', seg: 0 }])
@@ -171,7 +173,7 @@ test('runsToken is false where dctr-token.mjs sits in a comment, a quoted printf
   for (const c of rows(NOT_RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), false, c)
 })
 
-test('roundGuardTarget names the path a Write or Edit gives, and null for another tool or a missing path', () => {
+test('roundGuardTarget names the path a Write or Edit gives, and null for a tool other than Write, Edit or Bash or a missing path', () => {
   assert.equal(roundGuardTarget('Write', { file_path: REC }), REC)
   assert.equal(roundGuardTarget('Edit', { file_path: '/x/y.ts' }), '/x/y.ts')
   assert.equal(roundGuardTarget('Write', { file_path: 'r.md' }, ENV), 'r.md')
