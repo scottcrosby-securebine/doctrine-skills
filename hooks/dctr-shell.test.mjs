@@ -250,8 +250,8 @@ test('gatePaths reads paths ending .out, .output or .result, a .result naming it
   ])
 })
 
-test('gatePaths resolves a relative path against cwd, expands ~/ to home and a leading $TMPDIR or ${TMPDIR} to tmpdir, and drops one still holding $', () => {
-  assert.deepEqual(gatePaths('g/r.out ~/h.out $TMPDIR/t.out ${TMPDIR}/u.output $HOME/v.out dir/$RUN/g.out prefix/$TMPDIR/r.out', { home: '/home/u', cwd: '/home/u/r', tmpdir: '/var/tmpx' }), [
+test('gatePaths resolves a relative path against cwd, expands ~/ to home and a leading $TMPDIR/ or ${TMPDIR}/ to tmpdir, and drops one still holding $', () => {
+  assert.deepEqual(gatePaths('g/r.out ~/h.out $TMPDIR/t.out ${TMPDIR}/u.output $HOME/v.out dir/$RUN/g.out prefix/$TMPDIR/r.out ${TMPDIR}.out', { home: '/home/u', cwd: '/home/u/r', tmpdir: '/var/tmpx' }), [
     { written: 'g/r.out', abs: '/home/u/r/g/r.out' }, { written: '~/h.out', abs: '/home/u/h.out' },
     { written: '$TMPDIR/t.out', abs: '/var/tmpx/t.out' }, { written: '${TMPDIR}/u.output', abs: '/var/tmpx/u.output' },
   ])
