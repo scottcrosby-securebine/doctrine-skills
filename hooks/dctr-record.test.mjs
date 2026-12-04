@@ -652,7 +652,7 @@ test('a record of prose and near misses only yields no entry and no state', () =
 // The fixture checks below read the tables as text and never call the parser, so a parser returning nothing cannot pass
 // the tests above by a table being empty or lacking what they rest on.
 
-test('fixture: the mixed record holds every key as a list item and bare, the near misses start with form keys, and the good record holds no form line', () => {
+test('fixture: the mixed record holds every key as a list item and bare, the near misses start with form keys, and the good record is the prose then every near miss and holds no form line', () => {
   const KEYS = ['wave:', 'round:', 'finding:', 'ruling:', 'alarm:', 'question:', 'auto-cycle:', 'auto-cycle paused:', 'state:']
   const bare = (l) => l.replace(/^-\s+/, '').toLowerCase()
   for (const k of KEYS) {
@@ -665,6 +665,8 @@ test('fixture: the mixed record holds every key as a list item and bare, the nea
   assert.ok(NEAR.filter((l) => KEYS.some((k) => bare(l).startsWith(k))).length >= 9)
   assert.ok(FORMS.every((l) => RECORD_LINES.includes(l)))
   assert.ok(!FORMS.some((l) => GOOD.split('\n').includes(l)))
+  assert.equal(GOOD, [...PROSE, ...NEAR].join('\n'))
+  assert.ok(GOOD.split('\n').length >= 18 && NEAR.every((l) => GOOD.split('\n').includes(l)))
 })
 
 test('fixture: the mixed record holds four state lines and its last is not the plain Open one', () => {
