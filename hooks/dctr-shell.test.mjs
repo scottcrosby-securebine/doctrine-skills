@@ -120,6 +120,7 @@ test('lexShell reads a single-quoted string as part of one word and its text as 
 test('lexShell reads a double-quoted string as one word, a $(...) inside it whole, and its text as a payload', () => {
   assert.deepEqual(lexShell('echo "a; b $(c "d")" >> r.md'),
     { segments: [['echo', 'a; b $(c "d")', '>>', 'r.md']], payloads: ['a; b $(c "d")'], redirects: [{ path: 'r.md', seg: 0 }] })
+  assert.deepEqual(lexShell('echo "" x'), { segments: [['echo', '', 'x']], payloads: [''], redirects: [] })
 })
 
 test('lexShell decodes \\n and \\t in a payload as printf and echo -e write them, and leaves the word as written', () => {
@@ -136,7 +137,7 @@ test('lexShell unescapes \\\\, \\$ and \\` in an unquoted heredoc body', () => {
   assert.deepEqual(lexShell('cat <<EOF\nGate: \\`/tmp/x/r3.out\\` \\$HOME \\\\\nEOF').payloads, ['Gate: `/tmp/x/r3.out` $HOME \\'])
 })
 
-test('lexShell ends a heredoc body at its delimiter in every form: with a dash quoted or not, double-quoted, with a backslash, and <<- with a tab-indented terminator', () => {
+test('lexShell ends a heredoc body at its delimiter in each form tested here: with a dash quoted or not, double-quoted, a backslash in an unquoted one, <<- with a tab-indented terminator, and not on a line that only starts with it', () => {
   for (const [name, h] of rows(HEREDOCS)) {
     const l = lexShell(h.cmd)
     assert.deepEqual({ segments: l.segments, payloads: l.payloads }, { segments: h.segments, payloads: h.payloads }, name)
@@ -150,10 +151,12 @@ test('lexShell opens no heredoc for a here-string or for a << inside (( ))', () 
   }
 })
 
-test('lexShell lists each >, >> or >| target with no fd number (not 1>> or &>>) as it reads it, then the non-option words of a tee, so a > target comes before the tee arguments of its segment', () => {
+test('lexShell lists each >, >> or >| target with no digits or & written before it, quoted or not (not 1>>, &>> or a quoted 2>), as it reads it, then the non-option words of a tee, so a > target comes before the tee arguments of its segment', () => {
   assert.deepEqual(lexShell('echo a > x.md 2> e.log; echo b >| z.md; printf c | tee -a ~/r/rec.md y.md').redirects,
     [{ path: 'x.md', seg: 0 }, { path: 'z.md', seg: 1 }, { path: '~/r/rec.md', seg: 3 }, { path: 'y.md', seg: 3 }])
   assert.deepEqual(lexShell('echo d >> w.md 1>> n.md &>> v.md').redirects, [{ path: 'w.md', seg: 0 }])
+  // A quoted digit before > is read as an fd number, as the lexer reads it (bash reads '2'>r.md as a stdout redirect).
+  assert.deepEqual(lexShell("printf %s '2'>r.md").redirects, [])
   assert.deepEqual(lexShell('echo ok > log.txt >> rec.md').redirects, [{ path: 'log.txt', seg: 0 }, { path: 'rec.md', seg: 0 }])
   // The tee arguments take in the redirect operator and its target too.
   assert.deepEqual(lexShell('printf e | tee t.md > o.md').redirects,
