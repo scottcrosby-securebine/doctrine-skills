@@ -170,7 +170,9 @@ const RELAYS = [
 ]
 const RELAY_NEAR = [`- relay: ${T} lane-b to owner`, `- relay: ${T} lane-b owner inbox/x.md`, '- relay: yesterday lane-b to owner inbox/x.md', '- relay: 2026-11-07 lane-b to owner inbox/x.md']
 // The line breaks a raw paused line can hold (EP11-B1).
-const SEPS = ['\r', ' ', ' ']
+const SEPS = ['\r', '\u2028', '\u2029']
+// The pieces the c2ab490 oracle comparison joins into raw paused lines (EP12-B1, B2).
+const PIECES = ['a', 'b c', ' ', '\t', '.', ':', '\r', '\u2028', '\u2029', '[session s1]', ' [session s2]', '[session', 'x]', 'question: Q1 ']
 
 test('a wave line with no via reads time, seat and handle', () => {
   assert.deepEqual(fields(`- wave: ${T} seat H handle none`), [{ kind: 'wave', time: T, seat: 'H', handle: 'none', deadline: null, via: null }])
@@ -448,6 +450,8 @@ test('a paused line with a carriage return or Unicode separator cuts its reason 
   for (const s of SEPS) {
     assert.deepEqual(fields(`- auto-cycle paused: Claude API error: upstream unavailable${s}retry later\n`), [{ kind: 'auto-cycle', sub: 'paused', reason: 'Claude API error: upstream unavailable', session: null }])
     assert.deepEqual(fields(`- auto-cycle paused: question: Q1 which way?${s}more\n`), [{ kind: 'auto-cycle', sub: 'paused', reason: 'question: Q1 which way?', session: null }])
+    assert.deepEqual(fields(`- auto-cycle paused: Claude API error: upstream unavailable${s}retry later`), [{ kind: 'auto-cycle', sub: 'paused', reason: 'Claude API error: upstream unavailable', session: null }])
+    assert.deepEqual(fields(`- auto-cycle paused: Claude API error: upstream unavailable${s}`), [{ kind: 'auto-cycle', sub: 'paused', reason: 'Claude API error: upstream unavailable', session: null }])
   }
   assert.deepEqual(fields('- auto-cycle paused: session idle, waiting for you [session s-1]  \n'), [{ kind: 'auto-cycle', sub: 'paused', reason: 'session idle, waiting for you', session: 's-1' }])
   assert.deepEqual(fields('- auto-cycle paused: session idle [session s-1]  '), [{ kind: 'auto-cycle', sub: 'paused', reason: 'session idle', session: 's-1' }])
@@ -622,7 +626,6 @@ test("every raw paused line of up to four pieces reads as c2ab490's paused form 
   // c2ab490's paused form, verbatim: a line it did not read is no entry, one it read is one entry with its reason, and a
   // tagged one has that reason minus the spaces or tabs and the one tag it ends with.
   const OLD = /^(?:-\s+)?auto-cycle paused:\s+(\S.*)(?:[.,;:]?(?:\s.*)?)$/i
-  const PIECES = ['a', 'b c', ' ', '\t', '.', ':', '\r', '\u2028', '\u2029', '[session s1]', ' [session s2]', '[session', 'x]', 'question: Q1 ']
   const all = [[]]
   for (let n = 1; n <= 4; n++) { const next = []; for (const q of all.filter((x) => x.length === n - 1)) for (const p of PIECES) next.push(q.concat(p)); all.push(...next) }
   const lines = all.filter((q) => q.length).map((q) => '- auto-cycle paused: ' + q.join(''))
@@ -715,4 +718,19 @@ test("fixture: the first time clause past each deadline row's first handle word 
 test('fixture: each relay row holds its key, time, sender to receiver and ref, and each relay near miss lacks one of them', () => {
   for (const [l, time, from, to, ref] of RELAYS) assert.ok(/relay:/i.test(l) && l.includes(`${time} ${from} to ${to} ${ref}`), l)
   for (const l of RELAY_NEAR) assert.ok(/^- relay: /.test(l) && !/^- relay: \d{4}-\d{2}-\d{2}T\S+Z \S+ to \S+ \S+$/.test(l), l)
+})
+
+test('fixture: each trail table, near-miss table and refused-wrapper table holds every case its test rests on', () => {
+  assert.deepEqual([...new Set(TRAILS.map((t) => t[0]))].sort(), [' ', ',', '.', ';'])
+  for (const re of [/^- `auto-cycle: warned .*`$/, /^`auto-cycle: cycle .*`$/, /^\w+: `auto-cycle: ready`$/, /` then more$/, /^- `auto-cycle: ready\*$/]) assert.ok(WRAPPED_NOT.some((l) => re.test(l)), String(re))
+  assert.deepEqual([...new Set(QUOTED.map((l) => { const t = l.replace(/^- /, ''); return t.startsWith('**') ? '**' : t[0] }))].sort(), ['*', '**', '`'])
+  for (const end of ['1x', '4.5', 'offline', 'readying', 'abz']) assert.ok(TAIL_NEAR.some((l) => l.endsWith(end)), end)
+  for (const re of [/ to owner$/, /^- relay: \S+ lane-b owner /, /^- relay: yesterday /, /^- relay: \d{4}-\d{2}-\d{2} /]) assert.ok(RELAY_NEAR.some((l) => re.test(l)), String(re))
+  assert.ok(DEADLINE_PROSE.some(([l]) => l === LIVE_WAVE))
+  for (const re of [/ deadline 5 minutes$/, / deadline \d{4}-\d{2}-\d{2}$/, /Zx$/, /-deadline /, / handle deadline \S+$/]) assert.ok(DEADLINE_PROSE.some(([l]) => re.test(l)), String(re))
+})
+
+test('fixture: the separators are a carriage return, U+2028 and U+2029, and the oracle pieces hold them, spaces, tabs, punctuation, a writer tag, a spaced tag and a broken one', () => {
+  assert.deepEqual(SEPS.map((c) => c.codePointAt(0)), [0x0d, 0x2028, 0x2029])
+  for (const p of [...SEPS, 'a', 'b c', ' ', '\t', '.', ':', '[session s1]', ' [session s2]', '[session', 'x]', 'question: Q1 ']) assert.ok(PIECES.includes(p), JSON.stringify(p))
 })
