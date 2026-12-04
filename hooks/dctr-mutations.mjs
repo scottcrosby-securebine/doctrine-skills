@@ -6019,11 +6019,22 @@ const MUTATIONS = [
     to: "host.typeText(s.paneId, s.terminal, text))" },
 ]
 
-// Only three argument shapes run anything: none (the full run), `--anchors` alone, and the by-file pair in either order.
+// Only three argument shapes run anything: none (the full run), `--anchors` alone, and `--file <unit>` with
+// `--tests <test file>...` in either order, the test files being every word up to the next `--` flag or the end.
 const ARGS = process.argv.slice(2)
-const ORACLE = ARGS.length === 4 && ['--file', '--tests'].every((f) => [ARGS[0], ARGS[2]].includes(f))
+const byFile = (args) => {
+  const o = {}
+  for (let i = 0; i < args.length;) {
+    const flag = args[i++]
+    if (flag === '--file' && !o.file && i < args.length && !args[i].startsWith('--')) o.file = args[i++]
+    else if (flag === '--tests' && !o.tests) { o.tests = []; while (i < args.length && !args[i].startsWith('--')) o.tests.push(args[i++]) }
+    else return null
+  }
+  return o.file && o.tests?.length ? o : null
+}
+const ORACLE = byFile(ARGS)
 if (ARGS.length && !(ARGS.length === 1 && ARGS[0] === '--anchors') && !ORACLE) {
-  console.log('usage: node hooks/dctr-mutations.mjs [--anchors | --file <unit> --tests <test file in hooks/>]')
+  console.log('usage: node hooks/dctr-mutations.mjs [--anchors | --file <unit> --tests <test file under hooks/>...]')
   process.exit(2)
 }
 
@@ -6049,7 +6060,7 @@ if (ARGS.length === 1) {
 // DCTR_SHARD=k[,k...]/n runs only the mutations whose index i has i % n among the ks, so several hosts can each take a
 // disjoint part of a full run; a malformed or empty selection throws here, before the work tree exists. The baseline
 // suites always all run. --anchors, above, is decided before this and always reads the whole table.
-// --file <unit> --tests <test file> judges one unit's entries against one test file and never reaches the full run below.
+// --file <unit> --tests <test file>... judges one unit's entries against its test files and never reaches the full run below.
 if (process.env.DCTR_SHARD && !ORACLE) {
   const keep = shardOf(process.env.DCTR_SHARD, MUTATIONS.length).map((i) => MUTATIONS[i])
   console.log(`shard ${process.env.DCTR_SHARD}: ${keep.length} of ${MUTATIONS.length} mutations`)
@@ -6061,14 +6072,31 @@ let unit, tests, selected
 if (ORACLE) {
   console.log(`started ${new Date().toISOString()}`)
   const refuse = (line) => { console.log(line); process.exit(2) }
-  const opt = { [ARGS[0]]: ARGS[1], [ARGS[2]]: ARGS[3] }
-  unit = opt['--file']
-  tests = opt['--tests']
-  // Anything else could be this runner or an old selftest, and `node --test` would execute it in the copy.
-  if (/[/\\]|\.\./.test(tests) || !tests.endsWith('.test.mjs')) refuse(`--tests takes a bare file name ending in .test.mjs in hooks/, not ${tests}`)
-  const st = fs.lstatSync(path.join(HERE, tests), { throwIfNoEntry: false })
-  if (st?.isSymbolicLink()) refuse(`--tests takes a test file, not a symbolic link: hooks/${tests}`)
-  if (!st?.isFile()) refuse(`no test file at hooks/${tests}`)
+  unit = ORACLE.file
+  tests = []
+  const seen = new Set()
+  // Each is a path under hooks/, as `hooks/<rel>` or `<rel>`. Anything else could be this runner, an old selftest or a
+  // file outside hooks/, and `node --test` would execute it in the copy.
+  for (const t of ORACLE.tests) {
+    if (path.isAbsolute(t)) refuse(`--tests takes a path under hooks/, not the absolute path ${t}`)
+    const rel = t.replace(/^hooks\//, '')
+    const name = path.relative(HERE, path.resolve(HERE, rel))
+    if (rel.split(/[/\\]/).includes('..') || name.split(path.sep)[0] === '..' || path.isAbsolute(name)) refuse(`--tests takes a path inside hooks/ with no .. segment, not ${t}`)
+    if (!name.endsWith('.test.mjs')) refuse(`--tests takes a file ending in .test.mjs, not ${t}`)
+    let at = HERE
+    let st = null
+    for (const part of name.split(path.sep)) {
+      at = path.join(at, part)
+      try { st = fs.lstatSync(at) } catch { st = null; break }
+      if (st.isSymbolicLink()) refuse(`--tests takes a test file, not a symbolic link: hooks/${path.relative(HERE, at)}`)
+    }
+    if (!st?.isFile()) refuse(`no test file at hooks/${name}`)
+    // By inode, so a second spelling, a hard link or another letter case on a case-blind disk is still one file.
+    const id = `${st.dev}:${st.ino}`
+    if (seen.has(id)) refuse(`--tests has hooks/${name} named twice`)
+    seen.add(id)
+    tests.push(name)
+  }
   selected = MUTATIONS.filter((m) => m.file === unit)
   if (!selected.length) refuse(`no table entry names ${unit}`)
 }
@@ -6099,39 +6127,44 @@ const JOBS = process.env.DCTR_JOBS && Number.isFinite(ENV_JOBS)
 if (ORACLE) {
   const done = (code, line) => { console.log(line); fs.rmSync(work, { recursive: true, force: true }); process.exit(code) }
   const copy = (dir) => {
-    for (const f of [...FILES, tests]) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(HERE, f), path.join(dir, f)) }
+    for (const f of [...FILES, ...tests]) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(HERE, f), path.join(dir, f)) }
   }
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: 'mutation-harness' }
   // A runner started from inside another `node --test` would otherwise report to its parent instead of printing the reporter's lines.
   delete env.NODE_TEST_CONTEXT
   // A reporter printing one JSON line per result, so a result is read from node's own fields and never from text.
   const reporter = path.join(work, 'results.reporter.mjs')
-  fs.writeFileSync(reporter, "export default async function* (source) { for await (const { type, data } of source) if (type === 'test:pass' || type === 'test:fail') yield JSON.stringify({ type, name: data.name, kind: data.details?.type, failureType: data.details?.error?.failureType, skip: data.skip, todo: data.todo }) + '\\n' }\n")
-  /** The names of real tests that passed and that failed in their own right. */
+  fs.writeFileSync(reporter, "export default async function* (source) { for await (const { type, data } of source) if (type === 'test:pass' || type === 'test:fail') yield JSON.stringify({ type, name: data.name, file: data.file, kind: data.details?.type, assertion: data.details?.error?.cause?.code === 'ERR_ASSERTION', skip: data.skip, todo: data.todo }) + '\\n' }\n")
+  /** The real tests that passed, and those that failed on an assertion in reporter order, each keyed by its file and name. */
   const runTests = async (dir) => {
+    const paths = tests.map((t) => path.join(dir, t))
+    const real = fs.realpathSync(dir)
     let code = 0
     let out = ''
     try {
       // A file URL, because node reads a bare reporter path as a module specifier; an absolute path, because node hands a relative one to its child as an argument, where a leading dash is an option.
-      out = (await execFileAsync('node', ['--test', `--test-reporter=${pathToFileURL(reporter).href}`, path.join(dir, tests)], { cwd: dir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env })).stdout
+      out = (await execFileAsync('node', ['--test', `--test-reporter=${pathToFileURL(reporter).href}`, ...paths], { cwd: dir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env })).stdout
     } catch (e) { code = e.code ?? e.signal; out = String(e.stdout || '') }
     const passed = new Set()
-    const failed = new Set()
+    const failed = []
     for (const l of out.split('\n')) {
       let r
       try { r = JSON.parse(l) } catch { continue }
       // Node reports the file itself as a test named after it, and a suite, a skip and a todo are no test's own result.
       // Node sets skip and todo only on a test so marked, and its reason may be an empty string, so presence is what counts.
-      if (r?.kind !== 'test' || r.name === path.join(dir, tests) || 'skip' in r || 'todo' in r) continue
-      if (r.type === 'test:pass') passed.add(r.name)
-      else if (r.failureType !== 'cancelledByParent' && r.failureType !== 'subtestsFailed') failed.add(r.name)
+      if (r?.kind !== 'test' || paths.includes(r.name) || 'skip' in r || 'todo' in r) continue
+      // A throw that is not an assertion, a missing fixture's ENOENT, a timeout or a cancellation carries no ERR_ASSERTION.
+      // Node gives the file's real path, and a temp directory may sit behind a link (/var on macOS).
+      const id = JSON.stringify([path.relative(real, r.file ?? ''), r.name])
+      if (r.type === 'test:pass') passed.add(id)
+      else if (r.assertion) failed.push(id)
     }
     return { code, passed, failed }
   }
   const base = path.join(work, 'baseline')
   copy(base)
   const b = await runTests(base)
-  if (b.code !== 0 || !b.passed.size) done(1, `the baseline is red: node --test ${tests} exited ${b.code} with ${b.passed.size} tests passed, so no entry can be judged`)
+  if (b.code !== 0 || !b.passed.size) done(1, `the baseline is red: node --test ${tests.join(' ')} exited ${b.code} with ${b.passed.size} tests passed, so no entry can be judged`)
   const verdicts = await mapPool(selected, JOBS, async (m, idx) => {
     const dir = path.join(work, String(idx).padStart(3, '0'))
     copy(dir)
@@ -6141,8 +6174,15 @@ if (ORACLE) {
     if (anchorVerdict(hits) !== 'apply') return ['unjudged', `its anchor occurs ${hits} times in ${m.file}`]
     fs.writeFileSync(target, before.replace(m.from, m.to))
     const r = await runTests(dir)
-    if (r.code !== 0 && [...b.passed].some((n) => r.failed.has(n))) return ['caught']
-    return r.code === 0 ? ['missed', `nothing in ${tests} pins "${m.clause}"`] : ['unjudged', `node --test exited ${r.code} with no baseline test failing`]
+    const caught = r.failed.filter((id) => b.passed.has(id)).map((id) => JSON.parse(id))
+    if (r.code !== 0 && caught.length) {
+      // The entry's own test when it is among the assertion failures, else the first of them, flagged for the unit phase.
+      const own = caught.find(([, n]) => n === m.test)
+      const [f, n] = own ?? caught[0]
+      const flag = own ? '' : m.test === undefined ? ' (flagged: the entry names no test)' : ` (flagged: its test "${m.test}" is not among the assertion failures)`
+      return ['caught', `hooks/${f}: ${n}${flag}`]
+    }
+    return r.code === 0 ? ['missed', `nothing in ${tests.join(' ')} pins "${m.clause}"`] : ['unjudged', `node --test exited ${r.code} with no baseline test failing on an assertion`]
   })
   const count = { caught: 0, missed: 0, unjudged: 0 }
   selected.forEach((m, i) => {
