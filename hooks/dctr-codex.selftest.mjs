@@ -236,18 +236,21 @@ const run = (args, env = {}) => {
   return spawnSync('node', [cli, ...args], { encoding: 'utf8', env: e })
 }
 const first = run(['install', '--codex-home', home])
-// The installed shim imports every module the library now lives in, so loading it in a fresh process is what shows the copy runs.
-const loads1 = spawnSync('node', ['--input-type=module', '-e', 'await import(process.argv[1])', path.join(hookDirFor(home), 'dctr-lib.mjs')], { encoding: 'utf8' })
+const hd = hookDirFor(home)
+// Each script Codex is registered to run, started from the first copy as its handler starts it, before a second install
+// can repair the copy. That the copy holds every file byte for byte is clause 2k2's, through the installer's current check.
+const hookScripts = [...new Set(CODEX_HOOKS.map(([, script]) => script))]
+const starts = hookScripts.map((script) => ({ script, ...spawnSync(process.execPath, [path.join(hd, script)],
+  { cwd: fakeHome, env: { HOME: fakeHome, CODEX_HOME: home, TMPDIR: tmp }, input: '{}\n', encoding: 'utf8', timeout: 10000 }) }))
+const notStarted = starts.filter((r) => r.error || r.status !== 0)
 const after1 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
 const second = run(['install', '--codex-home', home])
 const after2 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
-const hd = hookDirFor(home)
 const parsed1 = JSON.parse(after1.hooks)
 
-clause('clause 2d — the command exits 0 and copies the hooks directory under CODEX_HOME, runnable from there',
-  first.status === 0 && ['dctr-seat.mjs', 'dctr-restore.mjs', 'dctr-gauge.mjs', 'dctr-cycle.mjs', 'dctr-typer.mjs', 'dctr-lib.mjs', 'dctr-state.mjs', 'dctr-record.mjs']
-    .every((f) => fs.existsSync(path.join(hd, f))) && Buffer.compare(fs.readFileSync(path.join(hd, 'dctr-lib.mjs')), fs.readFileSync(path.join(import.meta.dirname, 'dctr-lib.mjs'))) === 0 && loads1.status === 0,
-  `status ${first.status} out ${first.stdout} err ${first.stderr} load ${loads1.status} ${loads1.stderr}`)
+clause('clause 2d — the command exits 0, and every script CODEX_HOOKS registers starts from the copy under CODEX_HOME and exits 0 on an empty JSON object',
+  first.status === 0 && hookScripts.length > 0 && notStarted.length === 0,
+  JSON.stringify({ status: first.status, err: first.stderr, notStarted: notStarted.map((r) => [r.script, r.status, r.signal, String(r.error || ''), (r.stderr || '').slice(0, 200)]) }))
 const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node '${hd}/${script}'|${timeout}`)
 const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => h.command.includes(hd)))
   .map((g) => `${ev}|${g.matcher || ''}|${g.hooks[0].command}|${g.hooks[0].timeout}`))
