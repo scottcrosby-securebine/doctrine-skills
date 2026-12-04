@@ -29,6 +29,7 @@ const F = {
   bashToken: bash(`echo '${LINE(3)}' >> ${REC} && ${TOKEN(3)}`),
   writeMd: ['Write', { file_path: REC, content: `# r\n${LINE(2)}\n` }],
   writeMjs: ['Write', { file_path: '/home/u/r/x.mjs', content: `${LINE(2)}\n` }],
+  writeMdMjs: ['Write', { file_path: '/home/u/r/doc.md.mjs', content: `${LINE(2)}\n` }],
   editMd: ['Edit', { file_path: REC, old_string: LINE(1), new_string: `${LINE(1)}\n${LINE(2)}` }],
   editTs: ['Edit', { file_path: '/home/u/r/x.ts', old_string: 'a', new_string: LINE(2) }],
   rewrite: ['Write', { file_path: REC, content: `# r\n${LINE(1)}\n${LINE(2)}\nmore prose\n` }],
@@ -57,7 +58,7 @@ const R = {
   old12: `# r\n${LINE(1)}\n${LINE(2)}\n`,
   fresh: '# r\n',
 }
-// Every cd whose base cannot be known, each before an append to a relative record.
+// Every cd the reader does not take as one literal directory, each before an append to a relative record.
 const UNKNOWN_CDS = ['cd "$D"', 'cd -', 'cd ~/proj', 'cd', 'cd /home/u/a && cd /home/u/b', 'cd -P /home/u/proj', 'cd /home/u/a /home/u/b', 'cd `pwd`']
 // Each heredoc delimiter form, its body ending where the shell ends it.
 const HEREDOCS = {
@@ -65,6 +66,8 @@ const HEREDOCS = {
   unquotedDash: { cmd: 'cat <<END-RECORD\nbody\nEND-RECORD\nnext', segments: [['cat', '<<', 'END-RECORD'], ['next']], payloads: ['body'] },
   backslashed: { cmd: 'cat <<E\\OF\nbody\nEOF\nnext', segments: [['cat', '<<', 'EOF'], ['next']], payloads: ['body'] },
   doubleQuoted: { cmd: 'cat <<"EOF"\nbody\nEOF\nnext', segments: [['cat', '<<', 'EOF'], ['next']], payloads: ['body'] },
+  prefixLine: { cmd: 'cat <<EOF\nEOF.extra\nEOF\nnext', segments: [['cat', '<<', 'EOF'], ['next']], payloads: ['EOF.extra'] },
+  twoLines: { cmd: 'cat <<EOF\na\nb\nEOF\nnext', segments: [['cat', '<<', 'EOF'], ['next']], payloads: ['a\nb'] },
   tabbed: { cmd: 'cat <<-EOF\n\tbody\n\tEOF\nnext', segments: [['cat', '<<-', 'EOF'], ['next']], payloads: ['\tbody'] },
 }
 // Forms holding << that open no heredoc, so the next line stays code.
@@ -111,6 +114,7 @@ test('lexShell drops a # comment to the end of its line, a ; inside it included,
 test('lexShell reads a single-quoted string as part of one word and its text as a payload', () => {
   assert.deepEqual(lexShell("echo 'a; b'x | c"), { segments: [['echo', 'a; bx'], ['c']], payloads: ['a; b'], redirects: [] })
   assert.deepEqual(lexShell('echo a; b').segments, [['echo', 'a'], ['b']])
+  assert.deepEqual(lexShell("echo pre'fix' '' tail"), { segments: [['echo', 'prefix', '', 'tail']], payloads: ['fix', ''], redirects: [] })
 })
 
 test('lexShell reads a double-quoted string as one word, a $(...) inside it whole, and its text as a payload', () => {
@@ -150,6 +154,7 @@ test('lexShell lists each >, >> or >| target with no fd number (not 1>> or &>>) 
   assert.deepEqual(lexShell('echo a > x.md 2> e.log; echo b >| z.md; printf c | tee -a ~/r/rec.md y.md').redirects,
     [{ path: 'x.md', seg: 0 }, { path: 'z.md', seg: 1 }, { path: '~/r/rec.md', seg: 3 }, { path: 'y.md', seg: 3 }])
   assert.deepEqual(lexShell('echo d >> w.md 1>> n.md &>> v.md').redirects, [{ path: 'w.md', seg: 0 }])
+  assert.deepEqual(lexShell('echo ok > log.txt >> rec.md').redirects, [{ path: 'log.txt', seg: 0 }, { path: 'rec.md', seg: 0 }])
   // The tee arguments take in the redirect operator and its target too.
   assert.deepEqual(lexShell('printf e | tee t.md > o.md').redirects,
     [{ path: 'o.md', seg: 1 }, { path: 't.md', seg: 1 }, { path: '>', seg: 1 }, { path: 'o.md', seg: 1 }])
@@ -159,18 +164,19 @@ test('runsToken is true where node runs dctr-token.mjs or dctr token runs, past 
   for (const c of rows(RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), true, c)
 })
 
-test('runsToken is false where dctr-token.mjs sits in a comment, a quoted argument or a heredoc body, another dctr subcommand runs, or node runs another script with no argument ending dctr-token.mjs', () => {
+test('runsToken is false where dctr-token.mjs sits in a comment, a quoted printf or echo argument or a heredoc body, another dctr subcommand runs, or node runs another script with no argument ending dctr-token.mjs', () => {
   for (const c of rows(NOT_RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), false, c)
 })
 
 test('roundGuardTarget names the path a Write or Edit gives, and null for another tool or a missing path', () => {
   assert.equal(roundGuardTarget('Write', { file_path: REC }), REC)
   assert.equal(roundGuardTarget('Edit', { file_path: '/x/y.ts' }), '/x/y.ts')
+  assert.equal(roundGuardTarget('Write', { file_path: 'r.md' }, ENV), 'r.md')
   assert.equal(roundGuardTarget('Write', {}), null)
   assert.equal(roundGuardTarget('Read', { file_path: REC }), null)
 })
 
-test('roundGuardTarget reads a tee target with ~/ expanded, resolves a relative redirect against the cwd, and names none built from an expansion', () => {
+test('roundGuardTarget reads a tee target with ~/ expanded, resolves a relative redirect against the cwd, and names none holding a $ or a backtick', () => {
   const target = (c) => roundGuardTarget('Bash', { command: c }, ENV, lexShell(c))
   assert.equal(target(F.teeNoToken[1].command), '/home/u/r/rec.md')
   assert.equal(target('echo x >> rel.md'), '/home/u/r/rel.md')
@@ -186,7 +192,7 @@ test('roundGuardTarget resolves a Bash record against one literal cd before it, 
   assert.equal(target('echo x >> a.md; cd /elsewhere'), '/home/u/r/a.md')
 })
 
-test("roundGuardTarget names no record where a cd's base cannot be known", () => {
+test("roundGuardTarget names no record after a cd it does not read as one literal directory: a $ or backtick, -, ~, bare, an option, two arguments, or a second cd", () => {
   for (const cd of rows(UNKNOWN_CDS).map(([, c]) => c)) {
     const c = `${cd} && echo x >> rec.md`
     let t
@@ -208,6 +214,7 @@ test('followLinks follows at most max links of a cycle, 40 by default, and then 
     return { reads, real }
   }
   const def = walk({}), three = walk({ max: 3 })
+  assert.equal(walk({ max: 0 }).reads, 0)
   assert.equal(def.reads, 40)
   assert.equal(three.reads, 3)
   // Past the cap the next link is read as a plain component: 40 hops end back on p, 3 end on q.
@@ -229,7 +236,7 @@ test('followLinks in strict mode throws an error that is not notThere, and reads
 })
 
 test('gatePaths reads paths ending .out, .output or .result, a .result naming its stem too, and no other', () => {
-  assert.deepEqual(gatePaths('see /d/a.out, /d/b.output. /d/c.log.result /d/x.result /d/y.jsonl /d/z.log /d/w.out.bak http://h/w.out', { tmpdir: '/t' }), [
+  assert.deepEqual(gatePaths('see /d/a.out, /d/b.output. /d/c.log.result /d/x.result /d/y.jsonl /d/z.log /d/w.out.bak /d/checkout http://h/w.out', { tmpdir: '/t' }), [
     { written: '/d/a.out', abs: '/d/a.out' }, { written: '/d/b.output', abs: '/d/b.output' },
     { written: '/d/c.log.result', abs: '/d/c.log.result' }, { written: '/d/c.log', abs: '/d/c.log' },
     { written: '/d/x.result', abs: '/d/x.result' }, { written: '/d/x', abs: '/d/x' },
@@ -237,7 +244,7 @@ test('gatePaths reads paths ending .out, .output or .result, a .result naming it
 })
 
 test('gatePaths resolves a relative path against cwd, expands ~/ to home and a leading $TMPDIR or ${TMPDIR} to tmpdir, and drops one still holding $', () => {
-  assert.deepEqual(gatePaths('g/r.out ~/h.out $TMPDIR/t.out ${TMPDIR}/u.output $HOME/v.out dir/$RUN/g.out', { home: '/home/u', cwd: '/home/u/r', tmpdir: '/var/tmpx' }), [
+  assert.deepEqual(gatePaths('g/r.out ~/h.out $TMPDIR/t.out ${TMPDIR}/u.output $HOME/v.out dir/$RUN/g.out prefix/$TMPDIR/r.out', { home: '/home/u', cwd: '/home/u/r', tmpdir: '/var/tmpx' }), [
     { written: 'g/r.out', abs: '/home/u/r/g/r.out' }, { written: '~/h.out', abs: '/home/u/h.out' },
     { written: '$TMPDIR/t.out', abs: '/var/tmpx/t.out' }, { written: '${TMPDIR}/u.output', abs: '/var/tmpx/u.output' },
   ])
@@ -258,7 +265,7 @@ test('a round line written by Write or Edit to a .md is refused naming its tool,
   refuses(e, 'Edit tool, which cannot run dctr-token.mjs')
   assert.equal(w.round, 2)
   assert.equal(e.round, 2)
-  for (const f of [F.writeMjs, F.editTs]) { const d = decide(f); allows(d); assert.equal(d.round, null) }
+  for (const f of [F.writeMjs, F.editTs, F.writeMdMjs]) { const d = decide(f); allows(d); assert.equal(d.round, null) }
 })
 
 test('a Write that re-writes the rounds already on disk writes no new round, and over a record without them it does', () => {
@@ -346,6 +353,8 @@ test('roundGuardReason names every reason and the round it refuses once', () => 
     'doctrine round guard: a; b; c. Fix it and repeat the write; this guard refuses round 7 once.')
   assert.equal(roundGuardReason({ reasons: ['w', 'x', 'y', 'z'], round: 12 }),
     'doctrine round guard: w; x; y; z. Fix it and repeat the write; this guard refuses round 12 once.')
+  assert.equal(roundGuardReason({ reasons: ['p', 'q'], round: 1 }),
+    'doctrine round guard: p; q. Fix it and repeat the write; this guard refuses round 1 once.')
   assert.equal(roundGuardReason({ reasons: ['only'], round: 1 }),
     'doctrine round guard: only. Fix it and repeat the write; this guard refuses round 1 once.')
 })
@@ -363,7 +372,8 @@ test('the fixtures carry what their tests claim, read as text', () => {
   assert.ok(F.kitTmp[1].command.startsWith('cd /tmp/k\n') && F.kitDurable[1].command.startsWith('cd /home/u/fixture\n'))
   assert.equal(CYCLE.links[`/c/${CYCLE.links['/c/p']}`], 'p')
   for (const c of NOT_RUNS) assert.ok(c.includes('dctr-token.mjs') || c.includes('dctr ') || /^node \S+\.mjs/.test(c), c)
-  for (const h of Object.values(HEREDOCS)) assert.ok(h.cmd.includes('\nbody\n') || h.cmd.includes('\n\tbody\n'))
+  for (const h of Object.values(HEREDOCS)) assert.ok(h.cmd.includes(`\n${h.payloads[0]}\n`), h.cmd)
+  assert.ok(HEREDOCS.prefixLine.cmd.includes('\nEOF.extra\nEOF\n') && HEREDOCS.twoLines.payloads[0].includes('\n'))
   assert.ok(HEREDOCS.backslashed.cmd.startsWith('cat <<E\\OF\n') && HEREDOCS.unquotedDash.cmd.startsWith('cat <<END-RECORD\n'))
   assert.ok(NO_HEREDOC.hereString.cmd.includes('<<<') && /\(\(.*<<.*\)\)/.test(NO_HEREDOC.arithmetic.cmd))
   const tokenLine = (f, n) => f[1].command.includes(LINE(n)) && f[1].command.endsWith(`&& ${TOKEN(n)}`)
@@ -377,6 +387,7 @@ test('the fixtures carry what their tests claim, read as text', () => {
   assert.ok(F.writeMd[1].file_path === REC && F.writeMd[1].content.includes(LINE(2)))
   assert.ok(F.editMd[1].file_path === REC && F.editMd[1].old_string === LINE(1) && F.editMd[1].new_string.includes(LINE(2)))
   assert.ok(F.writeMjs[1].content.includes(LINE(2)) && F.editTs[1].new_string === LINE(2))
+  assert.ok(F.writeMdMjs[1].file_path.includes('.md') && !F.writeMdMjs[1].file_path.endsWith('.md') && F.writeMdMjs[1].content.includes(LINE(2)))
   assert.ok(R.homeOut.includes('/home/u/r/gate.out'))
   assert.ok(!FS.gone.exists.some((e) => e === FS.gone.real || e.startsWith(`${FS.gone.real}/`)))
   assert.ok(FS.up.links[FS.up.start].includes('..') && FS.back.links[FS.back.start].includes('..'))
