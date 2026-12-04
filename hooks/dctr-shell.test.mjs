@@ -104,7 +104,7 @@ test('notThere is true for ENOENT and ENOTDIR only, not for another ENO code', (
 })
 
 test('lexShell drops a # comment to the end of its line, a ; inside it included, and keeps a # inside a word', () => {
-  assert.deepEqual(lexShell('echo a # b; c\nd').segments, [['echo', 'a'], ['d']])
+  assert.deepEqual(lexShell('echo a # b; c\nd'), { segments: [['echo', 'a'], ['d']], payloads: [], redirects: [] })
   assert.deepEqual(lexShell('echo a#b').segments, [['echo', 'a#b']])
 })
 
@@ -159,7 +159,7 @@ test('runsToken is true where node runs dctr-token.mjs or dctr token runs, past 
   for (const c of rows(RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), true, c)
 })
 
-test('runsToken is false where dctr-token.mjs sits in a comment, a quoted argument or a heredoc body, another dctr subcommand runs, or node runs another script', () => {
+test('runsToken is false where dctr-token.mjs sits in a comment, a quoted argument or a heredoc body, another dctr subcommand runs, or node runs another script with no argument ending dctr-token.mjs', () => {
   for (const c of rows(NOT_RUNS).map(([, c]) => c)) assert.equal(runsToken(lexShell(c)), false, c)
 })
 
@@ -344,6 +344,10 @@ test('roundGuardDecision is a no-op for another tool, a missing input, or a call
 test('roundGuardReason names every reason and the round it refuses once', () => {
   assert.equal(roundGuardReason({ reasons: ['a', 'b', 'c'], round: 7 }),
     'doctrine round guard: a; b; c. Fix it and repeat the write; this guard refuses round 7 once.')
+  assert.equal(roundGuardReason({ reasons: ['w', 'x', 'y', 'z'], round: 12 }),
+    'doctrine round guard: w; x; y; z. Fix it and repeat the write; this guard refuses round 12 once.')
+  assert.equal(roundGuardReason({ reasons: ['only'], round: 1 }),
+    'doctrine round guard: only. Fix it and repeat the write; this guard refuses round 1 once.')
 })
 
 test('the fixtures carry what their tests claim, read as text', () => {
@@ -374,7 +378,7 @@ test('the fixtures carry what their tests claim, read as text', () => {
   assert.ok(F.editMd[1].file_path === REC && F.editMd[1].old_string === LINE(1) && F.editMd[1].new_string.includes(LINE(2)))
   assert.ok(F.writeMjs[1].content.includes(LINE(2)) && F.editTs[1].new_string === LINE(2))
   assert.ok(R.homeOut.includes('/home/u/r/gate.out'))
-  assert.ok(!FS.gone.exists.some((e) => FS.gone.real === e || FS.gone.real.startsWith(`${e}/`)))
+  assert.ok(!FS.gone.exists.some((e) => e === FS.gone.real || e.startsWith(`${FS.gone.real}/`)))
   assert.ok(FS.up.links[FS.up.start].includes('..') && FS.back.links[FS.back.start].includes('..'))
   assert.ok(!FS.chain.links[FS.chain.start].startsWith('/') && FS.plain.start.includes('/./') && FS.plain.start.includes('/../'))
   for (const re of [/^X=1 node /, /; then node /, /^dctr token /, /^"\/\S+\/dctr" token /, /^\/\S+\/node \S+dctr-token\.mjs/]) assert.ok(RUNS.some((c) => re.test(c)), re)

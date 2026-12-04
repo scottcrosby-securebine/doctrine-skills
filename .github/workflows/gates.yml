@@ -133,13 +133,13 @@ jobs:
       - name: record line parser tests
         # node --test over hooks/dctr-record.mjs: every record line form is returned with its fields, no prose line
         # or near miss is, the last state line and the wrapper token are read, the handoff and doc header readers,
-        # and every table, emptied, trips a test. Pure node.
+        # and every module-scope table, emptied, trips a test. Pure node.
         run: node --test hooks/dctr-record.test.mjs
 
       - name: round guard shell reader tests
         # node --test over hooks/dctr-shell.mjs: each export at its own seam, each refusal beside its known-good twin:
         # the shell lexer, the record target and its cd base, the symlink walk with its hop cap and strict mode, the
-        # gate-shaped paths, the publish test and the decision, and every table, emptied, trips a test. Pure node.
+        # gate-shaped paths, the publish test and the decision, and every module-scope table, emptied, trips a test. Pure node.
         run: node --test hooks/dctr-shell.test.mjs
 
       - name: restore hook tamper test
