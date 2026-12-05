@@ -10,6 +10,8 @@ import {
   GAUGE_MAX, gaugeContext,
 } from './dctr-usage.mjs'
 
+// A known reading compared whole, and carrying no `unknown` key in any form, since callers read that key directly.
+const known = (r, expected, msg) => { assert.deepEqual(r, expected, msg); assert.ok(!('unknown' in r), msg) }
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 
@@ -93,14 +95,13 @@ test('gaugeSkip stands down with its exact reason for no payload, a Stop, a Clau
 
 test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, the later of two turns of two responses (30000 after 99000), past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
   for (const [name, [text, used, uuid]] of rows(READS)) {
-    const r = readUsage(text, null)
-    assert.deepEqual(r, { used, uuid, at: tsOf(text, uuid) }, name)
+    known(readUsage(text, null, 'claude'), { used, uuid, at: tsOf(text, uuid) }, name)
   }
 })
 
 test('readUsage is unknown and carries no used field: missing for null and undefined, unparseable for an empty text, a truncated only entry, and only a zero-total, an API-error, a sidechain or a user entry carrying usage', () => {
   for (const [name, [text, reason]] of rows(UNKNOWNS)) {
-    const r = readUsage(text, null)
+    const r = readUsage(text, null, 'claude')
     assert.deepEqual(r, { unknown: reason }, name)
     assert.ok(!('used' in r), name)
   }
@@ -108,15 +109,16 @@ test('readUsage is unknown and carries no used field: missing for null and undef
 
 test('readUsage is stale when the last entry is the uuid the latch saw, and reads the last entry r3 when the latch saw the earlier r2', () => {
   const [text] = READS['three repeated entries of one response, read once as the last']
-  assert.deepEqual(readUsage(text, 'r3'), { unknown: 'stale' })
-  assert.deepEqual(readUsage(text, 'r2'), { used: 50000, uuid: 'r3', at: tsOf(text, 'r3') })
+  assert.deepEqual(readUsage(text, 'r3', 'claude'), { unknown: 'stale' })
+  known(readUsage(text, 'r2', 'claude'), { used: 50000, uuid: 'r3', at: tsOf(text, 'r3') })
 })
 
-test('readUsage on host codex reads the later of two token_count events (T2, 4321 tokens, over T1, 1234), not the Claude Code entry shape', () => {
+test('readUsage on host codex reads the later of two token_count events (T2, 4321 tokens, over T1, 1234), not the Claude Code entry shape, which host claude and the default host read (70000)', () => {
   const tc = (ts, n) => JSON.stringify({ timestamp: ts, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n }, model_context_window: 272000 } } })
   const text = lines(entry(70000, 'claude-shaped'), tc('T1', 1234), tc('T2', 4321))
-  assert.deepEqual(readUsage(text, null, 'codex'), { used: 4321, uuid: 'T2', at: 'T2', window: 272000 })
-  assert.deepEqual(readUsage(text, null), { used: 70000, uuid: 'claude-shaped', at: tsOf(text, 'claude-shaped') })
+  known(readUsage(text, null, 'codex'), { used: 4321, uuid: 'T2', at: 'T2', window: 272000 })
+  known(readUsage(text, null, 'claude'), { used: 70000, uuid: 'claude-shaped', at: tsOf(text, 'claude-shaped') })
+  known(readUsage(text, null), { used: 70000, uuid: 'claude-shaped', at: tsOf(text, 'claude-shaped') })
 })
 
 // ---------------------------------------------------------------- firstUsage
@@ -137,8 +139,9 @@ test('firstUsage reads the first main-thread reading, 94999 before 100000 and 10
   for (const lead of [[], LEAD]) {
     for (const make of [entry, creationOnly, inputOnly]) {
       for (const [first, second] of [[94999, 100000], [100000, 94999]]) {
-        const text = lines(...lead, make(first, 'a'), make(second, 'b'))
-        assert.deepEqual(firstUsage(text), { used: first, uuid: 'a', at: tsOf(text, 'a') }, `${make.name} lead ${lead.length} first ${first}`)
+        const later = make(second, 'b').replace(/"timestamp":"[^"]*"/, '"timestamp":"2026-12-31T23:59:59.000Z"')
+        const text = lines(...lead, make(first, 'a'), later)
+        known(firstUsage(text), { used: first, uuid: 'a', at: tsOf(text, 'a') }, `${make.name} lead ${lead.length} first ${first}`)
       }
     }
   }
@@ -146,7 +149,7 @@ test('firstUsage reads the first main-thread reading, 94999 before 100000 and 10
 
 test('firstUsage skips the entries readUsage skips: a zero-total, an API-error, a sidechain and a truncated entry before a real one', () => {
   const text = lines(entry(0, 'z'), entry(90000, 'e', { apiError: true }), entry(30000, 's', { side: true }), entry(70000, 't').slice(0, 40), entry(12345, 'real'))
-  assert.deepEqual(firstUsage(text), { used: 12345, uuid: 'real', at: '2026-09-23T12:00:00.000Z' })
+  known(firstUsage(text), { used: 12345, uuid: 'real', at: '2026-09-23T12:00:00.000Z' })
 })
 
 test('firstUsage is unknown: missing for null and undefined, unparseable for an empty text and a text with no usable entry', () => {
