@@ -1,6 +1,7 @@
 // node:test suite over hooks/dctr-pauses.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Each title names the input its test hands the export and the answer it
-// asserts, and every return is compared whole. Record fixtures are record lines read through parseRecord, as the
+// asserts, except the three constants tests, whose titles name the constants and the keys they hold, their values
+// written out in the test; every return is compared whole. Record fixtures are record lines read through parseRecord, as the
 // hooks read a record, and every test over one first asserts that each of its lines parses as a record form. Every
 // call passes every argument and key its production caller passes: cycleDecision the facts hooks/dctr-cycle.mjs
 // builds, its three lazy facts as functions whose calls the test records, notifyDecision and seatLive their callers'
@@ -349,7 +350,7 @@ test('standingPauses: null entries stand nothing', () => assert.deepEqual(standi
 test('ownPauses: for session s1, R8 tagged s2 and R9 tagged s2 are dropped, R8 untagged, R8 tagged s1 and R1 tagged s2 kept; with no session all five are kept', () => {
   const es = rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')])
   assert.deepEqual(ownPauses(es, 's1'), [at(es, 3), at(es, 4), at(es, 5)])
-  assert.deepEqual(ownPauses(es, null), [1, 2, 3, 4, 5].map((l) => at(es, l)))
+  assert.deepEqual(ownPauses(es, null), rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')]))
 })
 
 // ---------------------------------------------------------------- pauseStands
@@ -375,7 +376,7 @@ for (const [name, lines, start, reason, te, sid, want] of table('PAUSE_STANDS', 
 
 // ---------------------------------------------------------------- sessionWarned, pausedAfterWarned, pausedSinceClaim
 
-test('sessionWarned: warned s1, s2, s1 returns s1\'s line 3 entry for s1; only s2\'s warned line returns null for s1', () => {
+test('sessionWarned: warned s1, s2, s1 returns s1\'s line 3 entry for s1; only s2\'s warned line, and null entries, return null for s1', () => {
   const es = rec([L.warned('s1'), L.warned('s2'), L.warned('s1')])
   assert.deepEqual(sessionWarned(es, 's1'), { kind: 'auto-cycle', sub: 'warned', session: 's1', tier: '60%', line: 3 })
   assert.equal(sessionWarned(rec([L.warned('s2')]), 's1'), null)
@@ -400,6 +401,7 @@ for (const [name, lines, sid, want] of table('PAUSED_AFTER_WARNED', PAUSED_AFTER
 const PAUSED_AFTER_WARNED_TURN = [
   ['s1 warned, then R8 tagged s1 at line 2, s1\'s turn end at line 2', [L.warned('s1'), L.paused(R8, 's1')], ['s1', 2], false],
   ['s1 warned, then R8 tagged s1 at line 2, s1\'s turn end at line 1', [L.warned('s1'), L.paused(R8, 's1')], ['s1', 1], true],
+  ['s1 warned, then R8 tagged s1 at line 2, s1\'s turn end at line 0 (no prior turn)', [L.warned('s1'), L.paused(R8, 's1')], ['s1', 0], true],
   ['s1 warned, then R1 at line 2, s1\'s turn end at line 2', [L.warned('s1'), L.paused(R1)], ['s1', 2], true],
 ]
 for (const [name, lines, [ts, tl], want] of table('PAUSED_AFTER_WARNED_TURN', PAUSED_AFTER_WARNED_TURN)) {
@@ -577,11 +579,13 @@ test('inFlightIds: tasks with ids "a" and 2, a null id, no id, a string and null
 const LIVE_OPTS = { resultExists: false, jobStatus: null, jobMissing: false, inFlight: null, foundJob: null }
 const GP = { role: 'general-purpose', agent_id: 'a1' }
 const CODEX = { role: 'codex:codex-rescue', agent_id: 'a1' }
+// A job record as codexJobMatch in dctr-naming.mjs selects one from the scan in dctr-state.mjs.
+const JOB = (status) => ({ status, workspaceRoot: '/w', createdAt: '2026-12-01T00:00:00.000Z', file: '/c/jobs/task-1.json' })
 // [case, seat, options over LIVE_OPTS, want]
 const SEAT_LIVE = [
   ['a gate with no result file', { role: 'gate', file: '/r/g.out' }, {}, true],
   ['a gate with its result file', { role: 'gate', file: '/r/g.out' }, { resultExists: true }, false],
-  ['a seat its stop marked stopped', { ...GP, stopped: true }, {}, false],
+  ['a seat its stop marked stopped, its marker naming a pane', { ...GP, paneId: 'p9', stopped: true }, {}, false],
   ['a seat with a codex job link, the job running', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'running' }, true],
   ['a seat with a codex job link, the job completed', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'completed' }, false],
   ['a seat with a codex job link, the status unreadable', { ...CODEX, codexJob: '/j.json' }, { jobStatus: null }, true],
@@ -591,9 +595,9 @@ const SEAT_LIVE = [
   ['a general-purpose seat, in-flight list unknown', GP, {}, true],
   ['a general-purpose seat the in-flight list names', GP, { inFlight: new Set(['a1']) }, true],
   ['a general-purpose seat the in-flight list does not name', GP, { inFlight: new Set(['b2']) }, false],
-  ['an unlisted codex seat, its found job running', CODEX, { inFlight: new Set(), foundJob: { status: 'running' } }, true],
-  ['an unlisted codex seat, its found job unknown', CODEX, { inFlight: new Set(), foundJob: {} }, true],
-  ['an unlisted codex seat, its found job completed', CODEX, { inFlight: new Set(), foundJob: { status: 'completed' } }, false],
+  ['an unlisted codex seat, its found job running', CODEX, { inFlight: new Set(), foundJob: JOB('running') }, true],
+  ['an unlisted codex seat, the job scan unreadable (an empty record)', CODEX, { inFlight: new Set(), foundJob: {} }, true],
+  ['an unlisted codex seat, its found job completed', CODEX, { inFlight: new Set(), foundJob: JOB('completed') }, false],
   ['an unlisted codex seat, no job found', CODEX, { inFlight: new Set(), foundJob: null }, false],
 ]
 for (const [name, seat, opts, want] of table('SEAT_LIVE', SEAT_LIVE)) {
@@ -672,6 +676,7 @@ const DECISION = [
   ['another Claude session in the pane', { pane: 's2' }, pause('R12', 'could not cycle: this pane now runs a different Claude session'), ['handoffLanded', 'paneSession']],
   ['another Codex session in the pane', { host: 'codex', pane: 's2' }, pause('R12', 'could not cycle: this pane now runs a different Codex session'), ['handoffLanded', 'paneSession']],
   ['a tree that could not be hashed', { progress: { error: 'hash' } }, pause('R17', 'could not type into the pane: the working tree could not be hashed'), ALL],
+  ['a progress error with a key R17_WHY lacks', { progress: { error: 'bogus' } }, pause('R17', 'could not type into the pane: an unexpected error'), ALL],
   ['no progress in two cycles', { progress: { n: 5, cap: 10, pause: 'no progress' } }, pause('R6', 'no progress in 2 cycles'), ALL],
   ['the cycle cap reached', { progress: { n: 11, cap: 10, pause: 'cap 10' } }, pause('R5', R5), ALL],
   ['the claim for this ready line already taken', { claimTaken: true }, { act: 'none', reason: 'the claim for this ready line is already taken' }, ALL],
