@@ -4,7 +4,10 @@
 // hooks read a record, and every test over one first asserts that each of its lines parses as a record form. Every
 // call passes every argument and key its production caller passes: cycleDecision the facts hooks/dctr-cycle.mjs
 // builds, its three lazy facts as functions whose calls the test records, notifyDecision and seatLive their callers'
-// keys, promptGate the five fields hooks/dctr-promptgate.mjs reads from a payload.
+// keys, promptGate the five fields hooks/dctr-promptgate.mjs passes (the payload's prompt and session_id, the pane,
+// the session the restore file names, the raw payload text), pausedLine a session or null, pauseMessage and
+// pauseToastArgs an action. pausedLine, pauseMessage and pauseToastArgs are also called without that last argument,
+// to pin its default.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseRecord } from './dctr-record.mjs'
@@ -202,8 +205,8 @@ const PAUSED_LINE = [
   ['a reason and session s1', [R8, 's1'], `- auto-cycle paused: ${R8} [session s1]`, { reason: R8, session: 's1' }],
   ['a reason holding a newline and session s1', ['Claude API error: a\n  b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
   ['a reason holding a lone carriage return', ['Claude API error: a\rb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
-  ['a reason holding U+2028', ['Claude API error: a b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
-  ['a reason holding U+2029', ['Claude API error: a   b', null], '- auto-cycle paused: Claude API error: a b', { reason: 'Claude API error: a b', session: null }],
+  ['a reason holding U+2028', ['Claude API error: a\u2028b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
+  ['a reason holding U+2029', ['Claude API error: a \u2029 b', null], '- auto-cycle paused: Claude API error: a b', { reason: 'Claude API error: a b', session: null }],
   ['a reason holding CRLF', ['Claude API error: a\r\nb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
 ]
 for (const [name, args, line, parsed] of table('PAUSED_LINE', PAUSED_LINE)) {
@@ -213,11 +216,16 @@ for (const [name, args, line, parsed] of table('PAUSED_LINE', PAUSED_LINE)) {
     assert.deepEqual(parseRecord(got).entries, [{ kind: 'auto-cycle', sub: 'paused', ...parsed, line: 1 }])
   })
 }
-test('pausedLine: a reason with no session argument is the line with no tag', () => assert.equal(pausedLine(R1), `- auto-cycle paused: ${R1}`))
+test('pausedLine: R1 with the session null, and with no session argument, is the line with no tag', () => {
+  assert.equal(pausedLine(R1, null), `- auto-cycle paused: ${R1}`)
+  assert.equal(pausedLine(R1), `- auto-cycle paused: ${R1}`)
+})
 
-test('pauseMessage: R1 with its own action, and any reason with an action given, are "doctrine auto-cycle paused: <reason>. <action>"', () => {
+test('pauseMessage: R1 with no action given takes its own; R1, R8 and an unknown reason each with the action "do this" given are "doctrine auto-cycle paused: <reason>. do this"', () => {
   assert.equal(pauseMessage(R1), `doctrine auto-cycle paused: ${R1}. delete it, then /clear and type resume`)
   assert.equal(pauseMessage(R1, 'do this'), `doctrine auto-cycle paused: ${R1}. do this`)
+  assert.equal(pauseMessage(R8, 'do this'), `doctrine auto-cycle paused: ${R8}. do this`)
+  assert.equal(pauseMessage('something else', 'do this'), 'doctrine auto-cycle paused: something else. do this')
 })
 
 test('pausedToken: a 45-character reason is cut to its first 40; a short one is whole', () => {
@@ -254,7 +262,7 @@ test('lastOnOffEntry: on, off, then ready returns the off entry at line 2; on th
   assert.equal(lastOnOffEntry(null), null)
 })
 
-test('latestAutoCycle: on, a ruling, then ready returns the ready entry; a record with only a state line and null return null', () => {
+test('latestAutoCycle: on, ready, then a ruling returns the ready entry at line 2; a record with only a state line and null return null', () => {
   assert.deepEqual(latestAutoCycle(rec([L.on, L.ready, L.ruling])), { kind: 'auto-cycle', sub: 'ready', line: 2 })
   assert.equal(latestAutoCycle(rec([L.open])), null)
   assert.equal(latestAutoCycle(null), null)
@@ -269,8 +277,8 @@ const PROMPT_GATE = [
   ['an unmarked prompt with no restore file', { prompt: 'hello', session: 's1', pane: 'p1', restored: null, raw: payload('hello') }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
   ['a marked prompt in the session the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's1', raw: payload(MARKED) }, { act: 'pass', reason: "the session the auto-cycle's /clear started" }],
   ['a marked prompt in another session than the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's0', raw: payload(MARKED) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
-  ['a marked prompt with no pane', { prompt: MARKED, session: 's1', pane: null, restored: 's1', raw: payload(MARKED) }, BLOCK('this session has no herdr pane')],
-  ['a marked prompt with no session id', { prompt: MARKED, session: null, pane: 'p1', restored: 's1', raw: JSON.stringify({ prompt: MARKED }) }, BLOCK('the prompt names no session')],
+  ['a marked prompt with no pane', { prompt: MARKED, session: 's1', pane: null, restored: null, raw: payload(MARKED) }, BLOCK('this session has no herdr pane')],
+  ['a marked prompt with no session id', { prompt: MARKED, session: undefined, pane: 'p1', restored: 's1', raw: JSON.stringify({ prompt: MARKED }) }, BLOCK('the prompt names no session')],
   ['a marked prompt with no restore file', { prompt: MARKED, session: 's1', pane: 'p1', restored: null, raw: payload(MARKED) }, BLOCK("no session was started in this pane by the auto-cycle's /clear")],
   ['an unmarked prompt whose payload carries the mark in another field, in another session than the restore file names', { prompt: 'hi', session: 's1', pane: 'p1', restored: 's0', raw: payload('hi', { note: RESUME_MARK }) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
   ['a marked prompt that is not a string, in the session the restore file names', { prompt: [{ type: 'text', text: MARKED }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: MARKED }]) }, BLOCK('the payload is marked but its prompt is not text the gate can read')],
@@ -308,7 +316,7 @@ for (const [name, lines, line, extra, want] of table('PAUSE_RESOLVED', PAUSE_RES
 
 // ---------------------------------------------------------------- unresolvedPausesAfter, standingPauses
 
-test('unresolvedPausesAfter: R1 at line 2, a resolved R2 at line 4 and R5 at line 6, after line 1, are the R1 and R5 entries; after line 3, the R5 entry', () => {
+test('unresolvedPausesAfter: R1 at line 2, a resolved R2 at line 4 and R5 at line 6, after line 1, are the R1 and R5 entries; after line 3, the R5 entry; null entries after line 0, none', () => {
   const es = rec([L.warned('s1'), L.paused(R1), L.blocked, L.paused(R2), L.open, L.paused(R5)])
   assert.deepEqual(unresolvedPausesAfter(es, 1), [at(es, 2), at(es, 6)])
   assert.deepEqual(unresolvedPausesAfter(es, 3), [at(es, 6)])
@@ -338,10 +346,10 @@ test('standingPauses: null entries stand nothing', () => assert.deepEqual(standi
 
 // ---------------------------------------------------------------- ownPauses
 
-test('ownPauses: for session s1, R8 tagged s2 and R9 tagged s2 are dropped, R8 untagged, R8 tagged s1 and R1 tagged s2 kept; with no session every pause is kept', () => {
+test('ownPauses: for session s1, R8 tagged s2 and R9 tagged s2 are dropped, R8 untagged, R8 tagged s1 and R1 tagged s2 kept; with no session all five are kept', () => {
   const es = rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')])
   assert.deepEqual(ownPauses(es, 's1'), [at(es, 3), at(es, 4), at(es, 5)])
-  assert.deepEqual(ownPauses(es, null), es)
+  assert.deepEqual(ownPauses(es, null), [1, 2, 3, 4, 5].map((l) => at(es, l)))
 })
 
 // ---------------------------------------------------------------- pauseStands
@@ -386,6 +394,16 @@ const PAUSED_AFTER_WARNED = [
 ]
 for (const [name, lines, sid, want] of table('PAUSED_AFTER_WARNED', PAUSED_AFTER_WARNED)) {
   test(`pausedAfterWarned: ${name}, for session ${sid}: ${want}`, () => assert.equal(pausedAfterWarned(rec(lines), sid), want))
+}
+// The Stop's call (hooks/dctr-cycle.mjs) adds the session's prior turn end to the entries.
+// [case, record lines, the turn end's session and line, want]
+const PAUSED_AFTER_WARNED_TURN = [
+  ['s1 warned, then R8 tagged s1 at line 2, s1\'s turn end at line 2', [L.warned('s1'), L.paused(R8, 's1')], ['s1', 2], false],
+  ['s1 warned, then R8 tagged s1 at line 2, s1\'s turn end at line 1', [L.warned('s1'), L.paused(R8, 's1')], ['s1', 1], true],
+  ['s1 warned, then R1 at line 2, s1\'s turn end at line 2', [L.warned('s1'), L.paused(R1)], ['s1', 2], true],
+]
+for (const [name, lines, [ts, tl], want] of table('PAUSED_AFTER_WARNED_TURN', PAUSED_AFTER_WARNED_TURN)) {
+  test(`pausedAfterWarned with the Stop's turn-end entry: ${name}, for session s1: ${want}`, () => assert.equal(pausedAfterWarned(rec(lines, [turnEnd(ts, tl)]), 's1'), want))
 }
 
 // [case, record lines, keyLine, sessions, want]
@@ -440,7 +458,7 @@ for (const [name, lines, start, sid, want] of table('AUTOCYCLE_TOKEN', AUTOCYCLE
 
 // [case, record lines, sessionId, want]
 const CLAIM_KEY = [
-  ['a ready line at 2, an R2 pause at 3 an Open line at 4 resolved', [L.on, L.ready, L.paused(R2), L.open], 's1', 3],
+  ['a ready line at 2, then an R2 pause at 3 that an Open line at 4 resolved', [L.on, L.ready, L.paused(R2), L.open], 's1', 3],
   ['a ready line at 2, then R8 tagged s2 at 3, for session s1', [L.on, L.ready, L.paused(R8, 's2')], 's1', 2],
   ['a ready line at 2, then R8 tagged s2 at 3, no session', [L.on, L.ready, L.paused(R8, 's2')], null, 3],
   ['a ready line at 2, then R8 tagged s1 at 3, for session s1', [L.on, L.ready, L.paused(R8, 's1')], 's1', 3],
@@ -481,7 +499,7 @@ const ACTIVE = [
   ['Blocked, on, no stop file', [L.blocked, L.on], false, true],
   ['Open, on, a stop file', [L.open, L.on], true, false],
   ['Exited, on, no stop file', [L.exited, L.on], false, false],
-  ['Open, then Exited, on', [L.open, L.on, L.exited], false, false],
+  ['Open, on, then Exited', [L.open, L.on, L.exited], false, false],
   ['Open, on then off', [L.open, L.on, L.off], false, false],
   ['Open, no on line', [L.open, L.ready], false, false],
   ['on, no state line', [L.on], false, false],
@@ -561,12 +579,14 @@ const GP = { role: 'general-purpose', agent_id: 'a1' }
 const CODEX = { role: 'codex:codex-rescue', agent_id: 'a1' }
 // [case, seat, options over LIVE_OPTS, want]
 const SEAT_LIVE = [
-  ['a gate with no result file', { role: 'gate' }, {}, true],
-  ['a gate with its result file', { role: 'gate' }, { resultExists: true }, false],
+  ['a gate with no result file', { role: 'gate', file: '/r/g.out' }, {}, true],
+  ['a gate with its result file', { role: 'gate', file: '/r/g.out' }, { resultExists: true }, false],
   ['a seat its stop marked stopped', { ...GP, stopped: true }, {}, false],
   ['a seat with a codex job link, the job running', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'running' }, true],
   ['a seat with a codex job link, the job completed', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'completed' }, false],
   ['a seat with a codex job link, the status unreadable', { ...CODEX, codexJob: '/j.json' }, { jobStatus: null }, true],
+  ['a seat with a codex job link, the job running, an empty in-flight list', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'running', inFlight: new Set() }, true],
+  ['a seat with a codex job link, the job completed, an empty in-flight list', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'completed', inFlight: new Set() }, false],
   ['a seat with a codex job link, the job file gone', { ...CODEX, codexJob: '/j.json' }, { jobStatus: null, jobMissing: true }, false],
   ['a general-purpose seat, in-flight list unknown', GP, {}, true],
   ['a general-purpose seat the in-flight list names', GP, { inFlight: new Set(['a1']) }, true],
@@ -593,10 +613,12 @@ test('treeExcludes: a record at /r/.doctrine/records/x.md in repo /r excludes th
 // [case, record lines, hashNow, want]
 const PROGRESS = [
   ['no cycle line, on cap 10', [L.on], 'ab12', { n: 1, cap: 10, pause: null }],
-  ['no on line', [L.cycle(2, 'ab12')], 'cd34', { n: 3, cap: 10, pause: null }],
+  ['cycle 2, no on line', [L.cycle(2, 'ab12')], 'cd34', { n: 3, cap: 10, pause: null }],
   ['cycle 4 under cap 10', [L.on, L.cycle(4, 'ab12')], 'cd34', { n: 5, cap: 10, pause: null }],
   ['cycle 9 under cap 10', [L.on, L.cycle(9, 'ab12')], 'cd34', { n: 10, cap: 10, pause: null }],
   ['cycle 10 under cap 10', [L.on, L.cycle(10, 'ab12')], 'cd34', { n: 11, cap: 10, pause: 'cap 10' }],
+  ['cycle 10 under cap 10, then an on line with cap 20', [L.on, L.cycle(10, 'ab12'), L.on20], 'cd34', { n: 11, cap: 20, pause: null }],
+  ['cycle 20 under cap 20', [L.on20, L.cycle(20, 'ab12')], 'cd34', { n: 21, cap: 20, pause: 'cap 20' }],
   ['two cycles, one tree, no work, the tree unchanged now', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: 'no progress' }],
   ['two cycles, one tree, no work, the tree changed now', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'ab12')], 'cd34', { n: 3, cap: 10, pause: null }],
   ['two cycles, the tree changed between them, unchanged since', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'cd34')], 'cd34', { n: 3, cap: 10, pause: null }],
