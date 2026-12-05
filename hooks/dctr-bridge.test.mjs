@@ -19,7 +19,8 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 const stdinFor = (id) => JSON.stringify({ session_id: id, model: { display_name: 'M' },
   context_window: { context_window_size: 200000, total_input_tokens: 15500, used_percentage: 8, current_usage: null } })
-const store = (id, text) => { fs.mkdirSync(path.dirname(bridgeFile(id)), { recursive: true }); fs.writeFileSync(bridgeFile(id), text) }
+// Plants a bridge file at its literal path, not through bridgeFile, so the fixture proof below does not rest on it.
+const store = (id, text) => { const f = path.join(tmp, `dctr-${id}`, 'bridge.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
 const noT = (r) => { const { t, ...rest } = r; return rest }
 
 // Bridge files at each session's path: its own record, another session's record, and a truncated one.
@@ -53,9 +54,11 @@ const HOSTILE_COPY = "/h/host $X \"q\" `b` it's/doctrine/dctr-bridge.mjs"
 const EXISTING = { statusLine: { type: 'command', command: 'echo "hi there" | tr a-z A-Z', padding: 0, refreshInterval: 5 }, theme: 'dark', hooks: { Stop: [] } }
 const UNSUP = { statusLine: { type: 'script', path: '/x' }, theme: 'light' }
 
-test("bridgeFile('sess-x') is <TMPDIR>/dctr-sess-x/bridge.json, the bridge.json in stateDir('sess-x')", () => {
-  assert.equal(bridgeFile('sess-x'), path.join(tmp, 'dctr-sess-x', 'bridge.json'))
-  assert.equal(bridgeFile('sess-x'), path.join(stateDir('sess-x'), 'bridge.json'))
+test('bridgeFile of sess-x, sess-A, sess-B and sess-C is <TMPDIR>/dctr-<id>/bridge.json, the bridge.json in stateDir(<id>)', () => {
+  for (const id of ['sess-x', 'sess-A', 'sess-B', 'sess-C']) {
+    assert.equal(bridgeFile(id), path.join(tmp, `dctr-${id}`, 'bridge.json'))
+    assert.equal(bridgeFile(id), path.join(stateDir(id), 'bridge.json'))
+  }
 })
 
 test("readBridge returns the record at sess-A's path naming sess-A, and null at sess-B's path holding a record naming sess-A", () => {
