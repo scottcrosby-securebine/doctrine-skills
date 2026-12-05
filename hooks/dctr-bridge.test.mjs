@@ -82,9 +82,9 @@ test("without readBridge: the file at sess-B's path, under dctr-sess-B, names se
   assert.throws(() => JSON.parse(fs.readFileSync(path.join(tmp, 'dctr-sess-C', 'bridge.json'), 'utf8')), SyntaxError)
 })
 
-test('bridgeRecord of a JSON string with window 200000, total_input_tokens 15500 and used_percentage 8 returns those, its session id and an ISO time t', () => {
+test('bridgeRecord of a JSON string with window 200000, total_input_tokens 15500 and used_percentage 8 returns its session id and those values as session_id, window, used and pct in that order, and an ISO time t', () => {
   const r = bridgeRecord(stdinFor('r1'))
-  assert.deepEqual(noT(r), { session_id: 'r1', window: 200000, used: 15500, pct: 8 })
+  assert.equal(JSON.stringify(noT(r)), JSON.stringify({ session_id: 'r1', window: 200000, used: 15500, pct: 8 }))
   assert.match(r.t, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
   const d = new Date(r.t)
   assert.ok(!Number.isNaN(d.getTime()), r.t)

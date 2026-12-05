@@ -88,7 +88,10 @@ test('with TMPDIR a regular file, the installed wrap of INNER prints the bytes I
   assert.match(failing.stderr.toString(), /bridge file not written/)
 })
 
-test('a -- true run with stdin {} adds no dctr-* entry under TMPDIR, changes, adds or removes no file under an existing dctr-* dir, says nothing was recorded on stderr, and exits 0', () => {
+test('a -- true run with the sess-A payload writes bridge.json that readBridge(\'sess-A\') returns naming sess-A with window 200000; a -- true run after it with stdin {} adds no dctr-* entry under TMPDIR, changes, adds or removes no file under an existing dctr-* dir, says nothing was recorded on stderr, and exits 0', () => {
+  cli(['--', 'true'], {}, stdinFor('sess-A'))
+  assert.equal(readBridge('sess-A')?.session_id, 'sess-A')
+  assert.equal(readBridge('sess-A').window, 200000)
   const dctrs = () => fs.readdirSync(tmp).filter((f) => f.startsWith('dctr-')).sort()
   // Every file under a dctr-* dir, by path, with its content.
   const files = () => Object.fromEntries(dctrs().flatMap((d) => fs.readdirSync(path.join(tmp, d)).map((f) => [path.join(d, f), fs.readFileSync(path.join(tmp, d, f), 'utf8')])))
@@ -171,25 +174,24 @@ test("without the bridge: a file rewritten in place reads empty between truncate
   assert.notEqual(fs.statSync(f).ino, ino)
 })
 
-test("install with no settings.json exits 0, writes the copy, and writes settings whose statusLine is node '<copy>' --, which prints nothing and records bare-1", () => {
+test("install with no settings.json exits 0, writes the copy, and writes settings that are exactly {statusLine: {type: command, command: node '<copy>' --}}, keys in that order, whose command prints nothing and records bare-1", () => {
   const d = cfg('none')
   const r = install(d)
   assert.equal(r.status, 0, r.stderr)
   assert.ok(sameBytes(d))
-  assert.deepEqual(settingsOf(d), { statusLine: { type: 'command', command: `node ${shQ(copyOf(d))} --` } })
+  assert.equal(JSON.stringify(settingsOf(d)), JSON.stringify({ statusLine: { type: 'command', command: `node ${shQ(copyOf(d))} --` } }))
   assert.equal(sh(settingsOf(d).statusLine.command, stdinFor('bare-1')).stdout.length, 0)
   assert.equal(readBridge('bare-1')?.window, 200000)
 })
 
-test("install over settings {theme: dark} and over {theme: dark, statusLine: null} exits 0, writes the copy, sets the statusLine to the command node '<copy>' -- and keeps theme", () => {
+test("install over settings {theme: dark} and over {theme: dark, statusLine: null} exits 0, writes the copy, and writes settings equal to {theme: dark, statusLine: {type: command, command: node '<copy>' --}}", () => {
   for (const [name, s] of [['no-sl', { theme: 'dark' }], ['null-sl', { theme: 'dark', statusLine: null }]]) {
     const d = cfg(name, s)
     assert.equal(fs.existsSync(copyOf(d)), false)
     const r = install(d)
     assert.equal(r.status, 0, r.stderr)
     assert.ok(sameBytes(d), JSON.stringify(s))
-    assert.equal(settingsOf(d).theme, 'dark')
-    assert.deepEqual(settingsOf(d).statusLine, { type: 'command', command: `node ${shQ(copyOf(d))} --` })
+    assert.deepEqual(settingsOf(d), { theme: 'dark', statusLine: { type: 'command', command: `node ${shQ(copyOf(d))} --` } })
   }
 })
 
@@ -229,7 +231,7 @@ test('a second install over EXISTING exits 0, prints "no change" and "is current
   assert.match(rc.stdout, /no change/)
 })
 
-test('install over EXISTING with a copy whose bytes differ from the plugin file re-copies it, prints "copied", and leaves the statusLine running the copy with EXISTING\'s command', () => {
+test('install over EXISTING with a copy whose bytes differ from the plugin file re-copies it, prints "copied", and leaves settings equal to EXISTING with only statusLine.command replaced by node \'<copy>\' -- \'<EXISTING command>\'', () => {
   const d = cfg('stale', EXISTING)
   assert.equal(install(d).status, 0)
   fs.writeFileSync(copyOf(d), '// stale copy from an older plugin\n')
@@ -237,7 +239,7 @@ test('install over EXISTING with a copy whose bytes differ from the plugin file 
   assert.equal(r.status, 0)
   assert.ok(sameBytes(d))
   assert.match(r.stdout, /copied/)
-  assert.equal(settingsOf(d).statusLine.command, `node ${shQ(copyOf(d))} -- ${shQ(EXISTING.statusLine.command)}`)
+  assert.deepEqual(settingsOf(d), { ...EXISTING, statusLine: { ...EXISTING.statusLine, command: `node ${shQ(copyOf(d))} -- ${shQ(EXISTING.statusLine.command)}` } })
 })
 
 // Every key and string value in a parsed JSON value.
@@ -264,7 +266,7 @@ test('install without CLAUDE_CONFIG_DIR and with HOME set exits 0, writes the co
   assert.equal(settingsOf(c).statusLine.command, `node ${shQ(copyOf(c))} --`)
 })
 
-test('install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0 and prints "no change"', () => {
+test('install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0, prints "no change" and leaves the copy byte-identical to the plugin file', () => {
   const d = cfg(HOSTILE, { statusLine: { type: 'command', command: INNER } })
   const r = install(d)
   assert.equal(r.status, 0, r.stderr)
@@ -278,6 +280,7 @@ test('install of INNER into a config dir named host $X "q" `b` sp: the installed
   const again = install(d)
   assert.equal(again.status, 0, again.stderr)
   assert.match(again.stdout, /no change/)
+  assert.ok(sameBytes(d))
 })
 
 test('without the installer: the config dir named host $X "q" `b` sp exists as named, and with b a no-op shell function, node "<copy>" -- true run through sh -c with X set exits non-zero and leaves no bridge file for naive-1', () => {
