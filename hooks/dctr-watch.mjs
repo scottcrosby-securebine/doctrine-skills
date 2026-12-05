@@ -45,7 +45,14 @@ function fire(event, more) {
 }
 
 /** The last task_complete's last_agent_message, the turn's final answer, or null. */
-const lastMessage = (text) => { try { return JSON.parse(text.trimEnd().split('\n').reverse().find((l) => l.includes('"task_complete"'))).payload.last_agent_message ?? null } catch { return null } }
+const lastMessage = (text) => {
+  for (const l of text.trimEnd().split('\n').reverse()) {
+    let e
+    try { e = JSON.parse(l) } catch { continue }
+    if (e?.type === 'event_msg' && e.payload?.type === 'task_complete') return e.payload.last_agent_message ?? null
+  }
+  return null
+}
 
 /** herdr's agent_status and agent_session for the pane: `{ status: null, session: null }` with no pane. */
 const paneState = () => {
