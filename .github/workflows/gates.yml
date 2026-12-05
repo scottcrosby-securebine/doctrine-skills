@@ -208,6 +208,15 @@ jobs:
         # usage exit.
         run: node --test hooks/dctr-bridge.test.mjs hooks/dctr-bridge.integration.test.mjs
 
+      - name: Codex turn watcher tests
+        # node --test over hooks/dctr-watch.mjs: in process, the dctr-codexhost.mjs decisions its poll loop acts on
+        # (watchedTurn, codexObservations, watchStep); then the watcher run as a process per case against a herdr shim,
+        # a stub cycle script and a stand-in Codex process: the payload it hands on for an API error, an idle session, a
+        # held Stop, unknown background work and a stall; its exits on a gone pane, another session, a new turn,
+        # auto-cycle off, the ready line and a thrown error; and the arguments it refuses (none, not JSON, a missing or
+        # empty session, transcript or project, and a from that is missing, a string, null, false or not finite).
+        run: node --test hooks/dctr-watch.test.mjs hooks/dctr-watch.integration.test.mjs
+
       - name: round guard tamper test
         # Drives hooks/dctr-roundguard.mjs end to end with a tripwire herdr on PATH: a round line without the token
         # publish, or beside a gate transcript under a tmp dir, is denied once per round, an identical retry goes
