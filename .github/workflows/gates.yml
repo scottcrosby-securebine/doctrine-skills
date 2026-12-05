@@ -172,10 +172,12 @@ jobs:
         # seat batch skipped, unknown readings never low, every tier error named, herdr called zero times.
         run: node hooks/dctr-gauge.selftest.mjs
 
-      - name: statusline bridge tamper test
-        # Byte-identical passthrough, concurrent sessions, another session's file ignored, install on every
-        # settings shape. Pure node.
-        run: node hooks/dctr-bridge.selftest.mjs
+      - name: statusline bridge tests
+        # node --test over hooks/dctr-bridge.mjs: bridgeFile, readBridge, bridgeRecord and installStatusLine at their own
+        # seams, then the CLI: the wrapped command's bytes and exit code passed through, a failed bridge write changing
+        # neither, concurrent writers for two sessions leaving each session's final file complete, install on each settings shape, each refusal, and the
+        # usage exit.
+        run: node --test hooks/dctr-bridge.test.mjs hooks/dctr-bridge.integration.test.mjs
 
       - name: round guard tamper test
         # Drives hooks/dctr-roundguard.mjs end to end with a tripwire herdr on PATH: a round line without the token
