@@ -2,9 +2,10 @@
 // case with its one JSON argument, a `herdr` PATH shim that logs every call and plays one pane, DCTR_CYCLE_SCRIPT a
 // stub that appends each payload the watcher hands it to a file, and, for the Codex process the watcher reads the
 // session's background work under, a root process this file starts whose children carry CODEX_SESSION_ID as Codex's
-// commands do. Rollouts are the real Codex captures in dctr-codex.fixtures.mjs, with two kinds of edit made here:
-// readyTurn rewrites TUI_TURN's final answer to the ready line, and a few cases append records built in the test (a
-// task_started, a tool output, a turn_aborted, a completion given the stalled turn's id). Files go under a temp directory this
+// commands do. Rollouts are the real Codex captures in dctr-codex.fixtures.mjs, with three kinds of edit made here:
+// readyTurn rewrites TUI_TURN's final answer to the ready line, unfinished drops TUI_TURN's task_complete, and a few
+// cases append records built in the test (a task_started, a tool output, a turn_aborted, a completion given the
+// stalled turn's id). Files go under a temp directory this
 // file makes, sets as TMPDIR and removes. Titles name the inputs their test runs and the outcome it asserts for them,
 // nothing beyond those inputs.
 import { test, after } from 'node:test'
@@ -20,7 +21,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-watch-int-'))
 process.env.TMPDIR = tmp
 const roots = []
 after(async () => {
-  // SIGUSR2 first, so each root kills its children before it goes; a root killed outright would orphan them.
   // Each root's children by pid, then the root: a root killed before its handler ran would otherwise orphan them.
   for (const pid of roots.flatMap((r) => r.kids)) { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
   for (const { root } of roots) { try { root.kill('SIGKILL') } catch { /* already gone */ } }
@@ -49,8 +49,8 @@ if (args[0] === 'pane' && args[1] === 'get') {
 `)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const stub = path.join(tmp, 'cycle-stub.mjs')
-// Beside each payload, the count of herdr pane reads logged when it landed, in <STUB_LOG>.gets.
-write(stub, "import fs from 'node:fs'\nconst reads = (() => { try { return fs.readFileSync(process.env.SHIM_LOG, 'utf8').split('\\n').filter((l) => l.startsWith('[\"pane\",\"get\"')).length } catch { return 0 } })()\nfs.appendFileSync(process.env.STUB_LOG + '.gets', reads + '\\n')\nfs.appendFileSync(process.env.STUB_LOG, fs.readFileSync(0, 'utf8') + '\\n')\n")
+// Beside each payload, the count of herdr pane reads logged when it landed and the clock then, in <STUB_LOG>.gets.
+write(stub, "import fs from 'node:fs'\nconst reads = (() => { try { return fs.readFileSync(process.env.SHIM_LOG, 'utf8').split('\\n').filter((l) => l.startsWith('[\"pane\",\"get\"')).length } catch { return 0 } })()\nfs.appendFileSync(process.env.STUB_LOG + '.gets', reads + ' ' + Date.now() + '\\n')\nfs.appendFileSync(process.env.STUB_LOG, fs.readFileSync(0, 'utf8') + '\\n')\n")
 const baseEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', DCTR_CYCLE_SCRIPT: stub }
 for (const k of ['HC_TERMINAL_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_WATCH_TIMES', 'CODEX_SESSION_ID', 'HERDR_PANE_ID']) delete baseEnv[k]
 
@@ -67,10 +67,13 @@ function project(name, on = '- auto-cycle: on cap 10 tier 10000') {
 const rollout = (f, lines) => { const p = path.join(f.dir, `rollout-2026-09-28T18-52-46-${path.basename(f.dir)}.jsonl`); write(p, lines.length ? jl(lines) : ''); return p }
 const shim = (f, st) => write(f.shimState, JSON.stringify(st))
 // No log file is no record; a log that exists is parsed whole, so a malformed or truncated line throws rather than reading as none.
-// A file created but not yet written (its first append in flight) is also none; any byte written must parse.
-const lines = (file) => { const t = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; return t === '' ? [] : t.trimEnd().split('\n').map((l) => JSON.parse(l)) }
+// A file created but not yet written (its first append in flight) is also none; past the one newline ending the last
+// record, every line written must parse.
+const lines = (file) => { const t = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; return t === '' ? [] : t.replace(/\n$/, '').split('\n').map((l) => JSON.parse(l)) }
 const events = (f) => lines(f.events)
-const readsAtEvents = (f) => (fs.existsSync(`${f.events}.gets`) ? fs.readFileSync(`${f.events}.gets`, 'utf8').trim().split('\n').map(Number) : [])
+const atEvents = (f) => (fs.existsSync(`${f.events}.gets`) ? fs.readFileSync(`${f.events}.gets`, 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)) : [])
+const readsAtEvents = (f) => atEvents(f).map(([reads]) => reads)
+const timesAtEvents = (f) => atEvents(f).map(([, at]) => at)
 const calls = (f) => lines(f.shimLog)
 const gets = (f) => calls(f).filter((c) => c[0] === 'pane' && c[1] === 'get').length
 const hookLog = (session) => { try { return fs.readFileSync(path.join(stateDir(session), 'hook.log'), 'utf8') } catch { return '' } }
@@ -82,15 +85,17 @@ function codexRoot(kids = [], rootEnv = {}) {
   const root = spawn(process.execPath, ['-e', src, JSON.stringify(kids)], { env: { ...baseEnv, ...rootEnv }, stdio: ['ignore', 'pipe', 'ignore'] })
   const entry = { root, kids: [] }
   roots.push(entry)
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let out = ''
+    root.on('exit', (code, sig) => { if (!out.includes('\n')) reject(new Error(`stand-in root exited (${code ?? sig}) before naming its children`)) })
     root.stdout.on('data', (d) => {
       out += d
       if (!out.includes('\n')) return
       const pids = out.trim().split(' ').filter(Boolean).map(Number)
       entry.kids = pids
       const alive = () => pids.filter((p) => { try { return execFileSync('ps', ['-o', 'stat=', '-p', String(p)], { encoding: 'utf8' }).trim()[0] !== 'Z' } catch { return false } })
-      resolve({ pid: root.pid, kids: pids, end: async () => { root.kill('SIGUSR2'); assert.ok(await until(() => alive().length === 0), `children ${alive()} still running`) } })
+      // end() empties the list once the children are gone, so teardown never signals a pid the system has reused.
+      resolve({ pid: root.pid, kids: pids, end: async () => { root.kill('SIGUSR2'); assert.ok(await until(() => alive().length === 0), `children ${alive()} still running`); entry.kids = [] } })
     })
   })
 }
@@ -106,11 +111,11 @@ function watch(f, { session, transcript, from = 0, turn = null, codex = null, pa
 /** A held fact as the turn's Stop persists it. */
 const held = (session, turn, at = 1) => write(stopHeldFile(session), JSON.stringify({ turn, held: true, at }))
 
-test('no argument, a non-JSON argument, and arguments for session na1 with no session field, a session of "", no transcript, no project, no from, a from of "0", or a from of 1e400: the watcher exits 0, calls herdr zero times, hands nothing on and makes no state dir for na1', async () => {
+test('no argument, a non-JSON argument, and arguments for session na1 with no session field, a session of "", no transcript or a transcript of "", no project or a project of "", no from, a from of "0", or a from of 1e400: the watcher exits 0, calls herdr zero times, hands nothing on and makes no state dir for na1', async () => {
   const f = project('no-args')
   const full = { session: 'na1', transcript: rollout(f, F.API_ERROR), project: f.proj, from: 0, pane: 'wX:p1' }
   const drop = (k) => { const o = { ...full }; delete o[k]; return [JSON.stringify(o)] }
-  for (const argv of [[], ['not json'], drop('session'), drop('transcript'), drop('project'), drop('from'), [JSON.stringify({ ...full, session: '' })], [JSON.stringify({ ...full, from: '0' })], [JSON.stringify(full).replace('"from":0', '"from":1e400')]]) {
+  for (const argv of [[], ['not json'], drop('session'), drop('transcript'), drop('project'), drop('from'), [JSON.stringify({ ...full, session: '' })], [JSON.stringify({ ...full, transcript: '' })], [JSON.stringify({ ...full, project: '' })], [JSON.stringify({ ...full, from: '0' })], [JSON.stringify(full).replace('"from":0', '"from":1e400')]]) {
     const r = spawnSync(process.execPath, [watchScript, ...argv], { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, STUB_LOG: f.events }, timeout: 10000 })
     assert.equal(r.status, 0)
   }
@@ -152,7 +157,7 @@ test('a turn ended with the prose answer alpha, herdr reading done and nothing u
   assert.ok(readsAtEvents(f)[0] >= 9, `${readsAtEvents(f)} pane reads when it landed`)
 })
 
-test('a Stop held for turn-h1 while a child of the Codex process carries CODEX_SESSION_ID work, as the process listing reads it: nothing is handed on while it runs; once it exits, exactly one Stop with stop_hook_active false, turn turn-h1, the ready message and the Codex process named, and the watcher exits on the ready line', async () => {
+test('a Stop held for turn-h1 while a child of the Codex process carries CODEX_SESSION_ID work, as the process listing reads it: nothing is handed on while it runs; once it exits, exactly one Stop, landing after the release, with stop_hook_active false, turn turn-h1, the ready message and the Codex process named, and the watcher exits on the ready line', async () => {
   const f = project('held-bg')
   shim(f, { session: 'h1' })
   held('h1', 'turn-h1')
@@ -163,10 +168,13 @@ test('a Stop held for turn-h1 while a child of the Codex process carries CODEX_S
   const run = watch(f, { session: 'h1', transcript: t, turn: 'turn-h1', codex, times: FAST })
   assert.ok(await until(() => gets(f) >= 3))
   assert.deepEqual(events(f), [])
+  // The Stop must land after the work was released, never before it.
+  const released = Date.now()
   await root.end()
   await run
   const ev = events(f)
   assert.equal(ev.length, 1)
+  assert.ok(timesAtEvents(f)[0] >= released, `Stop landed at ${timesAtEvents(f)[0]}, released at ${released}`)
   assert.deepEqual(ev[0], { hook_event_name: 'Stop', session_id: 'h1', turn_id: 'turn-h1', transcript_path: t, cwd: f.proj, stop_hook_active: false, last_assistant_message: READY, dctr_watch: true, dctr_codex: codex })
   assert.ok(hookLog('h1').includes('exit: the turn ended on the ready line'))
 })
@@ -219,7 +227,7 @@ test('a held fact written for an-earlier-turn while the watcher follows this-tur
   assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.notification_type]), [['Notification', 'idle_prompt']])
 })
 
-test('a Stop held for turn-h4 on a gate marker with no result file, the turn ended on the ready line and nothing under the Codex process: nothing is handed on while the gate is live; once its result file exists, exactly one Stop for turn-h4', async () => {
+test('a Stop held for turn-h4 on a gate marker with no result file, the turn ended on the ready line and nothing under the Codex process: nothing is handed on while the gate is live; once its result file exists, exactly one Stop for turn-h4, landing after the result file was written', async () => {
   const f = project('held-gate')
   shim(f, { session: 'h4' })
   held('h4', 'turn-h4')
@@ -229,9 +237,11 @@ test('a Stop held for turn-h4 on a gate marker with no result file, the turn end
   const run = watch(f, { session: 'h4', transcript: rollout(f, readyTurn), turn: 'turn-h4', codex: { pid: root.pid, start: null }, times: FAST })
   assert.ok(await until(() => gets(f) >= 3))
   assert.deepEqual(events(f), [])
+  const released = Date.now()
   write(`${out}.result`, 'exit=0\n')
   await run
   assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.turn_id]), [['Stop', 'turn-h4']])
+  assert.ok(timesAtEvents(f)[0] >= released, `Stop landed at ${timesAtEvents(f)[0]}, released at ${released}`)
 })
 
 test('a Stop held for turn-h5 whose Codex process (pid 999999999) is gone: at its 9th pane read or later, past the 150 ms grace at 20 ms polls, the watcher hands on one Notification of type background_unknown naming "the Codex process is gone" and exits', async () => {
@@ -254,7 +264,7 @@ test('a turn ended on alpha with nothing under the Codex process, herdr\'s pane 
     shim(f, st)
     await watch(f, { session: `u-${name}`, transcript: rollout(f, F.TUI_TURN), codex: { pid: root.pid, start: null }, times: { ...FAST, max: 400 } })
     assert.deepEqual(events(f), [], name)
-    assert.ok(gets(f) >= 21, `${name}: ${gets(f)} pane reads`)
+    assert.equal(gets(f), 21, name)
     assert.ok(hookLog(`u-${name}`).includes('exit: the turn was watched for the longest time allowed'), name)
   }
 })
