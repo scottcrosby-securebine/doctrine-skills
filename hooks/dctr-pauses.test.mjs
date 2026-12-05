@@ -1,7 +1,7 @@
 // node:test suite over hooks/dctr-pauses.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Each title of a test that calls an export names the input it hands the
-// export and the answer it asserts; R17_WHY's and PAUSES' titles name the keys they hold, their values written out in
-// the test; each "table holds at least one case" title names the fixture table it checks. Every return is compared
+// export and the answer it asserts; R17_WHY's title names its keys, its values written out in the test, and PAUSES'
+// names its codes, each code's action written out in the test; each "table holds at least one case" title names the fixture table it checks. Every return is compared
 // whole. Record fixtures are record lines read through parseRecord, as the
 // hooks read a record, and every test over one first asserts that each of its lines parses as a record form. Every
 // call passes every argument and key its production caller passes: cycleDecision the facts hooks/dctr-cycle.mjs
@@ -276,7 +276,7 @@ const MARKED = `/doctrine:doctrine-resume ${RESUME_MARK}`
 const payload = (prompt, extra = {}) => JSON.stringify({ session_id: 's1', prompt, ...extra })
 const BLOCK = (why) => ({ act: 'block', reason: `doctrine auto-cycle: not sent, ${why}` })
 const PROMPT_GATE = [
-  ['an unmarked prompt with no restore file', { prompt: 'hello', session: 's1', pane: 'p1', restored: null, raw: payload('hello') }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
+  ['an unmarked prompt in an unmarked payload, no restore file', { prompt: 'hello', session: 's1', pane: 'p1', restored: null, raw: payload('hello') }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
   ['a marked prompt in the session the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's1', raw: payload(MARKED) }, { act: 'pass', reason: "the session the auto-cycle's /clear started" }],
   ['a marked prompt in another session than the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's0', raw: payload(MARKED) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
   ['a marked prompt with no pane', { prompt: MARKED, session: 's1', pane: null, restored: null, raw: payload(MARKED) }, BLOCK('this session has no herdr pane')],
@@ -284,7 +284,7 @@ const PROMPT_GATE = [
   ['a marked prompt with no restore file', { prompt: MARKED, session: 's1', pane: 'p1', restored: null, raw: payload(MARKED) }, BLOCK("no session was started in this pane by the auto-cycle's /clear")],
   ['an unmarked prompt whose payload carries the mark in another field, in another session than the restore file names', { prompt: 'hi', session: 's1', pane: 'p1', restored: 's0', raw: payload('hi', { note: RESUME_MARK }) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
   ['a marked prompt that is not a string, in the session the restore file names', { prompt: [{ type: 'text', text: MARKED }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: MARKED }]) }, BLOCK('the payload is marked but its prompt is not text the gate can read')],
-  ['an unmarked prompt that is not a string', { prompt: [{ type: 'text', text: 'hi' }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: 'hi' }]) }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
+  ['an unmarked prompt that is not a string, in an unmarked payload', { prompt: [{ type: 'text', text: 'hi' }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: 'hi' }]) }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
 ]
 for (const [name, input, want] of table('PROMPT_GATE', PROMPT_GATE)) {
   test(`promptGate: ${name}: ${want.act}, ${show(want.reason)}`, () => assert.deepEqual(promptGate(input), want))
@@ -320,9 +320,9 @@ for (const [name, lines, line, extra, want] of table('PAUSE_RESOLVED', PAUSE_RES
 // ---------------------------------------------------------------- unresolvedPausesAfter, standingPauses
 
 test('unresolvedPausesAfter: R1 at line 2, a resolved R2 at line 4 and R5 at line 6, after line 1, are the R1 and R5 entries; after line 3, the R5 entry; null entries after line 0, none', () => {
-  const es = rec([L.warned('s1'), L.paused(R1), L.blocked, L.paused(R2), L.open, L.paused(R5)])
-  assert.deepEqual(unresolvedPausesAfter(es, 1), [at(es, 2), at(es, 6)])
-  assert.deepEqual(unresolvedPausesAfter(es, 3), [at(es, 6)])
+  const lines = [L.warned('s1'), L.paused(R1), L.blocked, L.paused(R2), L.open, L.paused(R5)], fresh = rec(lines)
+  assert.deepEqual(unresolvedPausesAfter(rec(lines), 1), [at(fresh, 2), at(fresh, 6)])
+  assert.deepEqual(unresolvedPausesAfter(rec(lines), 3), [at(fresh, 6)])
   assert.deepEqual(unresolvedPausesAfter(null, 0), [])
 })
 
@@ -341,8 +341,8 @@ const STANDING = [
 ]
 for (const [name, lines, start, want] of table('STANDING', STANDING)) {
   test(`standingPauses: ${name}, session start ${start}: the pauses at lines ${show(want)}`, () => {
-    const es = rec(lines)
-    assert.deepEqual(standingPauses(es, start), want.map((l) => at(es, l)))
+    const fresh = rec(lines)
+    assert.deepEqual(standingPauses(rec(lines), start), want.map((l) => at(fresh, l)))
   })
 }
 test('standingPauses: null entries stand nothing', () => assert.deepEqual(standingPauses(null), []))
@@ -538,7 +538,7 @@ const ENDS_READY = [
   ['the ready line last with trailing blank lines', 'Handoff written.\nauto-cycle: ready\n\n', true],
   ['the ready line as a list item in inline code', 'Done.\n- `auto-cycle: ready`', true],
   ['the ready line in bold', 'Done.\n**auto-cycle: ready**', true],
-  ['the ready line with a line after it', 'auto-cycle: ready\nmore to say', false],
+  ['the ready line with a line of text after it', 'auto-cycle: ready\nmore to say', false],
   ['the ready line with words after it on its line', 'auto-cycle: ready now', false],
   ['no message', undefined, false],
 ]
@@ -563,7 +563,7 @@ for (const [name, tasks, want] of table('BACKGROUND_LIVE', BACKGROUND_LIVE)) {
 
 const NON_EMPTY = [
   ['undefined', undefined, false], ['null', null, false], ['an empty list', [], false], ['an empty object', {}, false],
-  ['a list of one', ['x'], true], ['an object with a key', { a: 1 }, true], ['a string', 'x', true], ['zero', 0, false],
+  ['a list of one', ['x'], true], ['an object with a key', { a: 1 }, true], ['the string "x"', 'x', true], ['the empty string', '', false], ['zero', 0, false],
 ]
 for (const [name, v, want] of table('NON_EMPTY', NON_EMPTY)) {
   test(`nonEmpty: ${name}: ${want}`, () => assert.equal(nonEmpty(v), want))
@@ -629,6 +629,8 @@ const PROGRESS = [
   ['two cycles, one tree, no work, the tree changed now', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'ab12')], 'cd34', { n: 3, cap: 10, pause: null }],
   ['two cycles, the tree changed between them, unchanged since', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'cd34')], 'cd34', { n: 3, cap: 10, pause: null }],
   ['two cycles, a relay line between them', [L.on, L.cycle(1, 'ab12'), L.relay, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
+  ['two cycles, a finding raised between them', [L.on, L.cycle(1, 'ab12'), `- finding: F1 raised ${T} blocking a defect`, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
+  ['two cycles, a finding cleared between them', [L.on, L.cycle(1, 'ab12'), `- finding: F1 cleared ${T} the diff`, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
   ['two cycles, a ruling line between them', [L.on, L.cycle(1, 'ab12'), L.ruling, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
   ['two cycles, a handoff\'s wave between them', [L.on, L.cycle(1, 'ab12'), L.waveVia, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: 'no progress' }],
   ['two cycles, a seat\'s wave between them', [L.on, L.cycle(1, 'ab12'), L.wave, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
@@ -695,14 +697,16 @@ for (const [name, over, want, calls] of table('DECISION', DECISION)) {
 // null when no Stop has written one, or a file missing a field.
 const IDLE_STOP = { backgroundEmpty: true, cronsEmpty: true, ready: false, inFlight: [] }
 const NOTIFY_FACTS = { error: undefined, claimHeld: false, host: 'claude', why: undefined, liveWork: null, lastStop: IDLE_STOP }
+// A Codex Stop writes no in-flight ids (hooks/dctr-cycle.mjs: inFlight null on Codex).
+const CODEX_STOP = { ...IDLE_STOP, inFlight: null }
 // [case, event, facts over NOTIFY_FACTS, want]
 const NOTIFY = [
   ['a StopFailure with error overloaded on Claude', 'StopFailure', { error: 'overloaded' }, R9],
-  ['a StopFailure with error overloaded on Codex', 'StopFailure', { error: 'overloaded', host: 'codex' }, 'Codex API error: overloaded'],
+  ['a StopFailure with error overloaded on Codex', 'StopFailure', { error: 'overloaded', host: 'codex', lastStop: CODEX_STOP }, 'Codex API error: overloaded'],
   ['a StopFailure with no error', 'StopFailure', {}, 'Claude API error: unknown'],
   ['a permission prompt', 'permission_prompt', {}, 'waiting for your permission approval'],
-  ['unknown background work, why ps failed', 'background_unknown', { why: 'ps failed', host: 'codex' }, UNKNOWN_BG],
-  ['unknown background work, no why', 'background_unknown', { host: 'codex' }, 'could not tell whether background work is still running: unknown'],
+  ['unknown background work, why ps failed', 'background_unknown', { why: 'ps failed', host: 'codex', lastStop: CODEX_STOP }, UNKNOWN_BG],
+  ['unknown background work, no why', 'background_unknown', { host: 'codex', lastStop: CODEX_STOP }, 'could not tell whether background work is still running: unknown'],
   ['another notification type', 'auth_success', {}, null],
   ['an idle prompt after an idle Stop', 'idle_prompt', {}, R8],
   ['an idle prompt while a claim is held', 'idle_prompt', { claimHeld: true }, null],
