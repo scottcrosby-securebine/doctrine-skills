@@ -21,7 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { watchStep, watchedTurn, codexObservations, WATCH_TIMES } from './dctr-codexhost.mjs'
+import { watchStep, watchedTurn, codexObservations, codexTurnState, WATCH_TIMES } from './dctr-codexhost.mjs'
 import { followKickoff } from './dctr-kickoff.mjs'
 import { autoCycleActive, stopFileRepo, repoOf, endsReady } from './dctr-pauses.mjs'
 import { herdr, hookLog, sleepMs, isPaneNotFound, stopHeldFile, liveWork, processListing, stateDir } from './dctr-state.mjs'
@@ -42,16 +42,6 @@ function fire(event, more) {
   const payload = { hook_event_name: event, session_id: a.session, turn_id: a.turn ?? null, transcript_path: a.transcript, cwd: a.cwd || a.project, ...more }
   const r = spawnSync(process.execPath, [script], { input: JSON.stringify(payload), encoding: 'utf8', env: process.env, timeout: 60000 })
   log(`handed the hook a ${event}${more.notification_type ? ` ${more.notification_type}` : ''} (exit ${r.status})`)
-}
-
-/** The last task_complete's last_agent_message, the turn's final answer, or null. */
-const lastMessage = (text) => {
-  for (const l of text.trimEnd().split('\n').reverse()) {
-    let e
-    try { e = JSON.parse(l) } catch { continue }
-    if (e?.type === 'event_msg' && e.payload?.type === 'task_complete') return e.payload.last_agent_message ?? null
-  }
-  return null
 }
 
 /** herdr's agent_status and agent_session for the pane: `{ status: null, session: null }` with no pane. */
@@ -96,7 +86,8 @@ try {
       : codexObservations(text, turn.ended ? pane.status : null, turn.ended ? { listing: processListing(), codex: a.codex ?? null, inherited: process.env.CODEX_SESSION_ID, session: a.session } : undefined)
     idleSince = obs.idle ? (idleSince ?? now) : null
     unknownSince = turn.ended && obs.backgroundUnknown ? (unknownSince ?? now) : null
-    const last = turn.ended ? lastMessage(text) : null
+    // The watched turn's final answer, read from the turn alone: an aborted turn has none, whatever an earlier turn ended on.
+    const last = turn.ended ? codexTurnState(text.slice(start)).lastMessage : null
     // A held Stop already retried and not decided again (its fact unchanged) no longer holds: the retry was its answer.
     const fact = turn.ended ? heldFact() : null
     const held = fact?.held === true && fact.at !== firedAt
