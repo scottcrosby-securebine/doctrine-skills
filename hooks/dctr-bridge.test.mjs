@@ -100,17 +100,6 @@ test('bridgeRecord takes total_input_tokens 50 over a current_usage sum of 115',
   assert.equal(r.used, 50)
 })
 
-test("old clause 2f's inputs: bridgeRecord of the r1 JSON string returns session_id r1, window 200000, used 15500 and pct 8 in that order and a string t; of r2's current_usage input 5, cache creation 10, cache read 100 and output 7 returns used 115; of r3's current_usage null returns used null; and of a payload with no session_id, of r4's empty context_window and of the text {not json returns null", () => {
-  const r1 = bridgeRecord(stdinFor('r1'))
-  assert.equal(JSON.stringify(noT(r1)), JSON.stringify({ session_id: 'r1', window: 200000, used: 15500, pct: 8 }))
-  assert.equal(typeof r1.t, 'string')
-  assert.equal(bridgeRecord({ session_id: 'r2', context_window: { context_window_size: 1000000, current_usage: { input_tokens: 5, cache_creation_input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 7 } } }).used, 115)
-  assert.equal(bridgeRecord({ session_id: 'r3', context_window: { context_window_size: 1000000, current_usage: null } }).used, null)
-  assert.equal(bridgeRecord({ context_window: { context_window_size: 200000 } }), null)
-  assert.equal(bridgeRecord({ session_id: 'r4', context_window: {} }), null)
-  assert.equal(bridgeRecord('{not json'), null)
-})
-
 test('bridgeRecord returns null for a payload with no session_id, an empty context_window, a string window size, an Infinity window size, no context_window, and text that is not JSON', () => {
   for (const [name, p] of rows(NULL_PAYLOADS)) assert.equal(bridgeRecord(p), null, name)
 })
@@ -164,7 +153,10 @@ test('installStatusLine throws naming "script" for statusLine type script, and t
 })
 
 test("installStatusLine of UNSUP itself with the copy path /c/dctr-bridge.mjs throws a message naming script", () => {
-  assert.throws(() => installStatusLine(UNSUP, '/c/dctr-bridge.mjs'), /script/)
+  let threw = null
+  try { installStatusLine(UNSUP, '/c/dctr-bridge.mjs') } catch (e) { threw = e }
+  assert.ok(threw instanceof Error)
+  assert.match(threw.message, /script/)
 })
 
 test("installStatusLine with the copy path /c/b.mjs, given its own wrap of the command x, returns settings that stringify the same as that wrap", () => {

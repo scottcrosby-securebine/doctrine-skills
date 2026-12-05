@@ -1,7 +1,7 @@
 // node:test suite driving hooks/dctr-bridge.mjs as the CLI it is installed as: the statusLine passthrough
 // (`node dctr-bridge.mjs -- <command>`), concurrent writers, `install` on each settings shape and its refusals, and the
 // usage exit. Every child spawnSync starts runs under a timeout that kills it with SIGKILL, and each race writer under a
-// deadline that does the same. Files go under a temp directory this file makes, sets as TMPDIR and removes. Every module-scope table and fixture constant, emptied, trips a test. Titles name the
+// deadline that does the same. Files go under a temp directory this file makes, sets as TMPDIR and removes, and the one sequential test at the end under a second one of its own. Every module-scope table and fixture constant, emptied, trips a test. Titles name the
 // inputs their test runs and the outcome it asserts for them, nothing beyond those inputs.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,7 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { bridgeFile, readBridge, installStatusLine } from './dctr-bridge.mjs'
+import { bridgeFile, readBridge, bridgeRecord, installStatusLine } from './dctr-bridge.mjs'
+import { stateDir } from './dctr-state.mjs'
 
 const bridge = path.join(import.meta.dirname, 'dctr-bridge.mjs')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-bridge-int-'))
@@ -145,6 +146,7 @@ test('40 bridge processes for race-a and race-bb writing at once, then one more 
       try { j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8')) } catch { /* asserted below */ }
       assert.equal(j?.session_id, id)
       assert.equal(j.used, 1000 + id.length)
+      assert.equal(j.window, 200000)
       assert.deepEqual(fs.readdirSync(path.dirname(bridgeFile(id))).filter((f) => f.includes('.tmp')), [], id)
     }
   }
@@ -253,83 +255,13 @@ test('install over EXISTING with a copy whose bytes differ from the plugin file 
   assert.deepEqual(settingsOf(d), { ...EXISTING, statusLine: { ...EXISTING.statusLine, command: `node ${shQ(copyOf(d))} -- ${shQ(EXISTING.statusLine.command)}` } })
 })
 
-// A config dir at <TMPDIR>/cfg/<name>, the path old clause 2's cfg made, for the literal replays below.
-const cfgAt = (name, settings) => {
-  const d = path.join(tmp, 'cfg', name); fs.mkdirSync(d, { recursive: true })
-  if (settings !== undefined) fs.writeFileSync(settingsPath(d), JSON.stringify(settings, null, 2))
-  return d
-}
 // Removes a session's bridge dir an earlier test wrote, so a replay's readBridge sees only its own run.
 const forget = (id) => fs.rmSync(path.join(tmp, `dctr-${id}`), { recursive: true, force: true })
-
-test("old clause 2's install sequence on <TMPDIR>/cfg/none with no settings.json, cfg/no-sl holding {theme: dark} and cfg/cmd holding EXISTING: the three installs exit 0 and write the copy; none's settings stringify as {statusLine: {type: command, command: node '<copy>' --}}, whose command prints nothing and records bare-1; no-sl's keep theme dark with the command node '<copy>' --; cmd's command starts node '<copy>' -- , keeps refreshInterval 5, padding 0, theme dark and hooks {Stop: []}, prints HI THERE and records inst-1; a second install on cmd exits 0, prints no change and leaves settings.json's bytes; a stale copy on cmd is re-copied by a third install that exits 0; after it, the text of none's, no-sl's and cmd's settings.json holds the plugin file path neither plain nor JSON-escaped", () => {
-  forget('bare-1'); forget('inst-1')
-  const cNone = cfgAt('none'), cNoSl = cfgAt('no-sl', { theme: 'dark' }), cCmd = cfgAt('cmd', EXISTING)
-  const rNone = install(cNone), rNoSl = install(cNoSl), rCmd = install(cCmd)
-  assert.equal(rNone.status, 0, rNone.stderr)
-  assert.ok(sameBytes(cNone))
-  assert.equal(JSON.stringify(settingsOf(cNone)), JSON.stringify({ statusLine: { type: 'command', command: `node ${shQ(copyOf(cNone))} --` } }))
-  assert.equal(sh(settingsOf(cNone).statusLine.command, stdinFor('bare-1')).stdout.length, 0)
-  assert.equal(readBridge('bare-1')?.window, 200000)
-  assert.equal(rNoSl.status, 0, rNoSl.stderr)
-  assert.ok(sameBytes(cNoSl))
-  assert.equal(settingsOf(cNoSl).theme, 'dark')
-  assert.equal(settingsOf(cNoSl).statusLine.command, `node ${shQ(copyOf(cNoSl))} --`)
-  const sl = settingsOf(cCmd).statusLine
-  assert.equal(rCmd.status, 0, rCmd.stderr)
-  assert.ok(sameBytes(cCmd))
-  assert.ok(sl.command.startsWith(`node ${shQ(copyOf(cCmd))} -- `), sl.command)
-  assert.equal(sl.refreshInterval, 5)
-  assert.equal(sl.padding, 0)
-  assert.equal(settingsOf(cCmd).theme, 'dark')
-  assert.equal(JSON.stringify(settingsOf(cCmd).hooks), '{"Stop":[]}')
-  assert.equal(sh(sl.command, stdinFor('inst-1')).stdout.toString(), 'HI THERE\n')
-  assert.equal(readBridge('inst-1')?.session_id, 'inst-1')
-  const before = fs.readFileSync(settingsPath(cCmd))
-  const rAgain = install(cCmd)
-  assert.equal(rAgain.status, 0)
-  assert.deepEqual(fs.readFileSync(settingsPath(cCmd)), before)
-  assert.match(rAgain.stdout, /no change|unchanged/i)
-  fs.writeFileSync(copyOf(cCmd), '// stale copy from an older plugin\n')
-  const rStale = install(cCmd)
-  assert.equal(rStale.status, 0)
-  assert.ok(sameBytes(cCmd))
-  for (const d of [cNone, cNoSl, cCmd]) {
-    const raw = fs.readFileSync(settingsPath(d), 'utf8')
-    assert.ok(!raw.includes(bridge), d)
-    assert.ok(!raw.includes(JSON.stringify(bridge).slice(1, -1)), d)
-  }
-})
-
-test('old clauses 2n then 3f on <TMPDIR>/cfg/host $X "q" `b` sp holding a statusLine of INNER: an install exits 0; the installed statusLine run through sh -c with X set and b a no-op shell function, with the host-1 payload, prints the bytes INNER alone prints for the pass-1 payload and exits 3; a second install exits 0 and prints no change; after it the copy is byte-identical to the plugin file and readBridge(\'host-1\') names host-1; then the dir\'s own name is host $X "q" `b` sp, the installed copy exists, and with b a no-op shell function node "<copy>" -- true run through sh -c with X set exits non-zero and readBridge(\'naive-1\') is null', () => {
-  forget('host-1'); forget('naive-1')
-  const cHost = cfgAt(HOSTILE, { statusLine: { type: 'command', command: INNER } })
-  const direct = sh(INNER, stdinFor('pass-1'))
-  const rHost = install(cHost)
-  assert.equal(rHost.status, 0, rHost.stderr)
-  // b is defined so a command that expands the backticks in the path runs nothing from the host PATH (round 2's D1).
-  const hostRun = sh(`b() { :; }; ${settingsOf(cHost).statusLine.command}`, stdinFor('host-1'), { ...env, X: 'expanded' })
-  const rHostAgain = install(cHost)
-  assert.ok(sameBytes(cHost))
-  assert.equal(hostRun.stdout.toString('latin1'), direct.stdout.toString('latin1'))
-  assert.equal(hostRun.status, 3)
-  assert.equal(readBridge('host-1')?.session_id, 'host-1')
-  assert.equal(rHostAgain.status, 0, rHostAgain.stderr)
-  assert.match(rHostAgain.stdout, /no change/)
-  assert.ok(fs.existsSync(copyOf(cHost)))
-  assert.equal(path.basename(cHost), HOSTILE)
-  for (const c of ['$X', '"', '`', ' ']) assert.ok(path.basename(cHost).includes(c), c)
-  // b is defined as a shell function so the backticks in the path run nothing from the host PATH (round 1's C10 control).
-  const naive = sh(`b() { :; }; node "${copyOf(cHost)}" -- true`, stdinFor('naive-1'), { ...env, X: 'expanded' })
-  assert.equal(typeof naive.status, 'number', `signal ${naive.signal}`)
-  assert.notEqual(naive.status, 0)
-  assert.equal(readBridge('naive-1'), null)
-})
 
 // Every key and string value in a parsed JSON value.
 const strings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...strings(x)]) : []
 
-test('install with no settings.json, over {theme: dark} and over EXISTING writes the statusLine command node \'<copy>\' --, for EXISTING followed by its quoted command, and neither a key or string value in the settings written nor the text of settings.json holds the plugin file path, plain or JSON-escaped', () => {
+test('install with no settings.json, over {theme: dark} and over EXISTING writes the statusLine command node \'<copy>\' --, for EXISTING followed by its quoted command, neither a key or string value in the settings written holds the plugin file path, and the text of settings.json holds it neither plain nor JSON-escaped', () => {
   for (const [d, tail] of [[cfg('n2'), ''], [cfg('t2', { theme: 'dark' }), ''], [cfg('e2', EXISTING), ` ${shQ(EXISTING.statusLine.command)}`]]) {
     assert.equal(install(d).status, 0)
     const s = settingsOf(d), command = s.statusLine.command
@@ -354,6 +286,7 @@ test('install without CLAUDE_CONFIG_DIR and with HOME set exits 0, writes the co
 })
 
 test('install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0, prints "no change", leaves the copy byte-identical to the plugin file, and readBridge(\'host-1\') still names host-1 after it', () => {
+  forget('host-1')
   const d = cfg(HOSTILE, { statusLine: { type: 'command', command: INNER } })
   const r = install(d)
   assert.equal(r.status, 0, r.stderr)
@@ -437,4 +370,273 @@ test('without the installer: EXISTING is a command statusLine with refreshInterv
   assert.equal(EXISTING.statusLine?.type, 'command')
   assert.equal(EXISTING.statusLine?.refreshInterval, 5)
   assert.equal(UNSUP.statusLine?.type, 'script')
+})
+
+// The clauses below run as one sequence in their original order (clause 2, then 1, then 3) on a temp dir of their own,
+// each clause's state, files and values carried into the next. INNER, EXISTING, UNSUP, stdinFor, shQ and bridge are the
+// module-scope ones above. Where a command expands the hostile dir's backticks, b is first defined as a no-op shell
+// function, so nothing on the host PATH named b runs.
+test('the passthrough, race, install, reader and fixture clauses run as one sequence on a fresh TMPDIR: clause 2, then clause 1, then clause 3', { timeout: 300000 }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-bridge-seq-'))
+  const tmpWas = process.env.TMPDIR
+  process.env.TMPDIR = tmp
+  try {
+    const env = { ...process.env, TMPDIR: tmp }
+    const sh = (cmd, input, e = env) => spawnSync('sh', ['-c', cmd], { input, env: e, timeout: LIMIT, killSignal: 'SIGKILL' })
+    const cli = (args, extraEnv = {}, input = '') => spawnSync('node', [bridge, ...args], { input, env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: LIMIT, killSignal: 'SIGKILL' })
+
+    const direct = sh(INNER, stdinFor('pass-1'))
+    const wrapped = installStatusLine({ statusLine: { type: 'command', command: INNER } }, bridge).statusLine.command
+    const through = sh(wrapped, stdinFor('pass-1'))
+    await t.test('clause 2a — the installed wrap of a multi-line, ANSI, non-UTF-8, compound statusline passes stdout byte-identical and the exit code unchanged', () => {
+      assert.equal(Buffer.compare(direct.stdout, through.stdout), 0)
+      assert.equal(through.status, direct.status)
+      assert.equal(through.status, 3)
+    })
+    await t.test('clause 2b — the same run wrote the bridge file for its session id with the window and used tokens', () => {
+      assert.notEqual(JSON.stringify(readBridge('pass-1')), 'null')
+      assert.equal(readBridge('pass-1').window, 200000)
+      assert.equal(readBridge('pass-1').used, 15500)
+    })
+
+    const blocker = path.join(tmp, 'not-a-dir'); fs.writeFileSync(blocker, 'x')
+    const failing = sh(wrapped, stdinFor('pass-2'), { ...env, TMPDIR: blocker })
+    await t.test('clause 2c — a bridge write that fails changes neither the inner output nor its exit code', () => {
+      assert.equal(Buffer.compare(direct.stdout, failing.stdout), 0)
+      assert.equal(failing.status, 3)
+    })
+
+    const stuck = []
+    const race = (id, script = bridge, ms = 60000) => new Promise((resolve) => {
+      const c = spawn('node', [script, '--', 'cat >/dev/null'], { env, stdio: ['pipe', 'ignore', 'ignore'] })
+      const k = setTimeout(() => { stuck.push(id); c.kill('SIGKILL') }, ms)
+      c.on('exit', () => { clearTimeout(k); resolve() })
+      c.stdin.on('error', () => { /* a writer that died early: its exit settles the race */ })
+      c.stdin.end(stdinFor(id, { total_input_tokens: 1000 + id.length, pad: 'p'.repeat(200000) }))
+    })
+    let torn = 0, reads = 0, racing = true
+    const poll = () => {
+      for (const id of ['race-a', 'race-bb']) {
+        let text = null
+        try { text = fs.readFileSync(bridgeFile(id), 'utf8') } catch { /* not written yet */ }
+        if (text !== null) { reads++; try { JSON.parse(text) } catch { torn++ } }
+      }
+      if (racing) setImmediate(poll)
+    }
+    poll()
+    await Promise.all(Array.from({ length: 40 }, (_, i) => race(i % 2 ? 'race-bb' : 'race-a')))
+    racing = false
+    const complete = (id) => { try { const j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8')); return j.session_id === id && j.used === 1000 + id.length } catch { return false } }
+    const ino = (id) => { try { return fs.statSync(bridgeFile(id)).ino } catch { return null } }
+    const inoBefore = ino('race-a')
+    await race('race-a')
+    const inoAfter = ino('race-a')
+    await t.test('clause 2d — bridge processes for two sessions writing at once each leave a complete file carrying their own session id, a concurrent reader never sees a partial one, and a write replaces the file rather than rewriting it in place', () => {
+      assert.ok(!stuck.length)
+      assert.ok(complete('race-a'))
+      assert.ok(complete('race-bb'))
+      assert.equal(torn, 0)
+      assert.ok(reads > 0)
+      assert.ok(fs.readdirSync(path.dirname(bridgeFile('race-a'))).every((f) => !f.includes('.tmp')))
+      assert.notEqual(inoBefore, null)
+      assert.notEqual(inoAfter, null)
+      assert.notEqual(inoAfter, inoBefore)
+    })
+
+    {
+      const never = path.join(tmp, 'never.mjs')
+      fs.writeFileSync(never, 'setInterval(() => {}, 1000)\n')
+      const t0 = Date.now(); const before = stuck.length
+      await race('never-exits', never, 500)
+      await t.test('clause 2d2 — a writer that never exits is killed at its deadline and named, so the race settles with a verdict instead of hanging', () => {
+        assert.equal(stuck.length, before + 1)
+        assert.equal(stuck.at(-1), 'never-exits')
+        assert.ok(Date.now() - t0 < 10000)
+      })
+      stuck.pop()
+    }
+
+    await t.test('clause 2e — bridgeFile(id) is the bridge.json in the state dir the hooks derive for that session', () => {
+      assert.equal(bridgeFile('sess-x'), path.join(stateDir('sess-x'), 'bridge.json'))
+    })
+
+    await t.test('clause 2f — bridgeRecord reads the window, used tokens and percent; falls back to the current_usage sum; null without session or window', () => {
+      assert.equal(JSON.stringify((({ t, ...r }) => r)(bridgeRecord(stdinFor('r1')))), JSON.stringify({ session_id: 'r1', window: 200000, used: 15500, pct: 8 }))
+      assert.equal(typeof bridgeRecord(stdinFor('r1')).t, 'string')
+      assert.equal(bridgeRecord({ session_id: 'r2', context_window: { context_window_size: 1000000, current_usage: { input_tokens: 5, cache_creation_input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 7 } } }).used, 115)
+      assert.equal(bridgeRecord({ session_id: 'r3', context_window: { context_window_size: 1000000, current_usage: null } }).used, null)
+      assert.equal(bridgeRecord({ context_window: { context_window_size: 200000 } }), null)
+      assert.equal(bridgeRecord({ session_id: 'r4', context_window: {} }), null)
+      assert.equal(bridgeRecord('{not json'), null)
+    })
+
+    const cfg = (name, settings) => {
+      const d = path.join(tmp, 'cfg', name); fs.mkdirSync(d, { recursive: true })
+      if (settings !== undefined) fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify(settings, null, 2))
+      return d
+    }
+    const settingsOf = (d) => JSON.parse(fs.readFileSync(path.join(d, 'settings.json'), 'utf8'))
+    const copyOf = (d) => path.join(d, 'doctrine', 'dctr-bridge.mjs')
+
+    const cNone = cfg('none'), cNoSl = cfg('no-sl', { theme: 'dark' }), cCmd = cfg('cmd', EXISTING)
+    const rNone = cli(['install'], { CLAUDE_CONFIG_DIR: cNone }), rNoSl = cli(['install'], { CLAUDE_CONFIG_DIR: cNoSl }), rCmd = cli(['install'], { CLAUDE_CONFIG_DIR: cCmd })
+    const sameBytes = (d) => fs.existsSync(copyOf(d)) && Buffer.compare(fs.readFileSync(copyOf(d)), fs.readFileSync(bridge)) === 0
+    await t.test('clause 2g — install with no settings.json writes the copy and a statusline that runs only the copy, prints nothing and records the session', () => {
+      assert.equal(rNone.status, 0)
+      assert.ok(sameBytes(cNone))
+      assert.equal(JSON.stringify(settingsOf(cNone)), JSON.stringify({ statusLine: { type: 'command', command: `node ${shQ(copyOf(cNone))} --` } }))
+      assert.equal(sh(settingsOf(cNone).statusLine.command, stdinFor('bare-1')).stdout.length, 0)
+      assert.equal(readBridge('bare-1')?.window, 200000)
+    })
+    await t.test('clause 2h — install over settings with no statusline adds one and keeps theme', () => {
+      assert.equal(rNoSl.status, 0)
+      assert.ok(sameBytes(cNoSl))
+      assert.equal(settingsOf(cNoSl).theme, 'dark')
+      assert.equal(settingsOf(cNoSl).statusLine.command, `node ${shQ(copyOf(cNoSl))} --`)
+    })
+    const wrappedCmd = settingsOf(cCmd).statusLine
+    await t.test('clause 2i — install over a command statusline wraps it, keeps refreshInterval, padding, theme and hooks, and the wrap still prints the original output', () => {
+      assert.equal(rCmd.status, 0)
+      assert.ok(sameBytes(cCmd))
+      assert.ok(wrappedCmd.command.startsWith(`node ${shQ(copyOf(cCmd))} -- `))
+      assert.equal(wrappedCmd.refreshInterval, 5)
+      assert.equal(wrappedCmd.padding, 0)
+      assert.equal(settingsOf(cCmd).theme, 'dark')
+      assert.equal(JSON.stringify(settingsOf(cCmd).hooks), '{"Stop":[]}')
+      assert.equal(sh(wrappedCmd.command, stdinFor('inst-1')).stdout.toString(), 'HI THERE\n')
+      assert.equal(readBridge('inst-1')?.session_id, 'inst-1')
+    })
+    const before = fs.readFileSync(path.join(cCmd, 'settings.json'))
+    const rAgain = cli(['install'], { CLAUDE_CONFIG_DIR: cCmd })
+    await t.test('clause 2j — a second install over an already-wrapped statusline exits 0, leaves settings.json byte-identical and prints no change or unchanged', () => {
+      assert.equal(rAgain.status, 0)
+      assert.equal(Buffer.compare(before, fs.readFileSync(path.join(cCmd, 'settings.json'))), 0)
+      assert.match(rAgain.stdout, /no change|unchanged/i)
+    })
+    fs.writeFileSync(copyOf(cCmd), '// stale copy from an older plugin\n')
+    const rStale = cli(['install'], { CLAUDE_CONFIG_DIR: cCmd })
+    await t.test('clause 2k — install over a copy whose bytes differ from the plugin file re-copies it', () => {
+      assert.equal(rStale.status, 0)
+      assert.ok(sameBytes(cCmd))
+    })
+    await t.test('clause 2l — the text of the three settings.json files never names the plugin file the install ran from', () => {
+      assert.ok([cNone, cNoSl, cCmd].every((d) => !fs.readFileSync(path.join(d, 'settings.json'), 'utf8').includes(bridge)))
+    })
+    const home = path.join(tmp, 'home'); fs.mkdirSync(home)
+    const envNoCfg = { HOME: home }; const rHome = spawnSync('node', [bridge, 'install'], { env: (({ CLAUDE_CONFIG_DIR, ...e }) => ({ ...e, ...envNoCfg }))(env), encoding: 'utf8', timeout: LIMIT, killSignal: 'SIGKILL' })
+    await t.test('clause 2m — without CLAUDE_CONFIG_DIR the install exits 0 and writes the copy under ~/.claude', () => {
+      assert.equal(rHome.status, 0)
+      assert.ok(sameBytes(path.join(home, '.claude')))
+    })
+
+    const cHost = cfg('host $X "q" `b` sp', { statusLine: { type: 'command', command: INNER } })
+    const rHost = cli(['install'], { CLAUDE_CONFIG_DIR: cHost })
+    const hostRun = rHost.status === 0 ? sh(`b() { :; }; ${settingsOf(cHost).statusLine.command}`, stdinFor('host-1'), { ...env, X: 'expanded' }) : null
+    const rHostAgain = cli(['install'], { CLAUDE_CONFIG_DIR: cHost })
+    await t.test('clause 2n — install into a config dir whose path holds $X, a double quote, a backtick and a space: the installed statusLine run through sh -c records the session, passes the inner output and exit code 3 through, and a second install exits 0 and prints no change', () => {
+      assert.equal(rHost.status, 0)
+      assert.ok(sameBytes(cHost))
+      assert.ok(hostRun)
+      assert.equal(Buffer.compare(direct.stdout, hostRun.stdout), 0)
+      assert.equal(hostRun.status, 3)
+      assert.equal(readBridge('host-1')?.session_id, 'host-1')
+      assert.equal(rHostAgain.status, 0)
+      assert.match(rHostAgain.stdout, /no change/)
+    })
+
+    fs.mkdirSync(path.dirname(bridgeFile('sess-B')), { recursive: true })
+    fs.writeFileSync(bridgeFile('sess-B'), JSON.stringify({ session_id: 'sess-A', window: 1000000, used: 5, pct: 0, t: 'x' }))
+    await t.test('clause 1a — a bridge file whose session id is another session\'s is ignored by the reader', () => {
+      assert.equal(readBridge('sess-B'), null)
+    })
+    cli(['--', 'true'], {}, stdinFor('sess-A'))
+    await t.test('clause 1b — the reader returns the record for its own session', () => {
+      assert.equal(readBridge('sess-A')?.session_id, 'sess-A')
+      assert.equal(readBridge('sess-A').window, 200000)
+    })
+    fs.mkdirSync(path.dirname(bridgeFile('sess-C')), { recursive: true }); fs.writeFileSync(bridgeFile('sess-C'), '{"session_id":"sess-C","win')
+    await t.test('clause 1c — a missing or truncated bridge file reads as null, never throws', () => {
+      assert.equal(readBridge('sess-none'), null)
+      assert.equal(readBridge('sess-C'), null)
+    })
+
+    const cUns = cfg('unsupported', UNSUP)
+    const unsBefore = fs.readFileSync(path.join(cUns, 'settings.json'))
+    const rUns = cli(['install'], { CLAUDE_CONFIG_DIR: cUns })
+    let threw = ''; try { installStatusLine(UNSUP, '/c/dctr-bridge.mjs') } catch (e) { threw = e.message }
+    await t.test('clause 1d — an unsupported statusline type is refused: exit 1, reason printed, settings byte-identical, installStatusLine throws', () => {
+      assert.equal(rUns.status, 1)
+      assert.match(rUns.stderr, /script/)
+      assert.equal(Buffer.compare(unsBefore, fs.readFileSync(path.join(cUns, 'settings.json'))), 0)
+      assert.match(threw, /script/)
+    })
+    const cBad = cfg('bad'); fs.writeFileSync(path.join(cBad, 'settings.json'), '{ "theme": ')
+    const rBad = cli(['install'], { CLAUDE_CONFIG_DIR: cBad })
+    await t.test('clause 1e — an unparseable settings.json is refused and left as it was', () => {
+      assert.equal(rBad.status, 1)
+      assert.equal(fs.readFileSync(path.join(cBad, 'settings.json'), 'utf8'), '{ "theme": ')
+      assert.ok(rBad.stderr.length > 0)
+    })
+    const rUsage = cli([]), rUnknown = cli(['frobnicate'])
+    await t.test('clause 1f — no arguments or an unknown mode exits 2, and no arguments prints usage naming install', () => {
+      assert.equal(rUsage.status, 2)
+      assert.equal(rUnknown.status, 2)
+      assert.match(rUsage.stderr, /install/)
+    })
+    const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, '/c/b.mjs')
+    await t.test('clause 1g — installStatusLine does not wrap an already-wrapped command a second time', () => {
+      assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), JSON.stringify(once))
+    })
+
+    const raw = sh(INNER, '').stdout
+    await t.test('clause 3a — without the bridge: the inner command really prints several lines, an ANSI escape and a non-UTF-8 byte, and exits 3', () => {
+      assert.ok(raw.includes(0x1b))
+      assert.ok(raw.includes(0xff))
+      assert.equal(raw.toString('latin1').split('\n').length, 3)
+      assert.equal(sh(INNER, '').status, 3)
+      assert.notEqual(Buffer.compare(Buffer.from(raw.toString('utf8')), raw), 0)
+    })
+    const unquoted = sh(`sh -c 'cat >/dev/null' -- ${INNER}`, '{x').stdout.toString('latin1')
+    await t.test('clause 3b — without the bridge: an unquoted wrap, whose wrapper takes stdin, leaves the second half no stdin byte to print', () => {
+      assert.ok(!unquoted.includes('{'))
+      assert.ok(unquoted.includes('line two'))
+      assert.ok(sh(INNER, '{x').stdout.toString('latin1').includes('{'))
+    })
+    await t.test('clause 3c — without the reader: the other-session fixture names session A at session B\'s path, and the truncated one is not JSON', () => {
+      assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-B'), 'utf8')).session_id, 'sess-A')
+      assert.ok(bridgeFile('sess-B').includes('dctr-sess-B'))
+      assert.ok((() => { try { JSON.parse(fs.readFileSync(bridgeFile('sess-C'), 'utf8')); return false } catch { return true } })())
+    })
+    await t.test('clause 3d — without the installer: the command fixture has a statusline with refreshInterval, and the unsupported one a non-command type', () => {
+      assert.equal(EXISTING.statusLine.type, 'command')
+      assert.equal(EXISTING.statusLine.refreshInterval, 5)
+      assert.notEqual(UNSUP.statusLine.type, 'command')
+      assert.ok(fs.statSync(blocker).isFile())
+    })
+    const naive = sh(`b() { :; }; node "${copyOf(cHost)}" -- true`, stdinFor('naive-1'), { ...env, X: 'expanded' })
+    await t.test('clause 3f — without the installer: the hostile config dir exists as named, and a double-quoted path to it does not reach the copy', () => {
+      assert.ok(fs.existsSync(copyOf(cHost)))
+      assert.ok(cHost.includes('$X'))
+      assert.ok(cHost.includes('"'))
+      assert.ok(cHost.includes('`'))
+      assert.ok(cHost.includes(' '))
+      assert.notEqual(naive.status, 0)
+      assert.equal(readBridge('naive-1'), null)
+    })
+    const tornFile = path.join(tmp, 'torn.json'); fs.writeFileSync(tornFile, '{"ok":1}')
+    const fd = fs.openSync(tornFile, 'w'); const between = fs.readFileSync(tornFile, 'utf8'); fs.closeSync(fd)
+    let tornParses = true; try { JSON.parse(between) } catch { tornParses = false }
+    const inoInPlace = fs.statSync(tornFile).ino; fs.writeFileSync(tornFile, '{"ok":2}'); const inoRewritten = fs.statSync(tornFile).ino
+    fs.writeFileSync(`${tornFile}.tmp`, '{"ok":3}'); fs.renameSync(`${tornFile}.tmp`, tornFile); const inoRenamed = fs.statSync(tornFile).ino
+    await t.test('clause 3e — without the bridge: a file rewritten in place reads empty between truncate and write, which the race reader counts as torn, and keeps its inode, while a rename over it gives the path a new one', () => {
+      assert.equal(between, '')
+      assert.ok(!tornParses)
+      assert.equal(inoRewritten, inoInPlace)
+      assert.notEqual(inoRenamed, inoInPlace)
+    })
+  } finally {
+    if (tmpWas === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = tmpWas
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
 })
