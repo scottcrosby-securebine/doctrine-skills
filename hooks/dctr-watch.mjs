@@ -21,7 +21,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { watchStep, watchedTurn, codexObservations, followKickoff, autoCycleActive, stopFileRepo, repoOf, endsReady, WATCH_TIMES } from './dctr-lib.mjs'
+import { watchStep, watchedTurn, codexObservations, WATCH_TIMES } from './dctr-codexhost.mjs'
+import { followKickoff } from './dctr-kickoff.mjs'
+import { autoCycleActive, stopFileRepo, repoOf, endsReady } from './dctr-pauses.mjs'
 import { herdr, hookLog, sleepMs, isPaneNotFound, stopHeldFile, liveWork, processListing, stateDir } from './dctr-state.mjs'
 
 let a = null
