@@ -1,15 +1,14 @@
-// node:test suite over hooks/dctr-doctorverdict.mjs: each of its ten exports tested at its own seam. A test that calls
-// an export names in its title what it hands the export and the answer it asserts, and nothing else; a test that calls
-// no export (a fixture proof, or a check that one table holds a row for each entry of another) says in its title that
-// it reads without the unit. A test that loops over a case table names the table or each kind of case in it, and each
-// case's assertion message names that case. doctorVerdict is handed the live captures in dctr-doctor.fixtures.json as
-// taken, tampered in one fact or in two where a row tests how they combine, and altered to shapes the drive never
-// writes, and also { host: "codex" }, {} and null; every LAUNCH, PAYLOAD, GATE, READERS and SCREEN tamper has a proof,
-// read without the unit, that the tampered capture carries the facts named and the capture as taken does not. That
-// fixtures file is the only file read: no process, no herdr, no tmp dir. The identifiers the redaction and scan tests
-// plant are built at run time, so this file carries none of them (dctr-doctor.selftest.mjs scans hooks/ for them). Not
-// covered here: dctr-doctor.mjs itself (the drive, --save, the cleanup on interrupt) and the scan of the files under
-// hooks/ and skills/, which reads files. Every module-scope table, emptied, trips a test.
+// node:test suite over hooks/dctr-doctorverdict.mjs: each of its ten exports tested at its own seam. A test of a
+// function names in its title what it hands the function and the answer it asserts, and a test of a constant names the
+// value it asserts; a test that reads no export (a fixture proof, or a check that one table holds a row for each entry
+// of another) says so in its title. A test that loops over a case table names the table or each kind of case in it, and
+// each case's assertion message names that case. doctorVerdict is handed the live captures in dctr-doctor.fixtures.json
+// as taken and altered, and also { host: "codex" }, {} and null; every LAUNCH, PAYLOAD, GATE, READERS and SCREEN
+// tamper has a proof, read without the unit, that the tampered capture carries the facts named and the capture as
+// taken does not. That fixtures file is the only file read: no process, no herdr, no tmp dir. The identifiers the
+// redaction and scan tests plant are built at run time, so this file carries none of them (dctr-doctor.selftest.mjs
+// scans hooks/ for them). Not covered here: dctr-doctor.mjs itself (the drive, --save, the cleanup on interrupt) and
+// the scan of the files under hooks/ and skills/, which reads files. Every module-scope table, emptied, trips a test.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -73,6 +72,8 @@ const mark = (e) => String(e.prompt ?? '').includes(MARK)
 const editLines = (text, pick, edit) => text.split('\n').map((l) => { let e; try { e = JSON.parse(l) } catch { return l } if (!pick(e)) return l; edit(e); return JSON.stringify(e) }).join('\n')
 const lineHas = (text, pick, has) => text.split('\n').some((l) => { try { const e = JSON.parse(l); return pick(e) && has(e) } catch { return false } })
 const codexMsg = (role) => (e) => e.type === 'response_item' && e.payload?.type === 'message' && e.payload.role === role
+const tokenCount = (e) => e.payload?.type === 'token_count' && Boolean(e.payload.info)
+const taskStarted = (e) => e.payload?.type === 'task_started'
 const claudeUsage = (e) => e.type === 'assistant' && Boolean(e.message?.usage)
 const renameKey = (o, from, to) => { if (o && from in o) { o[to] = o[from]; delete o[from] } }
 const stopAfterMarked = (o) => {
@@ -160,7 +161,7 @@ const PAYLOAD = [
   ['Stop carries no turn_id', 'codex', { E3: 'Stop lacks turn_id' },
     (o) => { o.log.filter((e) => e.event === 'Stop').forEach((e) => drop(e, 'turn_id')) },
     (o) => o.log.filter((e) => e.event === 'Stop').every((e) => gone(e, 'turn_id'))],
-  ['SessionEnd never fires for the session at quit', 'claude', { E4: 'no SessionEnd naming the session that quit seen' },
+  ['the probe log holds no SessionEnd', 'claude', { E4: 'no SessionEnd naming the session that quit seen' },
     (o) => { o.log = o.log.filter((e) => e.event !== 'SessionEnd') }, (o) => !o.log.some((e) => e.event === 'SessionEnd')],
   ['SessionEnd carries no session_id', 'codex', { E4: 'no SessionEnd naming the session that quit seen' },
     (o) => { o.log.filter((e) => e.event === 'SessionEnd').forEach((e) => drop(e, 'session_id')) },
@@ -180,30 +181,32 @@ const PAYLOAD = [
 ]
 
 const GATE = [
-  ['the prompt gate leaves no marker and a turn follows the marked line in the startup session', 'codex', { T1: 'no sign that UserPromptSubmit dctr-promptgate.mjs ran; is its trust line in config.toml current?', G1: 'the marked line ran a turn (a Stop followed it)' },
+  ["the gate's marker is absent and a Stop follows the marked line in the startup session", 'codex', { T1: 'no sign that UserPromptSubmit dctr-promptgate.mjs ran; is its trust line in config.toml current?', G1: 'the marked line ran a turn (a Stop followed it)' },
     (o) => { o.blocked.gated = null; stopAfterMarked(o) }, (o) => o.blocked.gated === null && stops(o) === 3],
-  ["the host ignores the gate's block: a turn follows the marked line", 'codex', { G1: 'the marked line ran a turn (a Stop followed it)' },
+  ["the gate's marker is written and a Stop follows the marked line in the startup session", 'codex', { G1: 'the marked line ran a turn (a Stop followed it)' },
     stopAfterMarked, (o) => stops(o) === 3],
-  ['the cycle hook leaves no sign it ran on Stop', 'claude', { T1: 'no sign that Stop dctr-cycle.mjs ran' },
+  ['hook.log holds no Stop auto-cycle line', 'claude', { T1: 'no sign that Stop dctr-cycle.mjs ran' },
     (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') }, (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
-  ['the restore hook leaves no sign it injected', 'codex', { T1: 'no sign that SessionStart dctr-restore.mjs ran; is its trust line in config.toml current?' },
+  ['hook.log holds no SessionStart restore injected line', 'codex', { T1: 'no sign that SessionStart dctr-restore.mjs ran; is its trust line in config.toml current?' },
     (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/SessionStart restore injected/.test(l)).join('\n') }, (o) => !/SessionStart restore injected/.test(o.hookLogs)],
-  ['the cycle hook leaves no sign it ran on UserPromptSubmit', 'claude', { T1: 'no sign that UserPromptSubmit dctr-cycle.mjs ran' },
+  ['hook.log holds no UserPromptSubmit auto-cycle line', 'claude', { T1: 'no sign that UserPromptSubmit dctr-cycle.mjs ran' },
     (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ UserPromptSubmit auto-cycle /.test(l)).join('\n') }, (o) => !/ UserPromptSubmit auto-cycle /.test(o.hookLogs)],
-  ['UserPromptSubmit runs before SessionStart(clear) wrote the restore file', 'codex', { O1: `at UserPromptSubmit the restore file named no session, not ${S1.codex}` },
+  ["the restore file read as naming no session at the marked line's UserPromptSubmit after /clear", 'codex', { O1: `at UserPromptSubmit the restore file named no session, not ${S1.codex}` },
     (o) => { const s1 = sessionOf(o, 'clear'); o.log.filter((e) => e.event === 'UserPromptSubmit' && e.session_id === s1).forEach((e) => { e.restored = null }) },
     (o) => o.log.some((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear') && e.restored === null)],
-  ['the marked line after /clear is submitted before SessionStart(clear)', 'claude', { O1: `at UserPromptSubmit the restore file named ${S1.claude}, not ${S1.claude}` },
+  ["SessionStart(clear) logged after the marked line's UserPromptSubmit after /clear", 'claude', { O1: `at UserPromptSubmit the restore file named ${S1.claude}, not ${S1.claude}` },
     (o) => { const c = o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear'), [e] = o.log.splice(c, 1), u = o.log.findIndex((x) => x.event === 'UserPromptSubmit' && x.session_id === e.session_id); e.t = o.log[u].t + 1; o.log.splice(u + 1, 0, e) },
     (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')) < o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear') && o.log.every((e, i, a) => i === 0 || a[i - 1].t < e.t)],
-  ['the marked line after /clear is blocked', 'claude', { G2: 'the gate blocked the marked line in the session /clear started' },
+  ['the gated marker names the /clear session and no Stop follows the marked line after /clear', 'claude', { G2: 'the gate blocked the marked line in the session /clear started' },
     (o) => { const s1 = sessionOf(o, 'clear'); o.passed.gated = { session_id: s1 }; o.log = o.log.filter((e) => !(e.event === 'Stop' && e.session_id === s1)) },
     (o) => o.passed.gated?.session_id === sessionOf(o, 'clear') && !o.log.some((e) => e.event === 'Stop' && e.session_id === sessionOf(o, 'clear'))],
-  ['no turn follows the marked line after /clear', 'codex', { G2: 'no turn (Stop) followed the marked line after /clear' },
+  ['no Stop in the probe log after the marked line after /clear', 'codex', { G2: 'no turn (Stop) followed the marked line after /clear' },
     (o) => { const s1 = sessionOf(o, 'clear'); o.log = o.log.filter((e) => !(e.event === 'Stop' && e.session_id === s1)) },
     (o) => o.passed.gated === null && !o.log.some((e) => e.event === 'Stop' && e.session_id === sessionOf(o, 'clear'))],
 ]
 
+// The two usage objects a Codex token_count event carries.
+const TOKEN_USAGES = ['total_token_usage', 'last_token_usage']
 // The three token counts readUsage sums on Claude Code, each renamed by a READERS row.
 const USAGE_COUNTS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']
 const READERS = [
@@ -241,15 +244,17 @@ const READERS = [
     (o) => { o.transcript.text = editLines(o.transcript.text, (e) => e.type === 'user', (e) => { e.type = 'human' }) }, (o) => !lineHas(o.transcript.text, () => true, (e) => e.type === 'user')],
   ['assistant entries are renamed', 'claude', { R2: R2_REPLY, R3: 'readUsage: unparseable' },
     (o) => { o.transcript.text = editLines(o.transcript.text, (e) => e.type === 'assistant', (e) => { e.type = 'agent' }) }, (o) => !lineHas(o.transcript.text, () => true, (e) => e.type === 'assistant')],
-  ['token_count events moved their usage', 'codex', { R3: 'readUsage: none' },
+  ["token_count's last_token_usage is renamed", 'codex', { R3: 'readUsage: none' },
     (o) => { o.transcript.text = o.transcript.text.replaceAll('"last_token_usage"', '"latest_usage"') }, (o) => !o.transcript.text.includes('"last_token_usage"')],
-  ['token_count drops model_context_window', 'codex', { R3: R3_CODEX },
-    (o) => { o.transcript.text = o.transcript.text.replaceAll('"model_context_window"', '"context_window_tokens"') }, (o) => !o.transcript.text.includes('"model_context_window"')],
+  ['token_count events drop model_context_window, task_started keeps it', 'codex', { R3: R3_CODEX },
+    (o) => { o.transcript.text = editLines(o.transcript.text, tokenCount, (e) => renameKey(e.payload.info, 'model_context_window', 'context_window_tokens')) },
+    (o) => !lineHas(o.transcript.text, tokenCount, (e) => 'model_context_window' in e.payload.info) && lineHas(o.transcript.text, taskStarted, (e) => 'model_context_window' in e.payload)],
   ['token_count events carry no timestamp, the entry id readUsage returns', 'codex', { R3: R3_CODEX },
     (o) => { o.transcript.text = editLines(o.transcript.text, (e) => e.payload?.type === 'token_count', (e) => { delete e.timestamp }) },
     (o) => !lineHas(o.transcript.text, (e) => e.payload?.type === 'token_count', (e) => 'timestamp' in e)],
-  ['token_count renames input_tokens', 'codex', { R3: 'readUsage: none' },
-    (o) => { o.transcript.text = o.transcript.text.replaceAll('"input_tokens"', '"prompt_tokens"') }, (o) => !o.transcript.text.includes('"input_tokens"')],
+  ["token_count's usage counts rename input_tokens", 'codex', { R3: 'readUsage: none' },
+    (o) => { o.transcript.text = editLines(o.transcript.text, tokenCount, (e) => TOKEN_USAGES.forEach((k) => renameKey(e.payload.info[k], 'input_tokens', 'prompt_tokens'))) },
+    (o) => !lineHas(o.transcript.text, tokenCount, (e) => TOKEN_USAGES.some((k) => 'input_tokens' in e.payload.info[k]))],
   ...USAGE_COUNTS.map((k) => [`usage drops ${k}`, 'claude', { R3: R3_CLAUDE },
     (o) => { o.transcript.text = editLines(o.transcript.text, claudeUsage, (e) => renameKey(e.message.usage, k, `${k}_v2`)) },
     (o) => !lineHas(o.transcript.text, claudeUsage, (e) => k in e.message.usage)]),
@@ -275,11 +280,11 @@ const READERS = [
 ]
 
 const SCREEN = [
-  ['the composer after /clear no longer reads empty', 'codex', { C1: 'the composer after /clear did not read empty' },
+  ["the composer after /clear shows > in place of ›", 'codex', { C1: 'the composer after /clear did not read empty' },
     (o) => { o.composer.cleared = o.composer.cleared.replaceAll('›', '>') }, (o) => !o.composer.cleared.includes('›')],
   ['the composer placeholder after /clear is reworded', 'codex', { C1: 'the composer after /clear did not read empty' },
     (o) => { o.composer.cleared = o.composer.cleared.replaceAll('Ask Codex to do anything', 'What should Codex do?') }, (o) => !o.composer.cleared.includes('Ask Codex to do anything')],
-  ['a draft reads as an empty composer', 'codex', { C2: 'the composer read "Ask Codex to do anything", not the draft' },
+  ["the draft screen is the cleared composer's screen", 'codex', { C2: 'the composer read "Ask Codex to do anything", not the draft' },
     (o) => { o.composer.draft = o.composer.cleared }, (o) => o.composer.draft === o.composer.cleared],
   ["the draft screen's composer line holds other text than the draft", 'codex', { C2: 'the composer read "other text, never sent", not the draft' },
     (o) => { o.composer.draft = o.composer.draft.replace('› doctor draft, never sent', '› other text, never sent') },
@@ -292,7 +297,7 @@ const SCREEN = [
     (o) => { o.pane.agent_status = 'working' }, (o) => o.pane.agent_status === 'working'],
   ['herdr reports the pane done', 'codex', {},
     (o) => { o.pane.agent_status = 'done' }, (o) => o.pane.agent_status === 'done'],
-  ['herdr keeps the old session for the pane', 'codex', { H2: `herdr agent_session is ${S0.codex}, not ${S1.codex}` },
+  ["herdr reports the startup session as the pane's agent_session", 'codex', { H2: `herdr agent_session is ${S0.codex}, not ${S1.codex}` },
     (o) => { o.pane.agent_session = sessionOf(o, 'startup') }, (o) => o.pane.agent_session === sessionOf(o, 'startup')],
 ]
 
@@ -437,15 +442,15 @@ test('doctorVerdict on each PAYLOAD capture (a hook payload field gone or null, 
   verdictOver(PAYLOAD)
 })
 
-test("doctorVerdict on each GATE capture (a hook mark missing from hook.log, a turn after the marked line in the startup session with the gate's marker absent or alone, the restore file late, the marked line after /clear submitted before SessionStart(clear), that line blocked or answered by no turn) returns the capture rows with exactly the named T1, O1, G1 or G2 rows drifted, each with its why", () => {
+test("doctorVerdict on each GATE capture (a hook mark missing from hook.log, a Stop after the marked line in the startup session with the gate's marker absent or present, the restore file read as naming no session at the marked line's UserPromptSubmit after /clear, SessionStart(clear) logged after that UserPromptSubmit, the gated marker naming the /clear session with no Stop after that line, no Stop in the probe log after that line) returns the capture rows with exactly the named T1, O1, G1 or G2 rows drifted, each with its why", () => {
   verdictOver(GATE)
 })
 
-test("doctorVerdict on each READERS capture (the transcript path, its lines, entries, text fields, usage fields and turn events renamed or emptied, usage's four top-level counts zero, the rollout cut to its last turn) returns the capture rows with exactly the named R1 to R4 rows drifted, none for the cut rollout, each with its why", () => {
+test("doctorVerdict on each READERS capture (the transcript path renamed, its lines prefixed so they do not parse, entry types, text fields, usage fields and turn events renamed, emptied or deleted, usage's four top-level counts zero, the rollout cut to its last turn) returns the capture rows with exactly the named R1 to R4 rows drifted, none for the cut rollout, each with its why", () => {
   verdictOver(READERS)
 })
 
-test('doctorVerdict on each SCREEN capture (the cleared composer reworded, the draft read as empty, as other text or as no composer line, no read after /clear, herdr reporting working, done or the old session) returns the capture rows with exactly the named C1 to H2 rows drifted, each with its why', () => {
+test("doctorVerdict on each SCREEN capture (the cleared composer's › or placeholder replaced, the draft screen replaced by the cleared one, by a composer line holding other text or by one with no composer line, no read after /clear, herdr reporting working, done or the startup session) returns the capture rows with exactly the named C1 to H2 rows drifted, each with its why", () => {
   verdictOver(SCREEN)
 })
 
@@ -587,6 +592,11 @@ test('doctorSummary on handmade codex rows all ok returns the rows, the areas an
     ['codex', '  ok     L1  w1', '  unobs  C3  w3: y3', ...AREA_LINES, `${HOLDS}; not observed: codex C3`].join('\n'))
 })
 
+test('doctorSummary on { claude } as dctr-doctor.mjs passes it under --host claude, handmade rows (E1 ok, H1 drifted), returns claude, its rows, the six areas and the verdict naming claude H1 drifted', () => {
+  assert.equal(doctorSummary({ claude: [{ code: 'E1', ok: true, what: 'w1', why: '' }, { code: 'H1', ok: false, what: 'w4', why: 'y4' }] }),
+    ['claude', '  ok     E1  w1', '  DRIFT  H1  w4: y4', ...AREA_LINES, 'dctr-doctor: drift in claude H1'].join('\n'))
+})
+
 // ---------------------------------------------------------------- doctorRedact
 
 test('doctorRedact on the codex and the claude capture as taken returns each unchanged', () => {
@@ -614,6 +624,17 @@ test('doctorRedact on { codex, claude } as dctr-doctor.mjs passes it, the codex 
   assert.deepStrictEqual(doctorRedact({ codex: copy(caps.codex), claude: copy(planted) }), { codex: caps.codex, claude: out })
 })
 
+test('doctorRedact on { claude } as dctr-doctor.mjs passes it under --host claude, the claude capture planted, returns { claude } with PLANTED_LINES as REDACTED_LINES and the screen "signed in as [redacted]"', () => {
+  const out = copy(caps.claude)
+  out.transcript.text = jsonl(REDACTED_LINES) + '\n' + caps.claude.transcript.text
+  out.composer = { screen: 'signed in as [redacted]' }
+  assert.deepStrictEqual(doctorRedact({ claude: copy(planted) }), { claude: out })
+})
+
+test('doctorRedact on { codex } as dctr-doctor.mjs passes it under --host codex, the codex capture as taken, returns { codex } unchanged', () => {
+  assert.deepStrictEqual(doctorRedact({ codex: copy(caps.codex) }), { codex: caps.codex })
+})
+
 test('doctorVerdict on the redacted planted capture returns the same rows as on the planted capture', () => {
   assert.deepStrictEqual(doctorVerdict(doctorRedact(copy(planted))), doctorVerdict(copy(planted)))
 })
@@ -622,8 +643,9 @@ test('doctorRedact on each REDACT value (a string, private keys holding an objec
   for (const [name, [input, out]] of rows(REDACT)) assert.deepStrictEqual(doctorRedact(input), out, name)
 })
 
-test('doctorRedact on an object holding a string under each PRIVATE_KEYS spelling (email, accountId, account_id, accountUuid, account_uuid, organizationId, organization_id, organizationUuid, organization_uuid, userId, user_id, orgId, org_id, USER_ID) returns each value [redacted]', () => {
+test('doctorRedact on an object holding a string under each PRIVATE_KEYS spelling (email, accountId, account_id, accountUuid, account_uuid, organizationId, organization_id, organizationUuid, organization_uuid, userId, user_id, orgId, org_id, USER_ID) returns each value [redacted], and on one object holding accountId, accountUuid and email beside another key returns the three [redacted] and the other kept', () => {
   for (const k of rows(PRIVATE_KEYS)) assert.deepStrictEqual(doctorRedact({ [k]: 'v', other: 'w' }), { [k]: RX, other: 'w' }, k)
+  assert.deepStrictEqual(doctorRedact({ accountId: 'a', accountUuid: 'b', email: 'c', other: 'w' }), { accountId: RX, accountUuid: RX, email: RX, other: 'w' })
 })
 
 test('the planted capture carries every PLANT identifier, the private keys and the mcp server name; the indented transcript has no line starting with { and carries every identifier, read without the unit', () => {
