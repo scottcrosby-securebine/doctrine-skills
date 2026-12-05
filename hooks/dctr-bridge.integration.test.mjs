@@ -80,18 +80,23 @@ test('a -- cat run with the pass-cat payload prints the whole payload', () => {
   assert.equal(cli(['--', 'cat'], {}, payload).stdout, payload)
 })
 
-test('with TMPDIR a regular file, the installed wrap of INNER prints the bytes INNER alone prints, exits 3, and says the bridge file was not written on stderr', () => {
-  const direct = sh(INNER, stdinFor('pass-3'))
-  const failing = sh(wrapOf(INNER), stdinFor('pass-3'), { ...env, TMPDIR: blocker })
+test('with TMPDIR a regular file, the installed wrap of INNER run with the pass-2 payload prints the bytes INNER alone prints for the pass-1 payload, exits 3, and says the bridge file was not written on stderr', () => {
+  const direct = sh(INNER, stdinFor('pass-1'))
+  const failing = sh(wrapOf(INNER), stdinFor('pass-2'), { ...env, TMPDIR: blocker })
   assert.equal(failing.stdout.toString('latin1'), direct.stdout.toString('latin1'))
   assert.equal(failing.status, 3)
   assert.match(failing.stderr.toString(), /bridge file not written/)
 })
 
-test('a -- true run with the sess-A payload writes bridge.json that readBridge(\'sess-A\') returns naming sess-A with window 200000; a -- true run after it with stdin {} adds no dctr-* entry under TMPDIR, changes, adds or removes no file under an existing dctr-* dir, says nothing was recorded on stderr, and exits 0', () => {
+test('with bridgeFile(\'sess-B\') holding a record naming sess-A, readBridge(\'sess-B\') is null; a -- true run with the sess-A payload then writes bridge.json that readBridge(\'sess-A\') returns naming sess-A with window 200000, and the file at sess-B\'s path, under dctr-sess-B, still names sess-A; a -- true run after it with stdin {} adds no dctr-* entry under TMPDIR, changes, adds or removes no file under an existing dctr-* dir, says nothing was recorded on stderr, and exits 0', () => {
+  fs.mkdirSync(path.dirname(bridgeFile('sess-B')), { recursive: true })
+  fs.writeFileSync(bridgeFile('sess-B'), JSON.stringify({ session_id: 'sess-A', window: 1000000, used: 5, pct: 0, t: 'x' }))
+  assert.equal(readBridge('sess-B'), null)
   cli(['--', 'true'], {}, stdinFor('sess-A'))
   assert.equal(readBridge('sess-A')?.session_id, 'sess-A')
   assert.equal(readBridge('sess-A').window, 200000)
+  assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-B'), 'utf8')).session_id, 'sess-A')
+  assert.ok(bridgeFile('sess-B').includes('dctr-sess-B'))
   const dctrs = () => fs.readdirSync(tmp).filter((f) => f.startsWith('dctr-')).sort()
   // Every file under a dctr-* dir, by path, with its content.
   const files = () => Object.fromEntries(dctrs().flatMap((d) => fs.readdirSync(path.join(tmp, d)).map((f) => [path.join(d, f), fs.readFileSync(path.join(tmp, d, f), 'utf8')])))
@@ -120,7 +125,7 @@ const race = (stuck, id, script = bridge, ms = 60000) => new Promise((resolve) =
   c.stdin.end(stdinFor(id, { total_input_tokens: 1000 + id.length, pad: 'p'.repeat(200000) }))
 })
 
-test('40 bridge processes for race-a and race-bb writing at once, then one more write for each, all exit 0 with none stuck; after the 40 and again after the two, each file is complete and names its own session and neither session dir holds a .tmp file; a reader polling during the 40 reads no partial file; the two further writes give both paths a new inode', { timeout: 180000 }, async () => {
+test('40 bridge processes for race-a and race-bb writing at once, then one more write for race-a alone, then one more for each at once, all exit 0 with none stuck; after the 40, after the race-a write and after the two, each file is complete and names its own session and neither session dir holds a .tmp file; a reader polling during the 40 reads no partial file; the race-a write gives race-a\'s path a new inode, and the two further writes give both paths a new inode', { timeout: 180000 }, async () => {
   const stuck = [], ids = ['race-a', 'race-bb']
   let torn = 0, reads = 0, racing = true
   const poll = () => {
@@ -136,8 +141,9 @@ test('40 bridge processes for race-a and race-bb writing at once, then one more 
   racing = false
   const complete = () => {
     for (const id of ids) {
-      const j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8'))
-      assert.equal(j.session_id, id)
+      let j = null
+      try { j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8')) } catch { /* asserted below */ }
+      assert.equal(j?.session_id, id)
       assert.equal(j.used, 1000 + id.length)
       assert.deepEqual(fs.readdirSync(path.dirname(bridgeFile(id))).filter((f) => f.includes('.tmp')), [], id)
     }
@@ -146,6 +152,11 @@ test('40 bridge processes for race-a and race-bb writing at once, then one more 
   complete()
   assert.equal(torn, 0, `torn reads ${torn} of ${reads}`)
   assert.ok(reads > 0)
+  const inoA = fs.statSync(bridgeFile('race-a')).ino
+  assert.equal(await race(stuck, 'race-a'), 0)
+  assert.deepEqual(stuck, [])
+  complete()
+  assert.notEqual(fs.statSync(bridgeFile('race-a')).ino, inoA)
   const inoBefore = ids.map((id) => fs.statSync(bridgeFile(id)).ino)
   assert.deepEqual(await Promise.all(ids.map((id) => race(stuck, id))), [0, 0])
   assert.deepEqual(stuck, [])
@@ -242,16 +253,92 @@ test('install over EXISTING with a copy whose bytes differ from the plugin file 
   assert.deepEqual(settingsOf(d), { ...EXISTING, statusLine: { ...EXISTING.statusLine, command: `node ${shQ(copyOf(d))} -- ${shQ(EXISTING.statusLine.command)}` } })
 })
 
+// A config dir at <TMPDIR>/cfg/<name>, the path old clause 2's cfg made, for the literal replays below.
+const cfgAt = (name, settings) => {
+  const d = path.join(tmp, 'cfg', name); fs.mkdirSync(d, { recursive: true })
+  if (settings !== undefined) fs.writeFileSync(settingsPath(d), JSON.stringify(settings, null, 2))
+  return d
+}
+// Removes a session's bridge dir an earlier test wrote, so a replay's readBridge sees only its own run.
+const forget = (id) => fs.rmSync(path.join(tmp, `dctr-${id}`), { recursive: true, force: true })
+
+test("old clause 2's install sequence on <TMPDIR>/cfg/none with no settings.json, cfg/no-sl holding {theme: dark} and cfg/cmd holding EXISTING: the three installs exit 0 and write the copy; none's settings stringify as {statusLine: {type: command, command: node '<copy>' --}}, whose command prints nothing and records bare-1; no-sl's keep theme dark with the command node '<copy>' --; cmd's command starts node '<copy>' -- , keeps refreshInterval 5, padding 0, theme dark and hooks {Stop: []}, prints HI THERE and records inst-1; a second install on cmd exits 0, prints no change and leaves settings.json's bytes; a stale copy on cmd is re-copied by a third install that exits 0; after it, the text of none's, no-sl's and cmd's settings.json holds the plugin file path neither plain nor JSON-escaped", () => {
+  forget('bare-1'); forget('inst-1')
+  const cNone = cfgAt('none'), cNoSl = cfgAt('no-sl', { theme: 'dark' }), cCmd = cfgAt('cmd', EXISTING)
+  const rNone = install(cNone), rNoSl = install(cNoSl), rCmd = install(cCmd)
+  assert.equal(rNone.status, 0, rNone.stderr)
+  assert.ok(sameBytes(cNone))
+  assert.equal(JSON.stringify(settingsOf(cNone)), JSON.stringify({ statusLine: { type: 'command', command: `node ${shQ(copyOf(cNone))} --` } }))
+  assert.equal(sh(settingsOf(cNone).statusLine.command, stdinFor('bare-1')).stdout.length, 0)
+  assert.equal(readBridge('bare-1')?.window, 200000)
+  assert.equal(rNoSl.status, 0, rNoSl.stderr)
+  assert.ok(sameBytes(cNoSl))
+  assert.equal(settingsOf(cNoSl).theme, 'dark')
+  assert.equal(settingsOf(cNoSl).statusLine.command, `node ${shQ(copyOf(cNoSl))} --`)
+  const sl = settingsOf(cCmd).statusLine
+  assert.equal(rCmd.status, 0, rCmd.stderr)
+  assert.ok(sameBytes(cCmd))
+  assert.ok(sl.command.startsWith(`node ${shQ(copyOf(cCmd))} -- `), sl.command)
+  assert.equal(sl.refreshInterval, 5)
+  assert.equal(sl.padding, 0)
+  assert.equal(settingsOf(cCmd).theme, 'dark')
+  assert.equal(JSON.stringify(settingsOf(cCmd).hooks), '{"Stop":[]}')
+  assert.equal(sh(sl.command, stdinFor('inst-1')).stdout.toString(), 'HI THERE\n')
+  assert.equal(readBridge('inst-1')?.session_id, 'inst-1')
+  const before = fs.readFileSync(settingsPath(cCmd))
+  const rAgain = install(cCmd)
+  assert.equal(rAgain.status, 0)
+  assert.deepEqual(fs.readFileSync(settingsPath(cCmd)), before)
+  assert.match(rAgain.stdout, /no change|unchanged/i)
+  fs.writeFileSync(copyOf(cCmd), '// stale copy from an older plugin\n')
+  const rStale = install(cCmd)
+  assert.equal(rStale.status, 0)
+  assert.ok(sameBytes(cCmd))
+  for (const d of [cNone, cNoSl, cCmd]) {
+    const raw = fs.readFileSync(settingsPath(d), 'utf8')
+    assert.ok(!raw.includes(bridge), d)
+    assert.ok(!raw.includes(JSON.stringify(bridge).slice(1, -1)), d)
+  }
+})
+
+test('old clauses 2n then 3f on <TMPDIR>/cfg/host $X "q" `b` sp holding a statusLine of INNER: an install exits 0; the installed statusLine run through sh -c with X set and b a no-op shell function, with the host-1 payload, prints the bytes INNER alone prints for the pass-1 payload and exits 3; a second install exits 0 and prints no change; after it the copy is byte-identical to the plugin file and readBridge(\'host-1\') names host-1; then the dir\'s own name is host $X "q" `b` sp, the installed copy exists, and with b a no-op shell function node "<copy>" -- true run through sh -c with X set exits non-zero and readBridge(\'naive-1\') is null', () => {
+  forget('host-1'); forget('naive-1')
+  const cHost = cfgAt(HOSTILE, { statusLine: { type: 'command', command: INNER } })
+  const direct = sh(INNER, stdinFor('pass-1'))
+  const rHost = install(cHost)
+  assert.equal(rHost.status, 0, rHost.stderr)
+  // b is defined so a command that expands the backticks in the path runs nothing from the host PATH (round 2's D1).
+  const hostRun = sh(`b() { :; }; ${settingsOf(cHost).statusLine.command}`, stdinFor('host-1'), { ...env, X: 'expanded' })
+  const rHostAgain = install(cHost)
+  assert.ok(sameBytes(cHost))
+  assert.equal(hostRun.stdout.toString('latin1'), direct.stdout.toString('latin1'))
+  assert.equal(hostRun.status, 3)
+  assert.equal(readBridge('host-1')?.session_id, 'host-1')
+  assert.equal(rHostAgain.status, 0, rHostAgain.stderr)
+  assert.match(rHostAgain.stdout, /no change/)
+  assert.ok(fs.existsSync(copyOf(cHost)))
+  assert.equal(path.basename(cHost), HOSTILE)
+  for (const c of ['$X', '"', '`', ' ']) assert.ok(path.basename(cHost).includes(c), c)
+  // b is defined as a shell function so the backticks in the path run nothing from the host PATH (round 1's C10 control).
+  const naive = sh(`b() { :; }; node "${copyOf(cHost)}" -- true`, stdinFor('naive-1'), { ...env, X: 'expanded' })
+  assert.equal(typeof naive.status, 'number', `signal ${naive.signal}`)
+  assert.notEqual(naive.status, 0)
+  assert.equal(readBridge('naive-1'), null)
+})
+
 // Every key and string value in a parsed JSON value.
 const strings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...strings(x)]) : []
 
-test('install with no settings.json, over {theme: dark} and over EXISTING writes the statusLine command node \'<copy>\' --, for EXISTING followed by its quoted command, and no key or string value in the settings written holds the plugin file path', () => {
+test('install with no settings.json, over {theme: dark} and over EXISTING writes the statusLine command node \'<copy>\' --, for EXISTING followed by its quoted command, and neither a key or string value in the settings written nor the text of settings.json holds the plugin file path, plain or JSON-escaped', () => {
   for (const [d, tail] of [[cfg('n2'), ''], [cfg('t2', { theme: 'dark' }), ''], [cfg('e2', EXISTING), ` ${shQ(EXISTING.statusLine.command)}`]]) {
     assert.equal(install(d).status, 0)
     const s = settingsOf(d), command = s.statusLine.command
     assert.equal(command, `node ${shQ(copyOf(d))} --${tail}`)
     assert.ok(strings(s).includes(command), command)
     assert.deepEqual(strings(s).filter((v) => v.includes(bridge)), [], d)
+    const raw = fs.readFileSync(settingsPath(d), 'utf8')
+    assert.ok(!raw.includes(bridge), d)
+    assert.ok(!raw.includes(JSON.stringify(bridge).slice(1, -1)), d)
   }
 })
 
@@ -266,7 +353,7 @@ test('install without CLAUDE_CONFIG_DIR and with HOME set exits 0, writes the co
   assert.equal(settingsOf(c).statusLine.command, `node ${shQ(copyOf(c))} --`)
 })
 
-test('install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0, prints "no change" and leaves the copy byte-identical to the plugin file', () => {
+test('install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0, prints "no change", leaves the copy byte-identical to the plugin file, and readBridge(\'host-1\') still names host-1 after it', () => {
   const d = cfg(HOSTILE, { statusLine: { type: 'command', command: INNER } })
   const r = install(d)
   assert.equal(r.status, 0, r.stderr)
@@ -281,12 +368,14 @@ test('install of INNER into a config dir named host $X "q" `b` sp: the installed
   assert.equal(again.status, 0, again.stderr)
   assert.match(again.stdout, /no change/)
   assert.ok(sameBytes(d))
+  assert.equal(readBridge('host-1')?.session_id, 'host-1')
 })
 
-test('without the installer: the config dir named host $X "q" `b` sp exists as named, and with b a no-op shell function, node "<copy>" -- true run through sh -c with X set exits non-zero and leaves no bridge file for naive-1', () => {
+test('without the installer: the config dir whose own name is host $X "q" `b` sp exists as named, and with b a no-op shell function, node "<copy>" -- true run through sh -c with X set exits non-zero and leaves no bridge file for naive-1', () => {
   const d = cfg(HOSTILE, {})
   fs.mkdirSync(path.dirname(copyOf(d)), { recursive: true }); fs.copyFileSync(bridge, copyOf(d))
-  for (const c of ['$X', '"', '`', ' ']) assert.ok(d.includes(c), c)
+  assert.equal(path.basename(d), HOSTILE)
+  for (const c of ['$X', '"', '`', ' ']) assert.ok(path.basename(d).includes(c), c)
   assert.ok(fs.existsSync(copyOf(d)))
   // b is defined as a shell function so the backticks in the path run nothing from the host PATH.
   const naive = sh(`b() { :; }; node "${copyOf(d)}" -- true`, stdinFor('naive-1'), { ...env, X: 'expanded' })
@@ -330,6 +419,7 @@ test('without the bridge: INNER prints three lines holding an ANSI escape and th
   assert.equal(r.stdout.toString('latin1').split('\n').length, 3)
   assert.notDeepEqual(Buffer.from(r.stdout.toString('utf8')), r.stdout)
   assert.equal(r.status, 3)
+  assert.equal(sh(INNER, '').status, 3)
 })
 
 test('without the bridge: INNER behind an unquoted sh -c wrapper that takes stdin prints line two but not the stdin byte {, which INNER alone prints', () => {
