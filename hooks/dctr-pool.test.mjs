@@ -230,19 +230,19 @@ test('mapPool at limit NaN, undefined, Infinity or 0 runs every item of [1,2,3] 
 })
 
 test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and ELAPSED fixtures, read without the unit, each hold the shape its name or the tests above claim', () => {
-  const red = RED.split('\n'), at = red.flatMap((l, i) => (/^ *FAIL /.test(l) ? [i] : []))
-  assert.equal(at.length, 2)
-  for (const i of at) assert.ok(red[i + 1].trim() && !/^ *(PASS|FAIL) /.test(red[i + 1]), red[i + 1])
-  assert.ok(/^ +FAIL /.test(red[at[1]]))
-  const adj = ADJ.split('\n'), next = adj.flatMap((l, i) => (/^FAIL /.test(l) ? [adj[i + 1]] : []))
-  assert.ok(next.some((n) => /^PASS /.test(n)) && next.some((n) => /^FAIL /.test(n)))
-  adj.forEach((l, i) => { if (/^FAIL /.test(l)) { const n = adj[i + 1]; assert.ok(n === undefined || /^(PASS|FAIL) /.test(n) || (n === '' && i + 1 === adj.length - 1), JSON.stringify(n)) } })
+  // Each text fixture's lines, classified as the titles define them: a FAIL or PASS line is "FAIL " or "PASS " after any
+  // leading spaces, any other non-blank line is detail, and a blank line is neither.
+  // A final newline is optional: the end of the text after it and the end of the text without it are the same end.
+  const kinds = (t) => t.split('\n').map((l, i, a) => (/^ *FAIL /.test(l) ? 'FAIL' : /^ *PASS /.test(l) ? 'PASS' : l.trim() ? 'DETAIL' : l === '' && i === a.length - 1 ? 'END' : 'BLANK')).filter((k, i, a) => !(k === 'END' && i === a.length - 1))
+  assert.deepEqual(kinds(RED), ['PASS', 'FAIL', 'DETAIL', 'PASS', 'FAIL', 'DETAIL'])
+  assert.ok(/^ +FAIL /.test(RED.split('\n')[4]) && /^ +/.test(RED.split('\n')[2]))
+  assert.deepEqual(kinds(ADJ), ['FAIL', 'PASS', 'FAIL', 'FAIL'])
+  assert.deepEqual(kinds(ADJ_INDENTED), ['FAIL', 'FAIL', 'PASS', 'FAIL', 'BLANK', 'DETAIL'])
   const ai = ADJ_INDENTED.split('\n')
-  assert.ok(/^FAIL /.test(ai[0]) && /^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && /^FAIL /.test(ai[3]) && ai[4].length > 0 && ai[4].trim() === '')
-  const solo = SOLO.split('\n'), soloAt = solo.flatMap((l, i) => (/^FAIL /.test(l) ? [i] : []))
-  assert.equal(soloAt.length, 2)
-  for (const i of soloAt) assert.ok(solo[i + 1]?.trim() && !/^ *(PASS|FAIL) /.test(solo[i + 1]), solo[i + 1])
-  for (const l of solo.filter(Boolean)) assert.ok(!RED.includes(l.trim()), l)
+  assert.ok(/^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && ai[4].length > 0)
+  assert.deepEqual(kinds(SOLO), ['FAIL', 'DETAIL', 'FAIL', 'DETAIL'])
+  const redLines = RED.split('\n').map((l) => l.trim())
+  for (const l of SOLO.split('\n').filter(Boolean)) assert.ok(!redLines.includes(l.trim()), l)
   assert.equal(N, 1417)
   // Each malformed shard row carries the defect its name gives, read off its own text.
   const SHAPE = /^(\d+(?:,\d+)*)\/([1-9]\d*)$/
@@ -252,7 +252,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'k equal to n': (s) => /^([1-9]\d*)\/\1$/.test(s),
     'a k past n beside a valid one': (s, len) => { const p = parse(s); return !!p && new Set(p.ks).size === p.ks.length && p.ks.some((k) => k > p.n) && p.ks.some((k) => k < p.n && k < len) },
     'a repeated k': (s, len) => { const p = parse(s); return !!p && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).some((r) => p.ks.includes(r)) },
-    'no slash': (s) => !s.includes('/'),
+    'no slash': (s) => typeof s === 'string' && !s.includes('/'),
     'a letter': (s) => /[a-z]/i.test(s),
     'two slashes': (s) => s.split('/').length === 3,
     'a negative k': (s) => /^-\d/.test(s),
@@ -263,7 +263,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && new Set(p.ks).size === p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
   }
   assert.deepEqual(Object.keys(DEFECT).sort(), Object.keys(BAD_SHARDS).sort())
-  for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(spec !== '' && Number.isInteger(len) && len > 0 && DEFECT[name](spec, len), name)
+  for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(typeof spec === 'string' && spec !== '' && Number.isInteger(len) && len > 0 && DEFECT[name](spec, len), name)
   // Each suite result carries the shape its name gives, read off its fields.
   const atStart = (o) => /^ *FAIL /m.test(o ?? '')
   const SHAPES = {
@@ -295,6 +295,6 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   for (const ms of [0, 999, 59999, 60000, 65000, 90000, 3599999, 3671000, -1]) assert.ok(String(ms) in ELAPSED, ms)
   for (const [ms, label] of rows(ELAPSED)) {
     assert.equal(typeof label, 'string', ms)
-    assert.match(label, Number(ms) < 60000 ? /^gate · \d+s elapsed$/ : /^gate · \d+m\d{2}s elapsed$/, ms)
+    assert.match(label, Number(ms) < 60000 ? /^gate · ([1-5]?\d)s elapsed$/ : /^gate · \d+m[0-5]\ds elapsed$/, ms)
   }
 })
