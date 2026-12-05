@@ -291,6 +291,12 @@ jobs:
         # The verdict over live captures from both hosts; the live doctor itself needs Codex, Claude Code and herdr.
         run: node hooks/dctr-doctor.selftest.mjs
 
+      - name: doctor verdict tests
+        # node --test over hooks/dctr-doctorverdict.mjs: the verdict, exit code, summary, redaction and identifier scan,
+        # each export at its own seam, the verdict over the live captures from both hosts as taken and tampered in one
+        # fact, or in two where a row tests how they combine. No process; reads only dctr-doctor.fixtures.json. Pure node.
+        run: node --test hooks/dctr-doctorverdict.test.mjs
+
       - name: mutation table anchors
         # Not the mutation run, which no gate runs since 2026-11-26. Every entry's text must still occur exactly
         # once in its file, so the table stays usable for the one check a unit gets when its tests are rewritten.
