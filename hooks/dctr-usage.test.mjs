@@ -83,6 +83,7 @@ test('readUsage is unknown and carries no used field: missing for null and undef
   for (const [name, [text, reason]] of rows(UNKNOWNS)) {
     const r = readUsage(text, null)
     assert.deepEqual(r, { unknown: reason }, name)
+    assert.ok(!('used' in r), name)
   }
 })
 
@@ -92,22 +93,27 @@ test('readUsage is stale when the last entry is the uuid the latch saw, and read
   assert.equal(readUsage(text, 'r2').used, 50000)
 })
 
-test('readUsage on host codex reads the last token_count event, not the Claude Code entry shape', () => {
-  const tc = JSON.stringify({ timestamp: 'T1', type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 4321 }, model_context_window: 272000 } } })
-  const text = lines(entry(70000, 'claude-shaped'), tc)
-  assert.deepEqual(readUsage(text, null, 'codex'), { used: 4321, uuid: 'T1', at: 'T1', window: 272000 })
+test('readUsage on host codex reads the later of two token_count events (T2, 4321 tokens, over T1, 1234), not the Claude Code entry shape', () => {
+  const tc = (ts, n) => JSON.stringify({ timestamp: ts, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n }, model_context_window: 272000 } } })
+  const text = lines(entry(70000, 'claude-shaped'), tc('T1', 1234), tc('T2', 4321))
+  assert.deepEqual(readUsage(text, null, 'codex'), { used: 4321, uuid: 'T2', at: 'T2', window: 272000 })
   assert.equal(readUsage(text, null).used, 70000)
 })
 
 // ---------------------------------------------------------------- firstUsage
 
-test('firstUsage reads the first main-thread reading: 94999 before 100000, and 100000 before 94999', () => {
+// An assistant entry carrying input_tokens alone, no cache tokens: the orchestrate selftest's capacity fixture shape.
+const inputOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: n, output_tokens: 1 } } })
+
+test('firstUsage reads the first main-thread reading: 94999 before 100000 and 100000 before 94999, with cache tokens and with input_tokens alone', () => {
   assert.equal(firstUsage(lines(entry(94999, 'a'), entry(100000, 'b'))).used, 94999)
   assert.equal(firstUsage(lines(entry(100000, 'a'), entry(94999, 'b'))).used, 100000)
+  assert.equal(firstUsage(lines(inputOnly(94999, 'a'), inputOnly(100000, 'b'))).used, 94999)
+  assert.equal(firstUsage(lines(inputOnly(100000, 'a'), inputOnly(94999, 'b'))).used, 100000)
 })
 
 test('firstUsage skips the entries readUsage skips: a zero-total, an API-error, a sidechain and a truncated entry before a real one', () => {
-  const text = lines(entry(0, 'z'), entry(9, 'e', { apiError: true }), entry(8, 's', { side: true }), entry(7, 't').slice(0, 40), entry(12345, 'real'))
+  const text = lines(entry(0, 'z'), entry(90000, 'e', { apiError: true }), entry(30000, 's', { side: true }), entry(70000, 't').slice(0, 40), entry(12345, 'real'))
   assert.deepEqual(firstUsage(text), { used: 12345, uuid: 'real', at: '2026-09-23T12:00:00.000Z' })
 })
 
@@ -153,7 +159,7 @@ test('resolveTier reports the 90% error for 190000 tokens and 95%, and not for 9
   assert.deepEqual(rt('90%').errors, [])
 })
 
-test('resolveTier raises a tier below the floor to the first reading plus the handoff cost with the floor error, leaves 120000 above a 10000 floor untouched, and reports the 90% error on a floor raised past 90% of the window', () => {
+test('resolveTier raises a tier below the floor to the first reading plus the handoff cost with the floor error, leaves 120000 above the 75000 floor a first reading of 10000 gives untouched, and reports the 90% error on a floor raised past 90% of the window', () => {
   assert.deepEqual(rt('120000', W, 10000), { tier: 120000, tierText: '120000', errors: [] })
   const fu = Math.ceil(W * 0.9) - HANDOFF_COST_TOKENS + 1
   const floor = fu + HANDOFF_COST_TOKENS
@@ -213,22 +219,28 @@ test('firstUsedOf takes the latch\'s first reading (0 included), else the readin
 const reading = (used, uuid) => ({ used, uuid, at: '2026-09-23T12:00:00Z' })
 const step = (latch, rd, sessionId = 's1', tier = 100000, more = {}) => gaugeStep({ latch, reading: rd, tier, tierText: String(tier), sessionId, ...more })
 
-test('gaugeStep below the tier does not warn, the crossing warns once with the tier, a second crossing in the same session does not, and the latch holds the first reading and last uuid', () => {
+test('gaugeStep below the tier does not warn, the crossing warns once with the tier, a second crossing in the same session does not, and the latch holds the first reading from the first batch on and the last uuid', () => {
   const a = step(null, reading(10000, 'a'))
   const b = step(a.latch, reading(110000, 'b'))
   const c = step(b.latch, reading(150000, 'c'))
   assert.deepEqual([a.warn, b.warn, c.warn], [false, true, false])
+  assert.equal(a.latch.firstUsed, 10000)
   assert.equal(b.warnedTier, '100000')
   assert.equal(c.warnedTier, null)
   assert.deepEqual(c.latch, { session_id: 's1', firstUsed: 10000, lastUuid: 'c', unknownRun: 0, warned: true, warnedTier: '100000' })
 })
 
-test('gaugeStep warns on a reading equal to the tier', () => {
-  assert.equal(step(null, reading(100000, 'eq')).warn, true)
+test('gaugeStep warns with the tier as warnedTier on a reading equal to the tier (100000, and 75000) and not one token below it (99999, 74999)', () => {
+  for (const tier of [100000, 75000]) {
+    const eq = step(null, reading(tier, 'eq'), 's1', tier)
+    assert.deepEqual([eq.warn, eq.warnedTier], [true, String(tier)])
+    assert.equal(step(null, reading(tier - 1, 'below'), 's1', tier).warn, false)
+  }
 })
 
-test('gaugeStep starts a fresh latch for a new session id and warns again, its first reading its own', () => {
-  const warned = step(null, reading(150000, 'c')).latch
+test('gaugeStep starts a fresh latch for a new session id and warns again, its first reading its own (150000, not the old session\'s 10000)', () => {
+  const warned = step(step(null, reading(10000, 'a')).latch, reading(150000, 'c')).latch
+  assert.equal(warned.firstUsed, 10000)
   const d = step(warned, reading(150000, 'd'), 's2')
   assert.equal(d.warn, true)
   assert.deepEqual(d.latch, { session_id: 's2', firstUsed: 150000, lastUuid: 'd', unknownRun: 0, warned: true, warnedTier: '100000' })
@@ -250,8 +262,10 @@ test('gaugeStep warns once with unknown on the third unknown reading in a row, n
   assert.deepEqual([u1.warn, u2.warn, u3.warn, u4.warn], [false, false, true, false])
   assert.equal(u3.warnedTier, 'unknown')
   assert.equal(u3.latch.unknownRun, 3)
-  assert.deepEqual(u1.facts, ['the context reading is unknown (missing), reading 1 in a row'])
-  assert.deepEqual(u3.facts, ['the context reading is unknown (unparseable), reading 3 in a row'])
+  assert.deepEqual([u1, u2, u3, u4].map((u) => u.facts), [
+    ['the context reading is unknown (missing), reading 1 in a row'], ['the context reading is unknown (stale), reading 2 in a row'],
+    ['the context reading is unknown (unparseable), reading 3 in a row'], ['the context reading is unknown (missing), reading 4 in a row'],
+  ])
 })
 
 test('gaugeStep resets the unknown run on a good reading, so two unknowns after it do not warn', () => {
@@ -309,7 +323,7 @@ test('gaugeContext\'s unknown warning states no token count, says the window is 
   const uw = gaugeContext({ warn: true, used: null, window: W, tier: null, tierText: 'unknown', facts: [] })
   assert.equal(u, ['doctrine gauge: three context readings in a row were unknown, so the used tokens of a context window of unknown size are unknown and the auto-cycle warning fires as tier unknown.', ...ACTIONS].join(' '))
   assert.ok(uw.startsWith('doctrine gauge: three context readings in a row were unknown, so the used tokens of a 200000-token context window are unknown'), uw)
-  assert.doesNotMatch(u, /\b\d{4,}\b/)
+  assert.equal(uw, u.replace('a context window of unknown size', 'a 200000-token context window'))
 })
 
 test('gaugeContext without warn is the facts line alone, and empty with no facts', () => {
@@ -317,7 +331,7 @@ test('gaugeContext without warn is the facts line alone, and empty with no facts
   assert.equal(gaugeContext({}), '')
 })
 
-test('gaugeContext over GAUGE_MAX cuts the facts first and keeps the warning whole, to at most GAUGE_MAX characters ending in an ellipsis, and cuts a facts-only text to exactly GAUGE_MAX', () => {
+test('gaugeContext with a 3000-character fact cuts the fact and keeps the 130000-token warning whole, to at most GAUGE_MAX characters ending in an ellipsis, and cuts a 3000-character facts-only text to exactly GAUGE_MAX ending in an ellipsis', () => {
   const long = gaugeContext({ warn: true, used: 130000, window: W, tier: 120000, tierText: '120000', facts: ['y'.repeat(3000)] })
   assert.ok(long.length <= GAUGE_MAX, String(long.length))
   assert.ok(long.startsWith(ctx.slice(0, ctx.indexOf('doctrine gauge facts:'))), long)
