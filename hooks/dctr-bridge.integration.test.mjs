@@ -339,6 +339,15 @@ test('install over a settings.json holding { "theme": , [], null, or {"statusLin
   }
 })
 
+test('install into a config dir whose settings.json is a directory exits 1, prints a refusal on stderr and leaves the directory in place', () => {
+  const d = cfg('dir-settings')
+  fs.mkdirSync(settingsPath(d))
+  const r = install(d)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /dctr-bridge install refused/)
+  assert.ok(fs.statSync(settingsPath(d)).isDirectory())
+})
+
 test('no arguments, and the unknown mode frobnicate, each print the usage naming install on stderr and exit 2', () => {
   for (const args of [[], ['frobnicate']]) {
     const r = cli(args)
@@ -588,8 +597,10 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
     })
     const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, '/c/b.mjs')
     const onceText = JSON.stringify(once)
-    await t.test('clause 1g — with the copy path /c/b.mjs, given its own wrap of the command x, installStatusLine returns settings that stringify the same as that wrap did before the call', () => {
-      assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), onceText)
+    await t.test('clause 1g — with the copy path /c/b.mjs, given its own wrap of the command x, installStatusLine returns settings that stringify the same as that wrap does after the call and did before it', () => {
+      const resultText = JSON.stringify(installStatusLine(once, '/c/b.mjs'))
+      assert.equal(resultText, JSON.stringify(once))
+      assert.equal(resultText, onceText)
     })
 
     const raw = sh(INNER, '').stdout
@@ -606,10 +617,15 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
       assert.ok(unquoted.includes('line two'))
       assert.ok(sh(INNER, '{x').stdout.toString('latin1').includes('{'))
     })
-    await t.test('clause 3c — without the reader: the other-session fixture names session A at session B\'s path, and the truncated one still exists and is not JSON', () => {
+    await t.test('clause 3c — without the reader: the other-session fixture names session A at session B\'s path, and the truncated one still exists and is not JSON, each at the literal path bridgeFile returns', () => {
       assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-B'), 'utf8')).session_id, 'sess-A')
       assert.ok(bridgeFile('sess-B').includes('dctr-sess-B'))
+      const bFile = path.join(tmp, 'dctr-sess-B', 'bridge.json')
+      assert.equal(bridgeFile('sess-B'), bFile)
+      assert.equal(JSON.parse(fs.readFileSync(bFile, 'utf8')).session_id, 'sess-A')
+      assert.ok((() => { try { JSON.parse(fs.readFileSync(bridgeFile('sess-C'), 'utf8')); return false } catch { return true } })())
       const cFile = path.join(tmp, 'dctr-sess-C', 'bridge.json')
+      assert.equal(bridgeFile('sess-C'), cFile)
       assert.ok(fs.existsSync(cFile))
       const cText = fs.readFileSync(cFile, 'utf8')
       assert.ok((() => { try { JSON.parse(cText); return false } catch { return true } })())

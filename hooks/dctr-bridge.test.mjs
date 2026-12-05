@@ -160,10 +160,12 @@ test("installStatusLine of UNSUP itself with the copy path /c/dctr-bridge.mjs th
   assert.match(threw.message, /script/)
 })
 
-test("installStatusLine with the copy path /c/b.mjs, given its own wrap of the command x, returns settings that stringify the same as that wrap did before the call", () => {
+test("installStatusLine with the copy path /c/b.mjs, given its own wrap of the command x, returns settings that stringify the same as that wrap does after the call and did before it", () => {
   const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, '/c/b.mjs')
   const onceText = JSON.stringify(once)
-  assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), onceText)
+  const resultText = JSON.stringify(installStatusLine(once, '/c/b.mjs'))
+  assert.equal(resultText, JSON.stringify(once))
+  assert.equal(resultText, onceText)
 })
 
 test('without installStatusLine: EXISTING is a command statusLine with refreshInterval 5 and padding 0, and UNSUP has type script', () => {
