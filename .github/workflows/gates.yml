@@ -183,6 +183,13 @@ jobs:
         # and R18 may fall, and every module-scope table, emptied, trips a test. Pure node.
         run: node --test hooks/dctr-typerstep.test.mjs
 
+      - name: dctr-run (the run) tests
+        # node --test over hooks/dctr-run.mjs: each export at its own seam in process (the run's role and root, the launch
+        # command and its mode-file flags, the lane.log readers, the limit line and the reset time across DST transitions,
+        # the limits.log and wake-all readers) with its fixtures proved without the unit, and the launch line run by sh
+        # under env -i with a claude stub. Needs node and sh.
+        run: node --test hooks/dctr-run.test.mjs hooks/dctr-run.integration.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
