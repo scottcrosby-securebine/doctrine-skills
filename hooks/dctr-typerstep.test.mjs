@@ -239,7 +239,7 @@ const STEPS = [
   ['Claude, confirm stage: a first turn after the second resume', CONFIRM, { firstTurn: true, resumes: 2, waited: 300 }, CONFIRMS],
   ['Claude, confirm stage: typing in the new session beside a first turn', CONFIRM, { firstTurn: true, typedNew: true }, R16],
   ['Claude, confirm stage: no first turn at 299 ms of a 300 ms wait', CONFIRM, { waited: 299 }, wait('waiting for the first turn')],
-  ['Claude, confirm stage: no first turn at 300 ms, new transcript unread', CONFIRM, { waited: 300, typedNew: null }, UNREAD],
+  ['Claude, confirm stage: no first turn at 300 ms, new transcript unread', CONFIRM, { waited: 300, typedNew: null, aborted: null }, UNREAD],
   ['Claude, confirm stage: no first turn at 300 ms after two resumes', CONFIRM, { waited: 300, resumes: 2 }, R15],
   ['Claude, confirm stage: no first turn at 300 ms after one resume', CONFIRM, { waited: 300 }, RESUMES],
   ['Claude, confirm stage: no first turn at 300 ms, herdr on the old session at 400 ms', CONFIRM, { waited: 300, pane: IDLE, sessionWait: 400 }, NOSESSION],
@@ -289,11 +289,12 @@ const STEPS = [
   ['Codex, confirm stage: a failed lookup at 400 ms', CXCONFIRM, { pane: { error: true }, sessionWait: 400 }, LOOKUP],
   ['Codex, confirm stage: herdr on a third session', CXCONFIRM, { pane: { ...IDLE, session: 'third' } }, R16],
   ['Codex, confirm stage: typing in the new chat', CXCONFIRM, { typedNew: true }, R16],
+  ['Codex, confirm stage: typing in the new chat beside a first turn', CXCONFIRM, { typedNew: true, firstTurn: true }, R16],
   ['Codex, confirm stage: a first turn', CXCONFIRM, { firstTurn: true }, CONFIRMS],
   ['Codex, confirm stage: a resume turn interrupted before its first answer, inside the wait', CXCONFIRM, { aborted: true, waited: 100 }, R16],
   ['Codex, confirm stage: a resume turn interrupted before its first answer, past the wait', CXCONFIRM, { aborted: true, waited: 300 }, R16],
   ['Codex, confirm stage: no first turn at 299 ms', CXCONFIRM, { waited: 299 }, wait('waiting for the first turn')],
-  ['Codex, confirm stage: no first turn at 300 ms, new rollout unread', CXCONFIRM, { waited: 300, typedNew: null }, UNREAD],
+  ['Codex, confirm stage: no first turn at 300 ms, new rollout unread', CXCONFIRM, { waited: 300, typedNew: null, aborted: null }, UNREAD],
   ['Codex, confirm stage: no first turn at 300 ms after two resumes', CXCONFIRM, { waited: 300, resumes: 2 }, R15],
   ['Codex, confirm stage: no first turn at 300 ms, empty composer', CXCONFIRM, { waited: 300 }, { act: 'resume', reason: 'no first turn yet, so the resume line once more' }],
   ['Codex, confirm stage: no first turn at 300 ms, a draft in the composer', CXCONFIRM, { waited: 300, composer: false }, R16],
@@ -335,14 +336,15 @@ test('typerStep, a sweep of 192 Claude resume and confirm observations, checking
   for (const stage of ['resume', 'confirm']) for (const restore of [null, NEW]) for (const [pname, pane] of rows(PANES))
     for (const waited of [100, 500]) for (const sessionWait of [100, 500]) for (const cycled of [false, true]) {
       n++
-      const r = typerStep({ ...CLEAR, stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: restore ? false : null })
+      // A readable Claude transcript carries no aborted field; with no restore file nothing is read, so it is null.
+      const r = typerStep({ ...CLEAR, stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: restore ? false : null, aborted: stage === 'confirm' && restore ? undefined : null })
       const took = Boolean(restore) || pname === 'another'
       const tag = `${stage} restore=${Boolean(restore)} pane=${pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}: ${JSON.stringify(r)}`
       if (Boolean(r.cycle) !== (took && !cycled)) bad.push(`cycle ${tag}`)
       if (r.code === 'R14' && pname !== 'another') bad.push(`R14 ${tag}`)
       if (r.code === 'R18' && pname !== 'old') bad.push(`R18 ${tag}`)
       if (rows(NO_READING).includes(pname) && r.code === 'R16') bad.push(`R16 ${tag}`)
-      if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== LOOKUP.reason) bad.push(`lookup ${tag}`)
+      if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && JSON.stringify(r) !== JSON.stringify(LOOKUP)) bad.push(`lookup ${tag}`)
     }
   assert.equal(n, 192)
   assert.deepEqual(bad, [])
