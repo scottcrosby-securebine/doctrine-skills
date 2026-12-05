@@ -174,7 +174,7 @@ test('mapPool over 7 items at limit 3, later items sleeping less, visits each it
   assert.deepEqual(seen.slice().sort((a, b) => a[1] - b[1]), [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6]])
 })
 
-test('mapPool over 3 items at limit 3 starts all three within 5 seconds in any order and turn, and released in the order 2, 0, 1 finishes them in that order and returns results in input order', async () => {
+test('mapPool over 3 items at limit 3 starts all three, in any order, before any is released, and released in the order 2, 0, 1 finishes them in that order and returns results in input order', async () => {
   const gates = [], started = [], done = []
   const flush = () => new Promise((r) => setImmediate(r))
   let allStarted, timer
@@ -236,7 +236,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   assert.ok(/^ +FAIL /.test(red[at[1]]))
   const adj = ADJ.split('\n'), next = adj.flatMap((l, i) => (/^FAIL /.test(l) ? [adj[i + 1]] : []))
   assert.ok(next.some((n) => /^PASS /.test(n)) && next.some((n) => /^FAIL /.test(n)))
-  next.forEach((n, j) => assert.ok(/^(PASS|FAIL) /.test(n) || (n === '' && j === next.length - 1 && adj.at(-1) === ''), JSON.stringify(n)))
+  adj.forEach((l, i) => { if (/^FAIL /.test(l)) { const n = adj[i + 1]; assert.ok(n === undefined || /^(PASS|FAIL) /.test(n) || (n === '' && i + 1 === adj.length - 1), JSON.stringify(n)) } })
   const ai = ADJ_INDENTED.split('\n')
   assert.ok(/^FAIL /.test(ai[0]) && /^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && /^FAIL /.test(ai[3]) && ai[4].length > 0 && ai[4].trim() === '')
   const solo = SOLO.split('\n'), soloAt = solo.flatMap((l, i) => (/^FAIL /.test(l) ? [i] : []))
@@ -263,7 +263,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && new Set(p.ks).size === p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
   }
   assert.deepEqual(Object.keys(DEFECT).sort(), Object.keys(BAD_SHARDS).sort())
-  for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(DEFECT[name](spec, len), name)
+  for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(spec !== '' && Number.isInteger(len) && len > 0 && DEFECT[name](spec, len), name)
   // Each suite result carries the shape its name gives, read off its fields.
   const atStart = (o) => /^ *FAIL /m.test(o ?? '')
   const SHAPES = {
@@ -293,5 +293,8 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   assert.equal(TORN.filter((x) => x && Number.isFinite(x.started)).length, 1)
   assert.ok(TORN.includes(null) && TORN.some((x) => x && !('started' in x)) && TORN.some((x) => x && Number.isNaN(x.started)))
   for (const ms of [0, 999, 59999, 60000, 65000, 90000, 3599999, 3671000, -1]) assert.ok(String(ms) in ELAPSED, ms)
-  for (const [ms, label] of rows(ELAPSED)) assert.match(String(label), /^gate · (\d+s|\d+m\d{2}s) elapsed$/, ms)
+  for (const [ms, label] of rows(ELAPSED)) {
+    assert.equal(typeof label, 'string', ms)
+    assert.match(label, Number(ms) < 60000 ? /^gate · \d+s elapsed$/ : /^gate · \d+m\d{2}s elapsed$/, ms)
+  }
 })
