@@ -24,22 +24,41 @@ const entry = (used, uuid, { side = false, apiError = false } = {}) => JSON.stri
 const user = (uuid) => JSON.stringify({ type: 'user', uuid, isSidechain: false, message: { role: 'user', content: 'x' } })
 const lines = (...ls) => ls.join('\n') + '\n'
 
+// The gauge selftest's fixture constructors and transcripts, copied verbatim from hooks/dctr-gauge.selftest.mjs and built in
+// its order, so each carried readUsage case runs on the bytes its old clause ran on, timestamps included.
+let seq = 0
+const gEntry = (used, { uuid = `u${++seq}`, side = false, apiError = false, msgId = 'msg_1' } = {}) => JSON.stringify({
+  parentUuid: null, isSidechain: side, type: 'assistant', uuid, timestamp: `2026-09-23T12:00:${String(seq % 60).padStart(2, '0')}.000Z`,
+  ...(apiError ? { isApiErrorMessage: true } : {}),
+  message: { id: msgId, role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
+})
+const gUser = () => JSON.stringify({ type: 'user', uuid: `u${++seq}`, isSidechain: false, message: { role: 'user', content: 'x' } })
+const REPEAT = lines(gUser(), gEntry(50000, { uuid: 'r1' }), gEntry(50000, { uuid: 'r2' }), gEntry(50000, { uuid: 'r3' }))
+const APIERR = lines(gEntry(70000, { uuid: 'real' }), gUser(), gEntry(90000, { uuid: 'err', apiError: true }))
+const APIERR0 = lines(gEntry(70000, { uuid: 'real-z' }), gUser(), gEntry(0, { uuid: 'err-z', apiError: true }))
+const ZERO = lines(gEntry(70000, { uuid: 'real0' }), gEntry(0, { uuid: 'zero' }))
+const SIDE = lines(gEntry(30000, { uuid: 'main' }), gEntry(90000, { uuid: 'side', side: true }))
+const TRUNC = lines(gUser(), gEntry(60000, { uuid: 't1' }).slice(0, 80))
+const TRUNC_AFTER_GOOD = lines(gEntry(40000, { uuid: 'good' }), gEntry(60000, { uuid: 't2' }).slice(0, 80))
+// The timestamp a fixture line with this uuid carries, read from the text without readUsage.
+const tsOf = (text, uuid) => text.split('\n').map((l) => { try { return JSON.parse(l) } catch { return null } }).find((e) => e?.uuid === uuid).timestamp
+
 // Transcripts readUsage reads to a reading: [text, used, uuid].
 const READS = {
-  'three repeated entries of one response, read once as the last': [lines(user('q'), entry(50000, 'r1'), entry(50000, 'r2'), entry(50000, 'r3')), 50000, 'r3'],
-  'an API-error entry with nonzero usage after a real one': [lines(entry(70000, 'real'), user('q'), entry(90000, 'err', { apiError: true })), 70000, 'real'],
-  'an API-error entry with zero usage after a real one': [lines(entry(70000, 'real-z'), user('q'), entry(0, 'err-z', { apiError: true })), 70000, 'real-z'],
-  'a zero-total entry after a real one': [lines(entry(70000, 'real0'), entry(0, 'zero')), 70000, 'real0'],
-  'a sidechain entry after a main one': [lines(entry(30000, 'main'), entry(90000, 'side', { side: true })), 30000, 'main'],
-  'two turns, 99000 then 30000, read as the later': [lines(entry(99000, 'peak'), user('q'), entry(30000, 'later')), 30000, 'later'],
-  'a truncated last line after a good entry': [lines(entry(40000, 'good'), entry(60000, 't2').slice(0, 80)), 40000, 'good'],
+  'three repeated entries of one response, read once as the last': [REPEAT, 50000, 'r3'],
+  'an API-error entry with nonzero usage after a real one': [APIERR, 70000, 'real'],
+  'an API-error entry with zero usage after a real one': [APIERR0, 70000, 'real-z'],
+  'a zero-total entry after a real one': [ZERO, 70000, 'real0'],
+  'a sidechain entry after a main one': [SIDE, 30000, 'main'],
+  'two turns of two responses, 99000 then 30000, read as the later': [lines(gEntry(99000, { uuid: 'peak' }), gUser(), gEntry(30000, { uuid: 'later', msgId: 'msg_2' })), 30000, 'later'],
+  'a truncated last line after a good entry': [TRUNC_AFTER_GOOD, 40000, 'good'],
 }
 // Transcripts readUsage reads as unknown: [text, reason].
 const UNKNOWNS = {
   'null': [null, 'missing'],
   'undefined': [undefined, 'missing'],
   'an empty text': ['', 'unparseable'],
-  'a truncated only usage entry': [lines(user('q'), entry(60000, 't1').slice(0, 80)), 'unparseable'],
+  'a truncated only usage entry': [TRUNC, 'unparseable'],
   'only a zero-total entry': [lines(entry(0, 'z')), 'unparseable'],
   'only an API-error entry': [lines(entry(90000, 'e', { apiError: true })), 'unparseable'],
   'only a sidechain entry': [lines(entry(90000, 's', { side: true })), 'unparseable'],
@@ -73,10 +92,10 @@ test('gaugeSkip stands down with its exact reason for no payload, a Stop, a Clau
 
 // ---------------------------------------------------------------- readUsage
 
-test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, the later of two turns (30000 after 99000), past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
+test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, the later of two turns of two responses (30000 after 99000), past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
   for (const [name, [text, used, uuid]] of rows(READS)) {
     const r = readUsage(text, null)
-    assert.deepEqual({ used: r.used, uuid: r.uuid, at: r.at }, { used, uuid, at: '2026-09-23T12:00:00.000Z' }, name)
+    assert.deepEqual({ used: r.used, uuid: r.uuid, at: r.at }, { used, uuid, at: tsOf(text, uuid) }, name)
   }
 })
 
@@ -91,7 +110,7 @@ test('readUsage is unknown and carries no used field: missing for null and undef
 test('readUsage is stale when the last entry is the uuid the latch saw, and reads the last entry r3 when the latch saw the earlier r2', () => {
   const [text] = READS['three repeated entries of one response, read once as the last']
   assert.deepEqual(readUsage(text, 'r3'), { unknown: 'stale' })
-  assert.deepEqual(readUsage(text, 'r2'), { used: 50000, uuid: 'r3', at: '2026-09-23T12:00:00.000Z' })
+  assert.deepEqual(readUsage(text, 'r2'), { used: 50000, uuid: 'r3', at: tsOf(text, 'r3') })
 })
 
 test('readUsage on host codex reads the later of two token_count events (T2, 4321 tokens, over T1, 1234), not the Claude Code entry shape', () => {
