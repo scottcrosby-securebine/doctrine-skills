@@ -205,6 +205,16 @@ jobs:
         # node.
         run: node --test hooks/dctr-pauses.test.mjs
 
+      - name: Codex host seams tests
+        # node --test over hooks/dctr-codexhost.mjs: each export at its own seam on the Codex captures in
+        # hooks/dctr-codex.fixtures.mjs and inputs built from them or by hand: which host wrote a payload, the seat
+        # transcript, the /clear sweep, the shell's session id, the sandbox test, rollout entries and usage, the
+        # composer, aborted and ended turns, the Codex ancestor and its background work, the observations and the
+        # watcher's step, each return compared whole (a background reading's pids in pid order), facts the tests rest
+        # on in the captures proved without the unit, at least one for each capture used, and every module-scope
+        # table, emptied, trips a test. Pure node.
+        run: node --test hooks/dctr-codexhost.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
