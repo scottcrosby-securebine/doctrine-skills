@@ -1,9 +1,9 @@
 // node:test suite over hooks/dctr-writeguard.mjs, the orchestrator's write guard, each export at its own seam:
-// GUARD_TOOLS and GUARD_NAMES compared whole, guardAllowed on paths given as guardReal gives them, guardReal and guardRun
-// on an injected volume (vol below: a map of stored names, case-insensitive or exact, with mounts and one error per
-// operation and path), and guardRun and guardContext on a fixture tree under one temp directory this file makes under
-// os.tmpdir() and removes, since they read the real filesystem for everything but lstat, readlink and realpath. No
-// process is spawned. Each title names the inputs its test hands the export and the outcome it asserts for them, and
+// GUARD_TOOLS and GUARD_NAMES compared whole, guardAllowed on absolute paths, guardReal and guardRun on an injected
+// volume (vol below: a map of stored names, case-insensitive or exact, with mounts and one error per operation and
+// path), and guardRun and guardContext on a fixture tree under one temp directory this file makes under os.tmpdir() and
+// removes, since they read the real filesystem for everything but lstat, readlink and realpath, which some tests hand
+// them from a case-insensitive or an exact volume emulated over that tree (FOLD and EXACT below). No process is spawned. Each title names the inputs its test hands the export and the outcome it asserts for them, and
 // nothing beyond those inputs. Every module-scope table, emptied, trips a test. The 3x tests prove the injected volume
 // and the fixture tree carry what the other tests need, without the unit.
 import { test, after } from 'node:test'
@@ -37,13 +37,14 @@ const IN = [C.record, '/w/o/.doctrine/records/x.md', '/w/o/.doctrine/records/orc
   '/w/o/.doctrine/auto-cycle.stop', '/w/o/.doctrine/auto-cycle-state.json']
 const OUT = ['/w/o/src/a.txt', '/w/o/docs/PROJECT.md.bak', '/w/o/docs/epicsX/a.md', '/w/o/docs/epics', '/w/o/docs/handoffs',
   '/w/o/docs/handoffsX/h.md', '/w/o/sub/SESSION_MEMORY.md', '/w/o/.doctrine/records2/x.md', '/w/o/.doctrine/records',
-  '/w/o/.doctrine/auto-cycle/x', '/w/o/.doctrine/x/auto-cycle.stop', '/w/o/.doctrine/autocycle.stop', '/w/p/docs/epics/E2.md']
+  '/w/o/.doctrine/auto-cycle/x', '/w/o/.doctrine/x/auto-cycle.stop', '/w/o/.doctrine/autocycle.stop', '/w/p/docs/epics/E2.md',
+  '/w/p/docs/epics/E1.md.bak', '/w/o/SESSION_MEMORY.md.bak']
 
 test('1c: guardAllowed with no names returns true for each IN path: the record, two files under Records, docs/PROJECT.md, two files under docs/epics, SESSION_MEMORY.md, a file under docs/handoffs and two .doctrine/auto-cycle files', () => {
   for (const p of list(IN)) assert.equal(guardAllowed(p, C), true, p)
 })
 
-test('1d: guardAllowed with no names returns false for each OUT path: src/a.txt, a neighbouring name of each allowed name, docs/epics, docs/handoffs and Records themselves, a memory file one level down, a file inside .doctrine/auto-cycle and .doctrine/x, autocycle.stop, and a sibling of the record', () => {
+test('1d: guardAllowed with no names returns false for each OUT path: src/a.txt, a neighbouring name of each allowed name (the record, Records, docs/PROJECT.md, docs/epics, SESSION_MEMORY.md, docs/handoffs and the auto-cycle files), docs/epics, docs/handoffs and Records themselves, a memory file one level down, a file inside .doctrine/auto-cycle and .doctrine/x, and a sibling of the record', () => {
   for (const p of list(OUT)) assert.equal(guardAllowed(p, C), false, p)
 })
 
@@ -137,8 +138,8 @@ test('1h: guardReal on the real filesystem throws for a path holding a NUL byte'
 
 const RUN = { '/r': 'dir', '/r/orchestrate': 'dir', '/r/misnamed': 'dir', '/v': 'dir', '/v/orchestrate': 'dir' }
 const runAt = (named, io) => out(() => guardRun({ DCTR_RUN: named }, '/', io))
-// Each row: [name, DCTR_RUN, volume, expected run], guardRun called from /. A missing path is one no volume here holds
-// and no real filesystem should: guardRun's own stat would find it gone.
+// Each row: [name, DCTR_RUN, volume, expected run], guardRun called from /. The missing path is held neither by its
+// volume nor by the real filesystem, so a real stat of it, which guardRun does not make, would throw.
 const GRUN = [
   ['a folder named orchestrate', '/r/orchestrate', vol({ tree: RUN }), '/r/orchestrate'],
   ['a folder named misnamed', '/r/misnamed', vol({ tree: RUN }), null],
@@ -169,8 +170,9 @@ const put = (rel, text) => { const f = path.join(TMP, rel); fs.mkdirSync(path.di
 const dir = (rel) => { const d = path.join(TMP, rel); fs.mkdirSync(d, { recursive: true }); return d }
 const loop = (rel) => { const f = path.join(TMP, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.symlinkSync(path.basename(f), f); return f }
 
-// A checkout at `name` with a .git folder, docs/PROJECT.md naming Records, a run folder, and a kickoff chain from
-// SESSION_MEMORY.md through docs/handoffs/h.md to the record `rec` (relative to the checkout) with an Open state line.
+// A checkout at `name` with a .git folder, docs/PROJECT.md naming Records, a run folder and docs/handoffs/h.md naming the
+// record `rec` (relative to the checkout); with `memory`, the default, a SESSION_MEMORY.md whose kickoff names that
+// handoff; and for the default `rec`, rec.md reading - State: Open. Any other `rec` is left for the caller to make.
 function checkout(name, { rec = 'rec.md', memory = true } = {}) {
   dir(`${name}/.git`)
   put(`${name}/docs/PROJECT.md`, '# P\n\nRecords: .doctrine/records\n')
@@ -188,31 +190,41 @@ const MEMDIR = checkout('MemDir', { memory: false }); dir('MemDir/SESSION_MEMORY
 const RECLOOP = checkout('RecLoop', { rec: 'rec-loop.md' }); loop('RecLoop/rec-loop.md')
 const GITLOOP = checkout('GitLoop'); loop('GitLoop/.doctrine/records/.git')
 const UPPER = checkout('Upper'); fs.renameSync(path.join(UPPER, '.doctrine/records/orchestrate'), path.join(UPPER, '.doctrine/records/Orchestrate'))
-// Whether the temp volume finds a name in another case, read without the unit: TMP's own name, asked in upper case.
-const TMP_CI = fs.existsSync(path.join(path.dirname(TMP), path.basename(TMP).toUpperCase()))
+// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: FOLD finds each name in
+// either case, EXACT only as stored, and each spells what it finds as stored.
+const emulated = (fold) => {
+  const find = (d, c) => { const hit = fs.readdirSync(d).find((n) => fold ? n.toLowerCase() === c.toLowerCase() : n === c); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
+  const realpath = (p) => p.split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), '/')
+  const entry = (p) => p === '/' ? '/' : find(realpath(path.dirname(p)), path.basename(p))
+  return { realpath, lstat: (p) => fs.lstatSync(entry(p)), readlink: (p) => fs.readlinkSync(entry(p)) }
+}
+const FOLD = emulated(true), EXACT = emulated(false)
 dir('Orch/.doctrine/records/misnamed')
 put('Orch/.doctrine/file/orchestrate', 'x')
 const run = (co) => path.join(co, '.doctrine/records/orchestrate')
-const gr = (p) => guardReal(p, '/')
-// guardContext's whole return for checkout `co`, each path as guardReal gives it.
-const ctxOf = (co, record) => ({ run: run(co), records: gr(path.join(co, '.doctrine/records')), checkout: gr(co),
-  names: Object.fromEntries(GUARD_NAMES.map((n) => [n, gr(path.join(co, n))])), record })
+const gr = (p, io) => guardReal(p, '/', io)
+// guardContext's whole return for checkout `co` on volume `io`: run as asked, every other path as guardReal gives it.
+const ctxOf = (co, record, io) => ({ run: run(co), records: gr(path.join(co, '.doctrine/records'), io), checkout: gr(co, io),
+  names: Object.fromEntries(GUARD_NAMES.map((n) => [n, gr(path.join(co, n), io)])), record: record && gr(record, io) })
 // A guardContext call's return, or { threw, run } for a throw: its code, else its message, and the run it carries.
-const ctx = (env, cwd) => { try { return guardContext(env, cwd) } catch (e) { return { threw: e.code ?? e.message, run: e.run } } }
+const ctx = (env, cwd, io) => { try { return guardContext(env, cwd, io) } catch (e) { return { threw: e.code ?? e.message, run: e.run } } }
+// The three volumes 2d reads: the real filesystem (guardContext's default), FOLD and EXACT.
+const VOLUMES = { real: undefined, FOLD, EXACT }
 
 test('2c: guardRun with DCTR_ROLE orchestrator and no DCTR_RUN, from Orch, returns Orch\'s run named from its Records header; from Orch/inner, whose .git is a link to itself, it throws naming no run', () => {
   assert.deepEqual(guardRun({ DCTR_ROLE: 'orchestrator' }, ORCH), { named: run(ORCH), run: run(ORCH) })
   assert.equal(out(() => guardRun({ DCTR_ROLE: 'orchestrator' }, INNER)), 'throws no run: DCTR_RUN is unset and the session\'s repo names no Records path')
 })
 
-test('2d: guardContext with DCTR_RUN Orch\'s run returns the whole context from Orch and from Seat, a repo of its own: run, Records, the checkout Orch, the five names and Orch/rec.md, each as guardReal gives it', () => {
-  const want = ctxOf(ORCH, gr(path.join(ORCH, 'rec.md')))
-  assert.deepEqual(guardContext({ DCTR_RUN: run(ORCH) }, ORCH), want)
-  assert.deepEqual(guardContext({ DCTR_RUN: run(ORCH) }, SEAT), want)
+test('2d: guardContext with DCTR_RUN Orch\'s run, from Orch and from Seat (a repo of its own), on the real filesystem, FOLD and EXACT, returns the whole context: run as asked, and Records, the checkout Orch, the five names and Orch/rec.md each as guardReal gives it on that volume', () => {
+  for (const [name, io] of list(Object.entries(VOLUMES))) {
+    const want = ctxOf(ORCH, path.join(ORCH, 'rec.md'), io)
+    for (const cwd of [ORCH, SEAT]) assert.deepEqual(guardContext({ DCTR_RUN: run(ORCH) }, cwd, io), want, `${name} from ${cwd}`)
+  }
 })
 
 test('2e: guardContext with DCTR_RUN NoMem\'s run, whose checkout has no SESSION_MEMORY.md, returns the whole context with record null', () => {
-  assert.deepEqual(guardContext({ DCTR_RUN: run(NOMEM) }, NOMEM), ctxOf(NOMEM, null))
+  assert.deepEqual(guardContext({ DCTR_RUN: run(NOMEM) }, NOMEM), ctxOf(NOMEM, null, undefined))
 })
 
 // Each row: [name, DCTR_RUN, expected { threw, run }].
@@ -229,16 +241,23 @@ test('2f: guardContext throws for each THROWS row carrying the run guardRun deci
   for (const [name, named, want] of list(THROWS)) assert.deepEqual(ctx({ DCTR_RUN: named }, ORCH), want, name)
 })
 
-test('2g: guardContext with DCTR_RUN Upper\'s run stored as Orchestrate: on a case-insensitive temp volume, the whole context with run as asked; on an exact one, a throw naming it not a folder named orchestrate with run null', () => {
+test('2g: guardContext with DCTR_RUN Upper\'s run stored as Orchestrate returns on FOLD the whole context with run as asked, and on EXACT throws naming it not a folder named orchestrate with run null', () => {
   const asked = path.join(UPPER, '.doctrine/records/Orchestrate')
-  const got = ctx({ DCTR_RUN: asked }, UPPER)
-  if (TMP_CI) assert.deepEqual(got, { ...ctxOf(UPPER, gr(path.join(UPPER, 'rec.md'))), run: asked })
-  else assert.deepEqual(got, { threw: `the run ${asked} is not a folder named orchestrate`, run: null })
+  assert.deepEqual(ctx({ DCTR_RUN: asked }, UPPER, FOLD), { ...ctxOf(UPPER, path.join(UPPER, 'rec.md'), FOLD), run: asked })
+  assert.deepEqual(ctx({ DCTR_RUN: asked }, UPPER, EXACT), { threw: `the run ${asked} is not a folder named orchestrate`, run: null })
 })
 
 // ---------------------------------------------------------------- the fixtures, without the unit
 
-test('3a: without the unit: vol finds /C/DOCS/PROJECT.MD on CI and realpaths it to /c/Docs/Project.md, finds no /C on CS, realpaths /c/ln/z\'s parent to /x/y and /c/dang to ENOENT, gives /c/docs and /c/DOCS on CS two inos, /c/Docs device 2 under its mount, and throws each fault for its exact path alone', () => {
+test('3d: without the unit: FOLD realpaths ORCH asked in upper case to ORCH and finds Upper\'s run asked as orchestrate as the stored Orchestrate, its lstat the same file; EXACT finds neither and realpaths ORCH as stored', () => {
+  const upper = path.join(path.dirname(ORCH), path.basename(ORCH).toUpperCase()), lc = path.join(UPPER, '.doctrine/records/orchestrate')
+  assert.equal(FOLD.realpath(upper), ORCH)
+  assert.equal(FOLD.realpath(lc), path.join(UPPER, '.doctrine/records/Orchestrate'))
+  assert.equal(FOLD.lstat(lc).ino, fs.lstatSync(path.join(UPPER, '.doctrine/records/Orchestrate')).ino)
+  assert.deepEqual([out(() => EXACT.realpath(upper)), out(() => EXACT.lstat(lc)), EXACT.realpath(ORCH)], ['throws ENOENT', 'throws ENOENT', ORCH])
+})
+
+test('3a: without the unit: vol finds /C/DOCS/PROJECT.MD on CI and realpaths it to /c/Docs/Project.md, finds no /C on CS, realpaths /c/ln/z\'s parent to /x/y and /c/dang to ENOENT, gives /c/docs and /c/DOCS on CS two inos, /c/Docs device 2 under its mount, and throws each fault for its exact path alone, the unfaulted lstat of /c, readlink of /c/dang and realpath of /c/docs/project.md answering', () => {
   const ci = vol({ tree: CI, ci: true }), cs = vol({ tree: CS })
   assert.equal(ci.realpath('/C/DOCS/PROJECT.MD'), '/c/Docs/Project.md')
   assert.equal(out(() => cs.lstat('/C')), 'throws ENOENT')
@@ -249,12 +268,13 @@ test('3a: without the unit: vol finds /C/DOCS/PROJECT.MD on CI and realpaths it 
   assert.equal(ci.lstat('/c/docs').ino, ci.lstat('/C/DOCS').ino)
   assert.deepEqual([vol({ tree: CI, ci: true, mounts: ['/c/Docs'] }).lstat('/c/docs').dev, ci.lstat('/c').dev], [2, 1])
   const f = vol({ tree: CI, ci: true, fault: { lstat: { '/C': 'EIO' }, readlink: { '/c/ln': 'EIO' }, realpath: { '/c/Docs/Project.md': 'EIO' } } })
-  assert.deepEqual([out(() => f.lstat('/C')), out(() => f.lstat('/c').dev), out(() => f.readlink('/c/ln')), out(() => f.realpath('/c/Docs/Project.md')), f.realpath('/c/docs/project.md')],
-    ['throws EIO', 1, 'throws EIO', 'throws EIO', '/c/Docs/Project.md'])
+  assert.deepEqual([out(() => f.lstat('/C')), out(() => f.lstat('/c').dev), out(() => f.readlink('/c/ln')), out(() => f.readlink('/c/dang')), out(() => f.realpath('/c/Docs/Project.md')), f.realpath('/c/docs/project.md')],
+    ['throws EIO', 1, 'throws EIO', '/gone/t.md', 'throws EIO', '/c/Docs/Project.md'])
 })
 
-test('3b: without the unit: RUN\'s /r/orchestrate and /v/orchestrate are folders, its link variants realpath to /r/misnamed and /v/orchestrate, no real /r/gone-e20wg exists, and Orchestrate on the case-insensitive volume shares an ino with orchestrate while the exact one has no orchestrate', () => {
+test('3b: without the unit: RUN stores /r/orchestrate and /v/orchestrate as folders, which lstat as no links, its link variants realpath to /r/misnamed and /v/orchestrate, no real /r/gone-e20wg exists, and Orchestrate on the case-insensitive volume shares an ino with orchestrate while the exact one has no orchestrate', () => {
   const v = vol({ tree: RUN })
+  assert.deepEqual([RUN['/r/orchestrate'], RUN['/v/orchestrate']], ['dir', 'dir'])
   assert.deepEqual([v.lstat('/r/orchestrate').isSymbolicLink(), v.lstat('/v/orchestrate').isSymbolicLink()], [false, false])
   assert.equal(vol({ tree: { ...RUN, '/r/orchestrate': '->/r/misnamed' } }).realpath('/r/orchestrate'), '/r/misnamed')
   assert.equal(vol({ tree: { ...RUN, '/r/orchestrate': '->/v/orchestrate' } }).realpath('/r/orchestrate'), '/v/orchestrate')
@@ -264,7 +284,7 @@ test('3b: without the unit: RUN\'s /r/orchestrate and /v/orchestrate are folders
   assert.equal(out(() => cs.lstat('/r/orchestrate')), 'throws ENOENT')
 })
 
-test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, Upper\'s Records holds only Orchestrate, and TMP\'s name changes in upper case', () => {
+test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, and Upper\'s Records holds only Orchestrate', () => {
   for (const co of [ORCH, SEAT]) assert.ok(fs.statSync(path.join(co, '.git')).isDirectory(), co)
   assert.ok(!SEAT.startsWith(ORCH + path.sep))
   for (const f of [path.join(INNER, '.git'), path.join(RECLOOP, 'rec-loop.md'), path.join(GITLOOP, '.doctrine/records/.git')]) assert.equal(out(() => fs.statSync(f)), 'throws ELOOP', f)
@@ -275,5 +295,4 @@ test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies out
   assert.match(fs.readFileSync(path.join(ORCH, 'docs/PROJECT.md'), 'utf8'), /^Records: \.doctrine\/records$/m)
   assert.ok(fs.statSync(path.join(ORCH, '.doctrine/file/orchestrate')).isFile())
   assert.deepEqual(fs.readdirSync(path.join(UPPER, '.doctrine/records')), ['Orchestrate'])
-  assert.notEqual(path.basename(TMP).toUpperCase(), path.basename(TMP))
 })
