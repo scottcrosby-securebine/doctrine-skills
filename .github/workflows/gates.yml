@@ -175,6 +175,14 @@ jobs:
         # groups it takes for its own, and its refusals. Pure node.
         run: node --test hooks/dctr-codexinstall.test.mjs
 
+      - name: auto-cycle typer step tests
+        # node --test over hooks/dctr-typerstep.mjs: each export at its own seam: typedAfter, userTyped and entryText on
+        # transcript entries, transcriptEntries on Claude Code transcripts and a Codex rollout, TYPER_TIMES, and typerStep
+        # on both hosts in every stage, each observation carrying every key the typer passes and each table row's return
+        # compared whole, a sweep of 192 resume and confirm observations checking the cycle flag and where R14, R16, R17
+        # and R18 may fall, and every module-scope table, emptied, trips a test. Pure node.
+        run: node --test hooks/dctr-typerstep.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
