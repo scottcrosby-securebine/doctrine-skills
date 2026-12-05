@@ -161,6 +161,11 @@ jobs:
         # exit 1, exit 1 with no output, a SIGKILL and a spawn of a path that does not exist. Needs only node.
         run: node --test hooks/dctr-pool.integration.test.mjs
 
+      - name: seat, pane and herdr naming tests
+        # node --test over hooks/dctr-naming.mjs: each export at its own seam: the names, the host read from the
+        # environment, the herdr argv builders, placement, the codex job match and the gate sweep. Pure node.
+        run: node --test hooks/dctr-naming.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
