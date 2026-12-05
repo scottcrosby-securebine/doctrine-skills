@@ -180,7 +180,7 @@ test('followKickoff returns the handoff path the kickoff section names under the
   }
 })
 
-test('REACHES holds exactly its fifteen named rows, and the two-state record, the bold auto-cycle record, the decoy pair, the stale-line memory, the two-kickoff memory, and the phase-less, wrapper-less and other-phase handoffs carry the lines their names say, read as text without followKickoff', () => {
+test('REACHES holds exactly its fifteen named rows, and the two-state record, the bold auto-cycle record, the decoy pair, the stale-line memory, the two-kickoff memory, the absolute-handoff memory, the other project dir, and the phase-less, wrapper-less and other-phase handoffs carry the lines their names say, read as text without followKickoff', () => {
   assert.deepEqual(Object.keys(REACHES), [
     'an Open record in the repo', 'a handoff of another name', 'an absolute handoff path', 'another project dir',
     'a stale handoff line above the kickoff', 'a handoff naming another phase and wrapper', 'a second kickoff section below the first',
@@ -190,9 +190,12 @@ test('REACHES holds exactly its fifteen named rows, and the two-state record, th
   ])
   const ho = (n) => REACHES[n].files[`${P}/${HANDOFF}`]
   assert.match(ho('a handoff naming another phase and wrapper'), /^phase: e21 Open\n[\s\S]*^wrapper: doctrine-debug$/m)
-  assert.doesNotMatch(ho('a handoff with a record line and no phase line'), /^phase:/m)
-  assert.match(ho('a handoff with a record line and no phase line'), /^record: /m)
-  assert.doesNotMatch(ho('a handoff with no wrapper line'), /^wrapper:/m)
+  assert.ok(!headerHas(ho('a handoff with a record line and no phase line'), 'phase') && !/phase:/i.test(ho('a handoff with a record line and no phase line')))
+  assert.ok(headerHas(ho('a handoff with a record line and no phase line'), 'record'))
+  assert.ok(!headerHas(ho('a handoff with no wrapper line'), 'wrapper') && !/wrapper:/i.test(ho('a handoff with no wrapper line')))
+  assert.match(firstKickoff(REACHES['an absolute handoff path'].files[`${P}/SESSION_MEMORY.md`]), /^handoff: \/w\/archive\/h\.md \|/m)
+  const other = REACHES['another project dir']
+  assert.ok(other.dir !== P && Object.keys(other.files).every((k) => k.startsWith(`${other.dir}/`)))
   assert.match(REACHES['a second kickoff section below the first'].files[`${P}/SESSION_MEMORY.md`], /^## Next Session Kickoff\nhandoff: docs\/handoffs\/h\.md \|[\s\S]*^## Next Session Kickoff\nhandoff: old\.md \|/m)
   const text = (n) => { const c = REACHES[n]; return c.files[c.recordPath] }
   assert.match(text('an Open state line then a Blocked one'), /^- State: Open\n- State: Blocked\. Q2 open\n$/m)
@@ -266,19 +269,31 @@ test('followKickoff returns only a reason naming where it stopped, for no memory
   }
 })
 
+// Fixture proofs read a memory file's first kickoff section and a handoff's header part the way the record readers
+// do (a heading on one line, any case, indented; a key in any case, as a list item or in bold), without calling them.
+const firstKickoff = (text) => {
+  const lines = String(text).split('\n')
+  const at = lines.findIndex((l) => /^##[ \t]+next session kickoff[ \t]*$/i.test(l.trim()))
+  if (at < 0) return null
+  const end = lines.slice(at + 1).findIndex((l) => /^##\s/.test(l))
+  return lines.slice(at + 1, end < 0 ? undefined : at + 1 + end).join('\n')
+}
+const headerPart = (text) => { const lines = String(text).split('\n'); const end = lines.findIndex((l) => /^##\s/.test(l.trim())); return lines.slice(0, end < 0 ? undefined : end).join('\n') }
+const headerHas = (text, key) => new RegExp(`^[ \\t]*(?:-\\s+)?(?:\\*\\*)?${key}(?:\\*\\*)?:`, 'im').test(headerPart(text))
+
 // What each BROKEN and NOT_OPEN row carries, checked on the row itself as text, without followKickoff.
 const MEM = `${P}/SESSION_MEMORY.md`, HO = `${P}/${HANDOFF}`, REC = `${P}/.doctrine/records/r.md`
 const CARRIES = {
   'no memory file': (f) => !(MEM in f) && HO in f && REC in f,
-  'a kickoff naming handoff: none': (f) => /^handoff: none \| state:/m.test((f[MEM].split(/^\s*##\s+next session kickoff\s*$/im)[1] ?? '').split(/^\s*##\s/m)[0]),
-  'a memory file with no kickoff': (f) => !/next session kickoff/i.test(f[MEM]) && !/handoff:/i.test(f[MEM]),
+  'a kickoff naming handoff: none': (f) => /^handoff: none \| state:/m.test(firstKickoff(f[MEM]) ?? ''),
+  'a memory file with no kickoff': (f) => firstKickoff(f[MEM]) === null && !/next session kickoff/i.test(f[MEM]) && !/handoff:/i.test(f[MEM]),
   'a named handoff that is missing': (f) => /^handoff: docs\/handoffs\/h\.md \|/m.test(f[MEM]) && !(HO in f),
-  'a handoff with no record line': (f) => !/^record:/m.test(f[HO]) && /^phase:/m.test(f[HO]),
+  'a handoff with no record line': (f) => !headerHas(f[HO], 'record') && !/record:/i.test(f[HO]) && headerHas(f[HO], 'phase'),
   'a named record found nowhere': (f) => /^record: \.doctrine\/records\/r\.md /m.test(f[HO]) && !(REC in f) && !Object.keys(f).some((k) => k.endsWith('/records/r.md')),
   'a record that exists and cannot be read': (f) => f[REC] instanceof Error && f[REC].code === 'EACCES',
   'a read error with no code': (f) => f[HO] instanceof Error && f[HO].code === undefined,
-  'a kickoff handoff line with no state half': (f) => /^## Next Session Kickoff\nhandoff: docs\/handoffs\/h\.md\n$/m.test(f[MEM]) && !/\|/.test(f[MEM]) && HO in f,
-  'a record line only under a ## section': (f) => !/^record:/m.test(f[HO].split(/^\s*##\s/m)[0]) && /^## Notes\nrecord: \.doctrine\/records\/r\.md$/m.test(f[HO]) && REC in f,
+  'a kickoff handoff line with no state half': (f) => /^handoff: docs\/handoffs\/h\.md$/m.test(firstKickoff(f[MEM]) ?? '') && !/\|/.test(f[MEM]) && HO in f,
+  'a record line only under a ## section': (f) => !headerHas(f[HO], 'record') && /^## Notes\nrecord: \.doctrine\/records\/r\.md$/m.test(f[HO]) && REC in f,
 }
 const STATES = {
   'an Exited record': (t) => /^- State: Exited\.$/m.test(t) && (t.match(/State:/g) || []).length === 1,
@@ -396,4 +411,49 @@ test('the module exports kickoffHandoff, handoffHeader and restoreState as funct
   assert.equal(handoffHeader(handoff()).record, '.doctrine/records/r.md')
   assert.equal(restoreState('Open'), 'Open')
   assert.equal(restoreState('Exited'), null)
+})
+
+// What each row of the other tables a title names carries, read as data without the function it feeds.
+const INPUTS = {
+  SKIP_SOURCE: [SKIP_SOURCE, {
+    'source startup': ([p]) => p.source === 'startup' && p.hook_event_name === 'SessionStart' && !!p.session_id,
+    'source resume': ([p]) => p.source === 'resume' && p.hook_event_name === 'SessionStart' && !!p.session_id,
+    'source compact': ([p]) => p.source === 'compact' && p.hook_event_name === 'SessionStart' && !!p.session_id,
+    'no source': ([p]) => !('source' in p) && p.hook_event_name === 'SessionStart' && !!p.session_id,
+  }],
+  SKIP_OTHER: [SKIP_OTHER, {
+    'no payload': ([p]) => p === null,
+    'no event name': ([p]) => p !== null && !('hook_event_name' in p) && p.source === 'clear' && !!p.session_id,
+    'a Stop event': ([p]) => p.hook_event_name === 'Stop' && p.source === 'clear' && !!p.session_id,
+    'an unknown source': ([p]) => p.source === 'other' && p.hook_event_name === 'SessionStart' && !!p.session_id,
+    'no session_id': ([p]) => !('session_id' in p) && p.source === 'clear' && p.hook_event_name === 'SessionStart',
+    'an empty session_id': ([p]) => p.session_id === '' && p.source === 'clear' && p.hook_event_name === 'SessionStart',
+  }],
+  RESOLVE: [RESOLVE, {
+    'an absolute path that exists is returned as written': ([ref, , there]) => ref.startsWith('/') && there.includes(ref),
+    'an absolute path that does not exist is null, with no relative try': ([ref, dir, there]) => ref.startsWith('/') && !there.includes(ref) && there.includes(`${dir}${ref}`),
+    'a relative path under the project dir resolves there': ([ref, dir, there]) => !ref.startsWith('/') && there.length === 1 && there[0] === `${dir}/${ref}`,
+    "a relative path only under the project dir's parent resolves there": ([ref, , there]) => !ref.startsWith('/') && there.length === 1 && there[0] === `/w/${ref}`,
+    'a relative path under both resolves under the project dir, not its parent': ([ref, dir, there]) => there.includes(`${dir}/${ref}`) && there.includes(`/w/${ref}`),
+    'a relative path under neither is null': ([ref, , there]) => !!ref && there.length === 0,
+    'an empty ref is null': ([ref]) => ref === '',
+    'a null ref is null': ([ref]) => ref === null,
+  }],
+  VARIANTS: [VARIANTS, {
+    'wrapper none': ([o]) => o.wrapper === 'none',
+    'wrapper NONE': ([o]) => o.wrapper === 'NONE',
+    'wrapper None': ([o]) => o.wrapper === 'None',
+    'no wrapper': ([o]) => o.wrapper === null,
+    'no phase': ([o]) => o.phase === null,
+    'a Blocked state': ([o]) => o.state === 'Blocked' && /^- State: Blocked/.test(o.stateLine),
+    'another phase and wrapper': ([o]) => !!o.phase && o.phase !== FACTS.phase && !!o.wrapper && o.wrapper !== FACTS.wrapper,
+    'another record and handoff': ([o]) => !!o.recordPath && o.recordPath !== FACTS.recordPath && !!o.handoffPath && o.handoffPath !== FACTS.handoffPath,
+  }],
+}
+
+test('SKIP_SOURCE, SKIP_OTHER, RESOLVE and VARIANTS hold exactly their named rows, and each row input carries what its name says, read as data without the function it feeds', () => {
+  for (const [table, [rowsOf, carries]] of rows(INPUTS)) {
+    assert.deepEqual(Object.keys(rowsOf), Object.keys(carries), table)
+    for (const [name, row] of rows(rowsOf)) assert.ok(carries[name](row), `${table}: ${name}`)
+  }
 })
