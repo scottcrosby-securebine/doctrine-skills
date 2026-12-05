@@ -320,7 +320,7 @@ test('a record naming /tmp/x/gate.out is refused with one reason, telling the or
   allows(decide(F.bashToken, R.tmpJsonl))
 })
 
-test('a gate path /tmp/g.output in the incoming text is refused, telling the call to record it at a durable path and not to append a correction, and /home/u/r/g.output is allowed', () => {
+test('a gate path /tmp/g.output in the incoming text is refused, telling the call to record it at a durable path, with no correction instruction, and /home/u/r/g.output is allowed', () => {
   const d = decide(F.inTextGate)
   refuses(d, '/tmp/g.output lies under /tmp', 'record the gate transcript at a durable path (doctrine step 3)')
   assert.ok(!d.reasons.some((r) => r.includes('correction')), JSON.stringify(d.reasons))
