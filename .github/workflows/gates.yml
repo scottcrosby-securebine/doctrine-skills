@@ -108,10 +108,12 @@ jobs:
         # fake that answers as herdr, herdr-app and hc. Needs node, sh and python3, which writes into the fake's terminals.
         run: node hooks/dctr-host.selftest.mjs
 
-      - name: orchestrator capacity command tamper test
-        # The capacity arithmetic in dctr-usage.mjs on the cases E15-D51 names, and the command on fixture
-        # transcripts for the window it derives and the first usage reading it loads. Pure node.
-        run: node hooks/dctr-orchestrate.selftest.mjs
+      - name: orchestrator capacity command tests
+        # node --test over hooks/dctr-orchestrate.mjs: the capacity arithmetic in dctr-usage.mjs on the cases E15-D51
+        # names, capacity and hostWindow in process, the command on fixture transcripts and rollouts for the window it
+        # derives and the first usage reading it loads, launch-flags, and start under a herdr shim and a claude stub.
+        # Needs node, git and sh.
+        run: node --test hooks/dctr-orchestrate.test.mjs hooks/dctr-orchestrate.integration.test.mjs
 
       - name: project format check tamper test
         # Three clauses per check rule in dctr-project.mjs over a known-good project and one-line
