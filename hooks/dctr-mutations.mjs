@@ -2978,7 +2978,7 @@ const MUTATIONS = [
   { name: 'a key the install sets is never rewritten in place', file: 'dctr-codexinstall.mjs', test: "codexInstallPlan on an earlier install's Stop group at timeout 42, its duplicate and a user's Stop group: Stop becomes [the doctrine group at 60, the user's group], and config.toml is exactly stop:0 at the new hash, stop:1 at the user's hash, the nine other trust tables, network_access = true and the seat limit 8",
     clause: 'clause 2m — network_access = false in an existing [sandbox_workspace_write] becomes true in place',
     from: '      lines[i] = `${r.text.slice(0, r.eq + 1)} ${value}`', to: '      lines[i] = r.text' },
-  { name: 'the TOML scanner does not know multi-line strings', file: 'dctr-codexinstall.mjs', test: "tomlLines on TRICKY tags the three lines inside its multi-line string and the three inside its nested array cont, and reads [sandbox_workspace_write] and [profiles.x] as headers with the path of network_access under the first",
+  { name: 'the TOML scanner does not know multi-line strings', file: 'dctr-codexinstall.mjs', test: "tomlLines sets commentAt at the # after a multi-line string closed by four quotes, and sets none for a # inside a basic string",
     clause: 'clause 2l — a multi-line string opening lines with "[" is not read as a table',
     from: 'if (line.startsWith(c.repeat(3), i)) { state = c.repeat(3); i += 2 } else state = c', to: 'state = c' },
   { name: 'the TOML scanner does not track brackets across lines', file: 'dctr-codexinstall.mjs', test: "tomlLines on a comment, a key with a comment, a header, an array header and a quoted dotted key under it tags them other, key, header, array-header and key, with each path, table, = position and comment position",

@@ -8,8 +8,6 @@ import { CODEX_HOOKS, hookEventLabel, trustedHash, tomlLines, codexInstallPlan }
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
-// A call that throws fails its test on an assertion, never on the thrown error.
-const ok = (f) => { try { return f() } catch { assert.fail('the call threw') } }
 
 // The reference hash: sha256 over an identity written out by hand with its keys in sorted order, independent of the
 // unit's serializer. Proved against Codex's own hashes in the first trustedHash test.
@@ -108,8 +106,8 @@ test('trustedHash of the live SessionStart group with matcher startup gives the 
   // The expectation is fixed before either call, and each call gets its own copy of the group.
   rows(MATCHER_LIVE)
   const command = MATCHER_LIVE.group.hooks[0].command, want = ref('session_start', command, 10)
-  assert.equal(ok(() => trustedHash(MATCHER_LIVE.event, structuredClone(MATCHER_LIVE.group))), MATCHER_LIVE.hash)
-  const bare = ok(() => trustedHash(MATCHER_LIVE.event, { hooks: [{ type: 'command', timeout: 10, command }] }))
+  assert.equal(trustedHash(MATCHER_LIVE.event, structuredClone(MATCHER_LIVE.group)), MATCHER_LIVE.hash)
+  const bare = trustedHash(MATCHER_LIVE.event, { hooks: [{ type: 'command', timeout: 10, command }] })
   assert.equal(bare, want)
   assert.notEqual(bare, MATCHER_LIVE.hash)
 })
@@ -162,7 +160,7 @@ model = "o"
 `
 
 test('tomlLines on a comment, a key with a comment, a header, an array header and a quoted dotted key under it tags them other, key, header, array-header and key, with each path, table, = position and comment position', () => {
-  const r = ok(() => tomlLines('# c\na = 1 # x\n[t]\n[[arr]]\n"q.r".s = \'v\''))
+  const r = tomlLines('# c\na = 1 # x\n[t]\n[[arr]]\n"q.r".s = \'v\'')
   assert.deepEqual(r, [
     { text: '# c', kind: 'other', commentAt: 0 },
     { text: 'a = 1 # x', kind: 'key', table: [], path: ['a'], eq: 2, commentAt: 6 },
@@ -173,14 +171,14 @@ test('tomlLines on a comment, a key with a comment, a header, an array header an
 })
 
 test("tomlLines reads the key \"a\\tb\" as a, tab, b; \"\\u0041\" as A; and 'c.d' as one segment c.d", () => {
-  const r = ok(() => tomlLines('"a\\tb" = 1\n"\\u0041" = 2\n\'c.d\' = 3'))
+  const r = tomlLines('"a\\tb" = 1\n"\\u0041" = 2\n\'c.d\' = 3')
   assert.deepEqual(r.map((x) => x.path), [['a\tb'], ['A'], ['c.d']])
 })
 
 test('tomlLines on TRICKY tags the three lines inside its multi-line string and the three inside its nested array cont, and reads [sandbox_workspace_write] and [profiles.x] as headers with the path of network_access under the first', () => {
   // The fixture: lines inside the string and the array open with "[".
   assert.ok(TRICKY.includes('\n[hooks.state."fake"]\n') && TRICKY.includes('\n  ["a", "b"],\n'))
-  const r = ok(() => tomlLines(TRICKY))
+  const r = tomlLines(TRICKY)
   assert.deepEqual(r.map((x) => x.kind), ['key', 'cont', 'cont', 'cont', 'key', 'cont', 'cont', 'cont', 'header', 'key', 'key', 'header', 'key', 'other'])
   assert.deepEqual(r[8].path, ['sandbox_workspace_write'])
   assert.deepEqual(r[11].path, ['profiles', 'x'])
@@ -188,7 +186,7 @@ test('tomlLines on TRICKY tags the three lines inside its multi-line string and 
 })
 
 test('tomlLines sets commentAt at the # after a multi-line string closed by four quotes, and sets none for a # inside a basic string', () => {
-  const [a, b] = ok(() => tomlLines('s = """a"""" # c\nt = "x # y"'))
+  const [a, b] = tomlLines('s = """a"""" # c\nt = "x # y"')
   assert.equal(a.commentAt, 13)
   assert.equal(b.commentAt, undefined)
 })
@@ -203,7 +201,9 @@ test('tomlLines throws "unreadable table header" for [a and [a b], and "unreadab
 // ---------------------------------------------------------------- codexInstallPlan
 
 const HOME = '/home/u/.codex', HD = `${HOME}/doctrine/hooks`, HJP = `${HOME}/hooks.json`
-const plan = (hooksJson, configToml) => ok(() => codexInstallPlan({ hooksJson, configToml, hookDir: HD, hooksJsonPath: HJP }))
+const plan = (hooksJson, configToml) => codexInstallPlan({ hooksJson, configToml, hookDir: HD, hooksJsonPath: HJP })
+// For the three tests whose inputs the install must complete on: a throw there is the defect, so it fails on an assertion.
+const planCompletes = (hooksJson, configToml) => { let p; assert.doesNotThrow(() => { p = plan(hooksJson, configToml) }); return p }
 const refuse = (hooksJson, configToml, re) => assert.throws(() => codexInstallPlan({ hooksJson, configToml, hookDir: HD, hooksJsonPath: HJP }), re)
 const cmd = (script) => `node '${HD}/${script}'`
 const trustTable = (key, hash) => `[hooks.state."${HJP}:${key}"]\ntrusted_hash = "${hash}"\n`
@@ -350,7 +350,7 @@ const SEATS = {
 test('codexInstallPlan on an [agents] table at 8, one at 3 with a comment and max_depth, an inline agents table holding 3, one without the limit, and agents as a dotted key: each gives config.toml as the file, the ten trust tables and network_access = true, adding no seat limit, and the messages hooks, trust, network set and the seat-limit message named for each', () => {
   assert.equal(rows(SEATS).length, 5)
   for (const [name, [text, want]] of rows(SEATS)) {
-    const p = plan(null, text)
+    const p = planCompletes(null, text)
     assert.equal(p.configToml, freshConfig(text, true, false), name)
     assert.deepEqual(p.messages, [HOOKS10, TRUST10, SET_NET, want], name)
   }
@@ -375,7 +375,7 @@ const NET = {
 test('codexInstallPlan on sandbox_workspace_write as an inline table with network_access = true, as one without it, as a dotted network_access = false with a comment, and defined by a dotted key: each gives config.toml as the file, the ten trust tables and the seat limit 8, adding no network setting, and the messages hooks, trust, the network message named for each and seat limit set', () => {
   assert.equal(rows(NET).length, 4)
   for (const [name, [text, want]] of rows(NET)) {
-    const p = plan(null, text)
+    const p = planCompletes(null, text)
     assert.equal(p.configToml, freshConfig(text, false, true), name)
     assert.deepEqual(p.messages, [HOOKS10, TRUST10, want, SET_SEATS], name)
   }
@@ -395,7 +395,7 @@ test('codexInstallPlan on an inline agents table holding the limit\'s key in a n
   for (const [text, which] of NESTED) {
     // The fixture: the key text is present, but inside a nested table or a string.
     assert.ok(text.includes(which === 'agents' ? 'max_concurrent_threads_per_session = ' : 'network_access = ') && /=\s*\{[^{]*[{"']/.test(text), text)
-    const p = plan(null, text)
+    const p = planCompletes(null, text)
     assert.equal(p.configToml, freshConfig(text, which === 'agents', which === 'net'), text)
     assert.deepEqual(p.messages, which === 'agents' ? [HOOKS10, TRUST10, SET_NET, SEATS['an inline agents table without the limit'][1]]
       : [HOOKS10, TRUST10, NET['an inline table without it'][1], SET_SEATS], text)
