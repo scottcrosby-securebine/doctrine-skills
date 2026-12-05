@@ -190,6 +190,11 @@ jobs:
         # under env -i with a claude stub. Needs node and sh.
         run: node --test hooks/dctr-run.test.mjs hooks/dctr-run.integration.test.mjs
 
+      - name: context gauge and capacity arithmetic tests
+        # node --test over hooks/dctr-usage.mjs: each export at its own seam: the gauge's stand-down, the usage
+        # readers, the tier and its floor, the capacity check, the latch step and the warning text. Pure node.
+        run: node --test hooks/dctr-usage.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
