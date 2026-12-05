@@ -72,13 +72,12 @@ test("resolveRecordPath takes an absolute path as written, else the project dir,
   }
 })
 
-test('resolveRecordPath returns the first candidate that exists without probing the next, and throws an error a probe throws', () => {
+test('resolveRecordPath returns the first candidate that exists without probing the next, and throws the very error a probe throws', () => {
   const probed = []
-  const stopAt = (p) => { probed.push(p); if (p === '/w/r.md') throw errno('EACCES'); return p === '/w/proj/r.md' }
-  assert.equal(resolveRecordPath('r.md', '/w/proj', stopAt), '/w/proj/r.md')
+  assert.equal(resolveRecordPath('r.md', '/w/proj', (p) => { probed.push(p); return p === '/w/proj/r.md' }), '/w/proj/r.md')
   assert.deepEqual(probed, ['/w/proj/r.md'])
-  const firstThrows = (p) => { if (p === '/w/proj/r.md') throw errno('EACCES'); return p === '/w/r.md' }
-  assert.throws(() => resolveRecordPath('r.md', '/w/proj', firstThrows), { code: 'EACCES' })
+  const E = Object.assign(new Error('probe failed'), { code: 'EIO' })
+  assert.throws(() => resolveRecordPath('r.md', '/w/proj', (p) => { if (p === '/w/proj/r.md') throw E; return true }), (e) => e === E)
 })
 
 // ---------------------------------------------------------------- followKickoff
@@ -86,7 +85,8 @@ test('resolveRecordPath returns the first candidate that exists without probing 
 const P = '/w/proj'
 const HANDOFF = 'docs/handoffs/h.md'
 const memory = (ho = HANDOFF) => `# State\n\n## Resume\nx\n\n## Next Session Kickoff\nhandoff: ${ho} | state: open\n`
-const handoff = (record = '.doctrine/records/r.md') => `supersedes: none\nphase: e8-fixture Open\n${record === null ? '' : `record: ${record} line 3 "- State: Open"\n`}wrapper: doctrine-code\n\n# t\n\n## 1. State\n`
+const handoff = (record = '.doctrine/records/r.md', { phase = 'e8-fixture', wrapper = 'doctrine-code' } = {}) =>
+  `supersedes: none\nphase: ${phase} Open\n${record === null ? '' : `record: ${record} line 3 "- State: Open"\n`}${wrapper === null ? '' : `wrapper: ${wrapper}\n`}\n# t\n\n## 1. State\n`
 const record = (state) => `# r\n\n${state === null ? '' : `- State: ${state}\n`}\nwrapper: doctrine-code\n`
 
 // A fake filesystem: path -> text, or an Error to throw on read.
@@ -108,10 +108,14 @@ const chain = (over = {}) => ({
 })
 const follow = (files) => followKickoff({ projectDir: P, ...fsOf(files) })
 
-const RICH = '# r\n\n- State: Open\n\nwrapper: doctrine-debug\n\n## Orchestrator-only\n- auto-cycle: on cap 10 tier 60%\n'
+const RICH = '# r\n\n- **State:** Open\n\nwrapper: doctrine-debug\n\n## Orchestrator-only\n- auto-cycle: on cap 10 tier 60%\n'
 const TWO = '# r\n\n- State: Open\n- State: Blocked. Q2 open\n'
-// Each chain that reaches an Open or Blocked record, with what the result must hold; dir, handoffPath, line, wrapper
-// and kinds default to the project dir P, P's handoff, line 3, doctrine-code and one state entry.
+// A parsed record as parseRecord returns it, written out by hand: its entries, its last state entry, its wrapper.
+const st = (line, value, raw = `- State: ${value}`) => ({ kind: 'state', line, raw, value })
+const parsed = (entries, wrapper = 'doctrine-code') => ({ entries, state: entries.filter((e) => e.kind === 'state').at(-1), wrapper })
+const HEADER = { phase: 'e8-fixture', record: '.doctrine/records/r.md', wrapper: 'doctrine-code' }
+// Each chain that reaches an Open or Blocked record, with what the result must hold; dir, handoffPath, header and
+// record default to the project dir P, P's handoff, HEADER and one Open state line at line 3 under doctrine-code.
 const REACHES = {
   'an Open record in the repo': { files: chain(), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open' },
   'a handoff of another name': {
@@ -124,28 +128,54 @@ const REACHES = {
     dir: '/second/project',
     files: { '/second/project/SESSION_MEMORY.md': memory(), [`/second/project/${HANDOFF}`]: handoff(), '/second/project/.doctrine/records/r.md': record('Open') },
     recordPath: '/second/project/.doctrine/records/r.md', state: 'Open', handoffPath: `/second/project/${HANDOFF}` },
-  'a Blocked record with text after the state': { files: chain({ [`${P}/.doctrine/records/r.md`]: record('Blocked. Q1 open') }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked' },
-  'an Open state line then a Blocked one': { files: chain({ [`${P}/.doctrine/records/r.md`]: TWO }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked', line: 4, wrapper: null, kinds: ['state', 'state'] },
-  'a record with an auto-cycle line and a wrapper of its own': { files: chain({ [`${P}/.doctrine/records/r.md`]: RICH }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', wrapper: 'doctrine-debug', kinds: ['state', 'auto-cycle'] },
+  'a stale handoff line above the kickoff': { files: chain({ [`${P}/SESSION_MEMORY.md`]: `handoff: old.md | state: open\n${memory()}` }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open' },
+  'a handoff naming another phase and wrapper': {
+    files: chain({ [`${P}/${HANDOFF}`]: handoff(undefined, { phase: 'e21', wrapper: 'doctrine-debug' }) }),
+    recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', header: { phase: 'e21', record: '.doctrine/records/r.md', wrapper: 'doctrine-debug' } },
+  'a handoff with no wrapper line': {
+    files: chain({ [`${P}/${HANDOFF}`]: handoff(undefined, { wrapper: null }) }),
+    recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', header: { ...HEADER, wrapper: null } },
+  'an absolute record path beside a decoy under the project dir': {
+    files: chain({ [`${P}/${HANDOFF}`]: handoff('/archive/r.md'), '/archive/r.md': record('Open'), [`${P}/archive/r.md`]: record('Blocked') }),
+    recordPath: '/archive/r.md', state: 'Open', header: { ...HEADER, record: '/archive/r.md' } },
+  'a Blocked record with text after the state': {
+    files: chain({ [`${P}/.doctrine/records/r.md`]: record('Blocked. Q1 open') }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked',
+    record: parsed([st(3, 'Blocked. Q1 open')]) },
+  'a lowercase open with text after it': {
+    files: chain({ [`${P}/.doctrine/records/r.md`]: record('open, limiter') }), recordPath: `${P}/.doctrine/records/r.md`, state: 'open',
+    record: parsed([st(3, 'open, limiter')]) },
+  'an Open state line then a Blocked one': {
+    files: chain({ [`${P}/.doctrine/records/r.md`]: TWO }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked',
+    record: parsed([st(3, 'Open'), st(4, 'Blocked. Q2 open')], null) },
+  'a record with a bold state line, an auto-cycle line and a wrapper of its own': {
+    files: chain({ [`${P}/.doctrine/records/r.md`]: RICH }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open',
+    record: parsed([st(3, 'Open', '- **State:** Open'), { kind: 'auto-cycle', sub: 'on', cap: 10, tier: '60%', line: 8 }], 'doctrine-debug') },
   'an Open record in a sibling repo': {
     files: { [`${P}/SESSION_MEMORY.md`]: memory(), [`${P}/${HANDOFF}`]: handoff('track/.doctrine/records/r.md'), '/w/track/.doctrine/records/r.md': record('Open') },
-    recordPath: '/w/track/.doctrine/records/r.md', state: 'Open', record: 'track/.doctrine/records/r.md' },
+    recordPath: '/w/track/.doctrine/records/r.md', state: 'Open', header: { ...HEADER, record: 'track/.doctrine/records/r.md' } },
 }
 
-test('followKickoff returns the handoff path the kickoff names under the project dir it is given, the handoff header, the record path, the record parsed whole (its last state line, its own wrapper and every entry) and the state, for an Open record, a handoff of another name, an absolute handoff path, another project dir, a Blocked record, an Open line then a Blocked one, a record with an auto-cycle line and its own wrapper, and a record in a sibling repo', () => {
+test('followKickoff returns the handoff path the kickoff section names under the project dir it is given, the whole handoff header, the record path, the record parsed whole (every entry with its fields, the last state entry and the record wrapper) and the state as its first word, for every REACHES chain: an Open record, a handoff of another name, an absolute handoff path, another project dir, a stale handoff line above the kickoff, a handoff naming another phase and wrapper, one with no wrapper line, an absolute record path beside a decoy, a Blocked record, a lowercase open, an Open line then a Blocked one, a bold state line with an auto-cycle line and its own wrapper, and a record in a sibling repo', () => {
   for (const [name, c] of rows(REACHES)) {
-    const { dir = P, handoffPath = `${dir}/${HANDOFF}`, line = 3, wrapper = 'doctrine-code', kinds = ['state'], record: ref = '.doctrine/records/r.md' } = c
+    const { dir = P, handoffPath = `${dir}/${HANDOFF}`, header = HEADER, record: want = parsed([st(3, 'Open')]) } = c
     const r = followKickoff({ projectDir: dir, ...fsOf(c.files) })
     assert.equal(r.why, undefined, `${name}: ${r.why}`)
     assert.equal(r.handoffPath, handoffPath, name)
-    assert.deepEqual(r.header, { phase: 'e8-fixture', record: ref, wrapper: 'doctrine-code' }, name)
+    assert.deepEqual(r.header, header, name)
     assert.equal(r.recordPath, c.recordPath, name)
     assert.equal(r.state, c.state, name)
-    assert.equal(r.record.state.line, line, name)
-    assert.equal(r.record.state.raw, c.files[c.recordPath].split('\n')[line - 1], name)
-    assert.equal(r.record.wrapper, wrapper, name)
-    assert.deepEqual(r.record.entries.map((e) => e.kind), kinds, name)
+    assert.deepEqual(r.record, want, name)
   }
+})
+
+test('the REACHES records carry the lines their names say, read as text without followKickoff', () => {
+  const text = (n) => { const c = REACHES[n]; return c.files[c.recordPath] }
+  assert.match(text('an Open state line then a Blocked one'), /^- State: Open\n- State: Blocked\. Q2 open\n$/m)
+  assert.match(text('a record with a bold state line, an auto-cycle line and a wrapper of its own'), /^- \*\*State:\*\* Open$[\s\S]*^wrapper: doctrine-debug$[\s\S]*^- auto-cycle: on cap 10 tier 60%$/m)
+  const decoy = REACHES['an absolute record path beside a decoy under the project dir'].files
+  assert.match(decoy['/archive/r.md'], /^- State: Open$/m)
+  assert.match(decoy[`${P}/archive/r.md`], /^- State: Blocked$/m)
+  assert.match(REACHES['a stale handoff line above the kickoff'].files[`${P}/SESSION_MEMORY.md`], /^handoff: old\.md \| state: open\n[\s\S]*^## Next Session Kickoff\nhandoff: docs\/handoffs\/h\.md \|/m)
 })
 
 // Each record a chain reaches that is not Open or Blocked: [record text, the phrase the reason quotes].
@@ -165,12 +195,19 @@ test('followKickoff stops with a reason quoting the state, and still names the r
   }
 })
 
-test('followKickoff stops on a record whose last state line reads Opening, quoting it, since Opening is not Open', () => {
-  const text = record('Opening')
-  assert.match(text, /^- State: Opening$/m)
-  const r = follow(chain({ [`${P}/.doctrine/records/r.md`]: text }))
-  assert.equal(r.why, `the record ${P}/.doctrine/records/r.md last state line reads "Opening", not Open or Blocked`)
-  assert.equal(r.recordPath, `${P}/.doctrine/records/r.md`)
+test('followKickoff stops on a last state line reading Opening or Not Open, quoting it and returning the record path, since neither begins with Open or Blocked as a word', () => {
+  for (const value of ['Opening', 'Not Open']) {
+    const text = record(value)
+    assert.match(text, new RegExp(`^- State: ${value}$`, 'm'))
+    const r = follow(chain({ [`${P}/.doctrine/records/r.md`]: text }))
+    assert.equal(r.why, `the record ${P}/.doctrine/records/r.md last state line reads "${value}", not Open or Blocked`, value)
+    assert.equal(r.recordPath, `${P}/.doctrine/records/r.md`, value)
+  }
+})
+
+test('followKickoff throws the very error the injected exists throws while resolving the record, and does not report the record as not found', () => {
+  const E = Object.assign(new Error('probe failed'), { code: 'EACCES' })
+  assert.throws(() => followKickoff({ projectDir: P, read: fsOf(chain()).read, exists: () => { throw E } }), (e) => e === E)
 })
 
 test('followKickoff stops on an Exited record in a sibling repo, its reason and its record path both naming the sibling path', () => {
@@ -191,9 +228,10 @@ const BROKEN = {
   'a named record found nowhere': [chain({ [`${P}/.doctrine/records/r.md`]: undefined }), `the record .doctrine/records/r.md named by ${P}/${HANDOFF} was not found`],
   'a record that exists and cannot be read': [chain({ [`${P}/.doctrine/records/r.md`]: errno('EACCES') }), `could not read the record ${P}/.doctrine/records/r.md (EACCES)`],
   'a read error with no code': [chain({ [`${P}/${HANDOFF}`]: new Error('offline') }), `could not read the handoff ${P}/${HANDOFF} (offline)`],
+  'a record line only under a ## section': [chain({ [`${P}/${HANDOFF}`]: `${handoff(null)}\n## Notes\nrecord: .doctrine/records/r.md\n` }), `the handoff ${P}/${HANDOFF} names no record`],
 }
 
-test('followKickoff returns only a reason naming where it stopped, for no memory file, handoff: none, no kickoff, a missing handoff, no record line, a record found nowhere, an unreadable record and a read error with no code', () => {
+test('followKickoff returns only a reason naming where it stopped, for no memory file, handoff: none, no kickoff, a missing handoff, no record line, a record found nowhere, an unreadable record, a read error with no code and a record line only under a ## section', () => {
   for (const [name, [files, phrase]] of rows(BROKEN)) {
     const clean = Object.fromEntries(Object.entries(files).filter(([, v]) => v !== undefined))
     const r = follow(clean)
@@ -206,13 +244,14 @@ test('followKickoff returns only a reason naming where it stopped, for no memory
 const MEM = `${P}/SESSION_MEMORY.md`, HO = `${P}/${HANDOFF}`, REC = `${P}/.doctrine/records/r.md`
 const CARRIES = {
   'no memory file': (f) => !(MEM in f) && HO in f && REC in f,
-  'a kickoff naming handoff: none': (f) => /^## Next Session Kickoff\nhandoff: none \| state:/m.test(f[MEM]),
-  'a memory file with no kickoff': (f) => !/Next Session Kickoff/.test(f[MEM]) && !/handoff:/.test(f[MEM]),
+  'a kickoff naming handoff: none': (f) => /^handoff: none \| state:/m.test((f[MEM].split(/^##\s+next session kickoff\s*$/im)[1] ?? '').split(/^##\s/m)[0]),
+  'a memory file with no kickoff': (f) => !/next session kickoff/i.test(f[MEM]) && !/handoff:/i.test(f[MEM]),
   'a named handoff that is missing': (f) => /^handoff: docs\/handoffs\/h\.md \|/m.test(f[MEM]) && !(HO in f),
   'a handoff with no record line': (f) => !/^record:/m.test(f[HO]) && /^phase:/m.test(f[HO]),
   'a named record found nowhere': (f) => /^record: \.doctrine\/records\/r\.md /m.test(f[HO]) && !(REC in f) && !Object.keys(f).some((k) => k.endsWith('/records/r.md')),
   'a record that exists and cannot be read': (f) => f[REC] instanceof Error && f[REC].code === 'EACCES',
   'a read error with no code': (f) => f[HO] instanceof Error && f[HO].code === undefined,
+  'a record line only under a ## section': (f) => !/^record:/m.test(f[HO].split(/^##\s/m)[0]) && /^## Notes\nrecord: /m.test(f[HO]),
 }
 const STATES = {
   'an Exited record': (t) => /^- State: Exited\.$/m.test(t) && (t.match(/State:/g) || []).length === 1,
@@ -324,7 +363,8 @@ test('restoreContext cuts the whole text to RESTORE_MAX - 1 characters when the 
 
 // ---------------------------------------------------------------- re-exports
 
-test('the module exports kickoffHandoff, handoffHeader and restoreState, each answering as that reader on one input', () => {
+test('the module exports kickoffHandoff, handoffHeader and restoreState as functions of those names, which return h.md for a kickoff naming it, r.md for a header naming it, and Open for Open', () => {
+  for (const [name, fn] of Object.entries({ kickoffHandoff, handoffHeader, restoreState })) assert.equal(fn.name, name)
   assert.equal(kickoffHandoff(memory()), HANDOFF)
   assert.equal(handoffHeader(handoff()).record, '.doctrine/records/r.md')
   assert.equal(restoreState('Open'), 'Open')
