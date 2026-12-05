@@ -2,8 +2,8 @@
 // herdr, no git: runRoot's repositories are directories this file makes under one temp directory and removes, each
 // `.git` a plain directory or file. Every return is compared whole. Then the fixtures proved without the unit: the
 // repositories carry the layout their names say, and every reset time the tables want is the first instant after its
-// clock at which the zone's wall clock reads the stated time, found by walking quarter hours through Intl. Every
-// module-scope table, emptied, trips a test. Each title names the inputs its test hands the export and the answer it
+// clock at which the zone's wall clock reads the stated time, found by walking quarter hours through Intl, the one row
+// whose time a spring-forward gap skips excepted. Every module-scope table, emptied, trips a test. Each title names the inputs its test hands the export and the answer it
 // asserts, and nothing else.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,6 +19,8 @@ import {
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 // A call that throws fails its test on an assertion, never on the thrown error.
 const ok = (f) => { try { return f() } catch (e) { assert.fail(`the call threw: ${e?.message}`) } }
+// A value as one single-quoted shell word, for expected strings built from host values.
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 // process.env with `vars` set (undefined deletes) for the length of `f`.
 const withEnv = (vars, f) => {
   const was = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
@@ -40,7 +42,7 @@ test('runRole with no argument reads process.env: lane-b while DCTR_ROLE is lane
 
 // ---------------------------------------------------------------- launchFlags and launchCommand
 
-test("launchFlags for null is the empty string, and for /c/modes/pane-w1_p2.mode the fragment that cats that file, quoted, and echoes --permission-mode bypassPermissions only when it reads bypassPermissions", () => {
+test("launchFlags for null is the empty string, and for /c/modes/pane-w1_p2.mode the fragment that cats that file, quoted, compares it with bypassPermissions and on a match echoes --permission-mode bypassPermissions", () => {
   assert.equal(launchFlags(null), '')
   assert.equal(launchFlags('/c/modes/pane-w1_p2.mode'),
     ` $([ "$(cat '/c/modes/pane-w1_p2.mode' 2>/dev/null)" = bypassPermissions ] && echo --permission-mode bypassPermissions)`)
@@ -57,6 +59,7 @@ const LAUNCH_ENV = { CLAUDE_CONFIG_DIR: '/x/config', PATH: '/p/bin:/usr/bin', TM
 const MODEL_TEXT = `"$(cat '/r/run/model/a')"`
 
 test("launchCommand for cwd /w/a, role a, run /r/run, the model as cat of /r/run/model/a and the mode file /c/pane.mode's flags, under CLAUDE_CONFIG_DIR /x/config, PATH /p/bin:/usr/bin and TMPDIR /t/tmp/ (its trailing slash kept): cd to /w/a, then exec env with DCTR_ROLE, DCTR_CALLER and DCTR_RUN, that config dir, PATH and TMPDIR, then claude --model, the model text, the flags and \"$@\"", () => {
+  assert.deepEqual(rows(LAUNCH_ENV).map(([k]) => k), ['CLAUDE_CONFIG_DIR', 'PATH', 'TMPDIR'])
   const got = withEnv(LAUNCH_ENV, () => launchCommand({ cwd: '/w/a', role: 'a', run: '/r/run', model: MODEL_TEXT, flags: launchFlags('/c/pane.mode') }))
   assert.equal(got,
     `cd '/w/a' && exec env DCTR_ROLE='a' DCTR_CALLER='a' DCTR_RUN='/r/run' CLAUDE_CONFIG_DIR='/x/config' PATH='/p/bin:/usr/bin' TMPDIR='/t/tmp/' ` +
@@ -68,12 +71,17 @@ test("launchCommand for the orchestrator in /w/my repo with the quoted model 'cl
     () => ({ line: launchCommand({ cwd: '/w/my repo', role: 'orchestrator', run: '/r/run', model: `'claude-opus-5-5'`, flags: launchFlags(null) }), tmp: os.tmpdir() }))
   assert.equal(got.line,
     `cd '/w/my repo' && exec env DCTR_ROLE='orchestrator' DCTR_CALLER='orchestrator' DCTR_RUN='/r/run' ` +
-    `CLAUDE_CONFIG_DIR='${path.join(os.homedir(), '.claude')}' PATH='' TMPDIR='${got.tmp}' claude --model 'claude-opus-5-5' "$@"`)
+    `CLAUDE_CONFIG_DIR=${q(path.join(os.homedir(), '.claude'))} PATH='' TMPDIR=${q(got.tmp)} claude --model 'claude-opus-5-5' "$@"`)
 })
 
 // ---------------------------------------------------------------- runRoot (E15-D94), over directories under tmp
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'dctr-run-')))
+// The fixture root sits under the first of os.tmpdir() and /tmp with no .git at or above it, so the repositories below
+// are the only ones runRoot can find, whatever TMPDIR the run inherits.
+const ups = (d) => { const out = []; for (let x = d; ; x = path.dirname(x)) { out.push(x); if (path.dirname(x) === x) return out } }
+const has = (d) => fs.existsSync(path.join(d, '.git'))
+const base = [os.tmpdir(), '/tmp'].map((d) => fs.realpathSync(path.resolve(d))).find((d) => !ups(d).some(has))
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(base ?? fs.realpathSync('/tmp'), 'dctr-run-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const put = (rel, text) => { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
 const dir = (rel) => { const d = path.join(tmp, rel); fs.mkdirSync(d, { recursive: true }); return d }
@@ -82,9 +90,12 @@ const dir = (rel) => { const d = path.join(tmp, rel); fs.mkdirSync(d, { recursiv
 put('own/.git/HEAD', 'ref: refs/heads/main\n')
 put('own/docs/PROJECT.md', '# Project\nRecords: .doctrine/records\n\n## End state\nRecords: wrong\n')
 dir('own/src/deep')
-// wt: a worktree, its `.git` a file, holding no project file; its main checkout's project file must not be read.
+// wt: a worktree, its `.git` a file, holding no project file. wt2: a worktree, its `.git` a file, holding one.
 put('wt/.git', 'gitdir: /elsewhere/.git/worktrees/wt\n')
 dir('wt/sub')
+put('wt2/.git', 'gitdir: /elsewhere/.git/worktrees/wt2\n')
+put('wt2/docs/PROJECT.md', '# P\nRecords: recs\n')
+dir('wt2/sub')
 // none: a repo whose Records is none.
 put('none/.git/HEAD', 'ref: refs/heads/main\n')
 put('none/docs/PROJECT.md', '# P\nRecords: none\n')
@@ -109,6 +120,7 @@ const RUN_ROOT = [
   ['orchestrator in own', ORCH, at('own'), at('own/.doctrine/records/orchestrate')],
   ['orchestrator with an empty DCTR_RUN in own', { ...ORCH, DCTR_RUN: '' }, at('own'), at('own/.doctrine/records/orchestrate')],
   ['orchestrator in hash, Records below a bare ## line', ORCH, at('hash'), at('hash/r/orchestrate')],
+  ['orchestrator in wt2/sub, a worktree whose .git is a file, holding a project file', ORCH, at('wt2/sub'), at('wt2/recs/orchestrate')],
   ['role lane-a with no DCTR_RUN, in own', { DCTR_ROLE: 'lane-a' }, at('own'), null],
   ['no role and no DCTR_RUN, in own', {}, at('own'), null],
   ['an empty role, in own', { DCTR_ROLE: '' }, at('own'), null],
@@ -119,13 +131,14 @@ const RUN_ROOT = [
   ['orchestrator in noproj, a repo with no project file', ORCH, at('noproj'), null],
 ]
 
-test(`runRoot (env, cwd), as the cycle hook and orchestrate call it, for ${RUN_ROOT.length} cases: DCTR_RUN whenever set and non-empty; for the orchestrator <Records>/orchestrate of the repo above the cwd (own from its top and from own/src/deep, an empty DCTR_RUN, hash); null for a role not orchestrator, no role, an empty role, a worktree with no project file, Records none, a directory in no repo, an empty Records value and a repo with no project file`, () => {
+test(`runRoot (env, cwd), as the cycle hook and orchestrate call it, for ${RUN_ROOT.length} cases: DCTR_RUN whenever set and non-empty; for the orchestrator <Records>/orchestrate of the repo above the cwd (own from its top and from own/src/deep, an empty DCTR_RUN, hash, wt2/sub through a .git file); null for a role not orchestrator, no role, an empty role, a worktree with no project file, Records none, a directory in no repo, an empty Records value and a repo with no project file`, () => {
   const got = rows(RUN_ROOT).map(([name, env, cwd]) => [name, ok(() => runRoot(env, cwd))])
   assert.deepEqual(got, RUN_ROOT.map(([name, , , want]) => [name, want]))
 })
 
-// The guard's exists (dctr-writeguard.mjs presentStrict): true or false only where lstat answers or says ENOENT.
-const presentStrict = (p) => { try { fs.lstatSync(p); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
+// The guard's exists, as dctr-writeguard.mjs defines presentStrict: statSync, ENOENT and ENOTDIR read as absent, any
+// other error thrown.
+const presentStrict = (p) => { try { fs.statSync(p); return true } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return false; throw e } }
 
 test(`runRoot (env, cwd, presentStrict), as the write guard calls it, gives the same ${RUN_ROOT.length} answers`, () => {
   const got = rows(RUN_ROOT).map(([name, env, cwd]) => [name, ok(() => runRoot(env, cwd, presentStrict))])
@@ -251,10 +264,12 @@ const UNKNOWN_RESETS = [
 ]
 const NOW = Date.parse('2026-11-09T04:00:00Z')
 
-for (const [label, text, now, want] of rows(RESETS)) {
+test(`RESETS holds its ${RESETS.length} rows and UNKNOWN_RESETS its ${UNKNOWN_RESETS.length}, each table non-empty`, () => { rows(RESETS); rows(UNKNOWN_RESETS) })
+for (const [label, text, now, want] of RESETS) {
   test(`resetTime gives ${want} for ${label} (clock ${now})`, () => assert.equal(resetTime(text, Date.parse(now)), want))
 }
-test(`resetTime gives unknown at 2026-11-09T04:00:00Z for ${rows(UNKNOWN_RESETS).map(([l]) => l).join(', ')}, and for an empty string and null`, () => {
+test(`resetTime gives unknown at 2026-11-09T04:00:00Z for ${UNKNOWN_RESETS.map(([l]) => l).join(', ')}, and for an empty string and null`, () => {
+  rows(UNKNOWN_RESETS)
   assert.deepEqual([...UNKNOWN_RESETS.map(([, t]) => resetTime(t, NOW)), resetTime('', NOW), resetTime(null, NOW)],
     Array(UNKNOWN_RESETS.length + 2).fill('unknown'))
 })
@@ -283,7 +298,7 @@ const firstAfter = (wall, target, now) => {
 }
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 
-test(`resetTime over ${ZONES.length} zones and each transition in the two years from 2026-11-10: for a stated time at every quarter hour within two hours of the transition, from a clock three hours before, one quarter hour before and one after it, gives the first instant after the clock that the zone's wall clock reads it, over at least 40 transitions and 1000 cases`, () => {
+test(`resetTime over ${ZONES.length} zones and each transition in the two years from 2026-11-10: for a stated time at every quarter hour from two hours before the transition's wall time to two hours after, from clocks 2h55m before, 14 minutes before and 16 minutes after it, gives the first instant after the clock that the zone's wall clock reads it, a stated time a clock jump skips left out, over at least 40 transitions and 1000 cases`, () => {
   const bad = []
   let cases = 0, transitions = 0
   for (const zone of rows(ZONES)) {
@@ -309,7 +324,7 @@ test(`resetTime over ${ZONES.length} zones and each transition in the two years 
   assert.ok(transitions >= 40 && cases >= 1000, JSON.stringify({ transitions, cases }))
 })
 
-test('limitLine at 2026-11-09T04:00:00Z for role a: the session text gives an account line naming 2026-11-09T12:00:00.000Z, a and 2026-11-09T12:00:00Z, whatever error the payload carries', () => {
+test('limitLine at 2026-11-09T04:00:00Z for role a: the session text gives an account line naming 2026-11-09T04:00:00.000Z, a and 2026-11-09T12:00:00Z, whatever error the payload carries', () => {
   assert.deepEqual([
     limitLine({ nowMs: NOW, role: 'a', message: LIMIT_TEXTS.session, error: 'rate_limit' }),
     limitLine({ nowMs: NOW, role: 'a', message: LIMIT_TEXTS.session, error: 'server_error' }),
@@ -359,11 +374,10 @@ test('parseWakeLines gives each of intent, woken, retry, skip, unfinished and un
 
 // ---------------------------------------------------------------- the fixtures, without the unit
 
-test('the runRoot fixtures carry their layout, read without runRoot: no .git at or above tmp; own/src/deep is a real subdirectory of own and only own holds .git on its way up; own\'s project file names Records once above its first section; wt\'s .git is a file and wt holds no project file; none says Records none; bare holds a project file naming Records and no .git; empty\'s Records line is empty above the plain line notes; hash\'s first ## line is bare and sits above Records: r', () => {
-  const ups = (d) => { const out = []; for (let x = d; ; x = path.dirname(x)) { out.push(x); if (path.dirname(x) === x) return out } }
-  const has = (d) => fs.existsSync(path.join(d, '.git'))
+test('the runRoot fixtures carry their layout, read without runRoot: no .git at or above tmp; own/src/deep is a real subdirectory of own and only own holds .git on its way up; own\'s project file names Records once above its first section; wt\'s .git is a file and wt holds no project file; none says Records none; bare holds a project file naming Records and no .git; empty\'s Records line is empty above the plain line notes; hash\'s first ## line is bare and sits above Records: r; wt2\'s .git is a file and its project file names Records recs; noproj holds .git and no project file', () => {
   const lines = (r) => fs.readFileSync(at(`${r}/docs/PROJECT.md`), 'utf8').split('\n')
   assert.deepEqual(ups(tmp).filter(has), [])
+  assert.ok(fs.statSync(at('own/src/deep')).isDirectory())
   assert.deepEqual(ups(at('own/src/deep')).filter(has), [at('own')])
   assert.deepEqual(lines('own').slice(0, lines('own').findIndex((l) => l.startsWith('## '))).filter((l) => l.startsWith('Records:')), ['Records: .doctrine/records'])
   assert.ok(fs.statSync(at('wt/.git')).isFile() && !fs.existsSync(at('wt/docs/PROJECT.md')) && ups(at('wt/sub')).filter(has).length === 1)
@@ -372,9 +386,10 @@ test('the runRoot fixtures carry their layout, read without runRoot: no .git at 
   assert.deepEqual(lines('empty').slice(1, 4), ['Records:', 'notes', '## End state'])
   assert.deepEqual(lines('hash').slice(1, 4), ['## ', 'Records: r', '## End state'])
   assert.ok(has(at('noproj')) && !fs.existsSync(at('noproj/docs/PROJECT.md')))
+  assert.ok(fs.statSync(at('wt2/.git')).isFile() && lines('wt2').includes('Records: recs') && ups(at('wt2/sub')).filter(has).length === 1)
 })
 
-test('every RESETS row\'s wanted time, found without resetTime, reads the stated wall time (and date, where stated) in its zone and is the first quarter-hour instant after the clock that does, the spring-forward gap row excepted, which reads one hour later on the wall', () => {
+test('every RESETS row\'s wanted time, found without resetTime, reads the stated wall time (and date, where stated) in its zone; an undated row\'s is the first quarter-hour instant after the clock that does, and a dated row\'s falls in the first year from the clock\'s whose date is not past; the spring-forward gap row excepted, which reads one hour later on the wall', () => {
   const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
   const bad = []
   for (const [label, text, now, want] of rows(RESETS)) {
