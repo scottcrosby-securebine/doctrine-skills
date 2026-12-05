@@ -30,7 +30,9 @@ const SKIP_AGENT = {
 const SKIP_OTHER = {
   'no payload': [null, 'not a SessionStart event (none)'],
   'a Stop event': [{ ...CLEAR, hook_event_name: 'Stop' }, 'not a SessionStart event (Stop)'],
+  'an unknown source': [{ ...CLEAR, source: 'other' }, 'source is other, not clear'],
   'no session_id': [{ hook_event_name: 'SessionStart', source: 'clear' }, 'no session_id in the payload'],
+  'an empty session_id': [{ ...CLEAR, session_id: '' }, 'no session_id in the payload'],
 }
 
 test('restoreSkip returns null for a main-session clear carrying a session_id', () => {
@@ -45,7 +47,7 @@ test('restoreSkip stands down as a subagent event for a clear carrying agent_id,
   for (const [name, [p, why]] of rows(SKIP_AGENT)) assert.equal(restoreSkip(p), why, name)
 })
 
-test('restoreSkip stands down for no payload, a non-SessionStart event and a clear with no session_id', () => {
+test('restoreSkip stands down for no payload, a non-SessionStart event, an unknown source, and a clear with no or an empty session_id', () => {
   for (const [name, [p, why]] of rows(SKIP_OTHER)) assert.equal(restoreSkip(p), why, name)
 })
 
@@ -100,37 +102,46 @@ const follow = (files) => followKickoff({ projectDir: P, ...fsOf(files) })
 // Each chain that reaches an Open or Blocked record: [files, recordPath, state].
 const REACHES = {
   'an Open record in the repo': [chain(), `${P}/.doctrine/records/r.md`, 'Open'],
+  'a handoff of another name': [
+    { [`${P}/SESSION_MEMORY.md`]: memory('current/new.md'), [`${P}/current/new.md`]: handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
+    `${P}/.doctrine/records/r.md`, 'Open', `${P}/current/new.md`],
+  'an absolute handoff path': [
+    { [`${P}/SESSION_MEMORY.md`]: memory('/w/archive/h.md'), '/w/archive/h.md': handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
+    `${P}/.doctrine/records/r.md`, 'Open', '/w/archive/h.md'],
   'a Blocked record with text after the state': [chain({ [`${P}/.doctrine/records/r.md`]: record('Blocked. Q1 open') }), `${P}/.doctrine/records/r.md`, 'Blocked'],
   'an Open record in a sibling repo': [
     { [`${P}/SESSION_MEMORY.md`]: memory(), [`${P}/${HANDOFF}`]: handoff('track/.doctrine/records/r.md'), '/w/track/.doctrine/records/r.md': record('Open') },
     '/w/track/.doctrine/records/r.md', 'Open'],
 }
 
-test('followKickoff returns the handoff path, header, record path, parsed record and state for an Open record, a Blocked one and one in a sibling repo', () => {
-  for (const [name, [files, recordPath, state]] of rows(REACHES)) {
+test('followKickoff returns the handoff path the kickoff names, its whole header, the record path, the parsed record and the state, for an Open record, a handoff of another name, an absolute handoff path, a Blocked record and one in a sibling repo', () => {
+  for (const [name, [files, recordPath, state, handoffPath = `${P}/${HANDOFF}`]] of rows(REACHES)) {
     const r = follow(files)
     assert.equal(r.why, undefined, `${name}: ${r.why}`)
-    assert.equal(r.handoffPath, `${P}/${HANDOFF}`, name)
-    assert.equal(r.header.phase, 'e8-fixture', name)
-    assert.equal(r.header.wrapper, 'doctrine-code', name)
+    assert.equal(r.handoffPath, handoffPath, name)
+    assert.deepEqual(r.header, { phase: 'e8-fixture', record: handoffHeader(files[handoffPath]).record, wrapper: 'doctrine-code' }, name)
     assert.equal(r.recordPath, recordPath, name)
     assert.equal(r.state, state, name)
+    const text = files[recordPath]
     assert.equal(r.record.state.line, 3, name)
+    assert.equal(r.record.state.raw, text.split('\n')[2], name)
+    assert.equal(r.record.wrapper, 'doctrine-code', name)
+    assert.ok(Array.isArray(r.record.entries) && r.record.entries.length > 0, `${name}: no entries`)
   }
 })
 
 // Each record a chain reaches that is not Open or Blocked: [record text, the phrase the reason quotes].
 const NOT_OPEN = {
-  'an Exited record': [record('Exited.'), 'last state line reads "Exited.", not Open or Blocked'],
-  'a Shipped record': [record('Shipped at an escalation'), 'last state line reads "Shipped at an escalation", not Open or Blocked'],
-  'a record with no state line': [record(null), 'last state line reads nothing, not Open or Blocked'],
-  'a record whose last state line is Exited after an Open one': [`${record('Open')}- State: Exited\n`, 'last state line reads "Exited", not Open or Blocked'],
+  'an Exited record': [record('Exited.'), '"Exited."'],
+  'a Shipped record': [record('Shipped at an escalation'), '"Shipped at an escalation"'],
+  'a record with no state line': [record(null), 'nothing'],
+  'a record whose last state line is Exited after an Open one': [`${record('Open')}- State: Exited\n`, '"Exited"'],
 }
 
 test('followKickoff stops with a reason quoting the state, and still names the record path, for an Exited, a Shipped, a stateless record and one Exited after Open', () => {
   for (const [name, [text, phrase]] of rows(NOT_OPEN)) {
     const r = follow(chain({ [`${P}/.doctrine/records/r.md`]: text }))
-    assert.ok(r.why?.includes(phrase), `${name}: ${r.why}`)
+    assert.equal(r.why, `the record ${P}/.doctrine/records/r.md last state line reads ${phrase}, not Open or Blocked`, name)
     assert.equal(r.recordPath, `${P}/.doctrine/records/r.md`, name)
     assert.equal(r.state, undefined, name)
   }
@@ -145,9 +156,10 @@ const BROKEN = {
   'a handoff with no record line': [chain({ [`${P}/${HANDOFF}`]: handoff(null) }), `the handoff ${P}/${HANDOFF} names no record`],
   'a named record found nowhere': [chain({ [`${P}/.doctrine/records/r.md`]: undefined }), `the record .doctrine/records/r.md named by ${P}/${HANDOFF} was not found`],
   'a record that exists and cannot be read': [chain({ [`${P}/.doctrine/records/r.md`]: errno('EACCES') }), `could not read the record ${P}/.doctrine/records/r.md (EACCES)`],
+  'a read error with no code': [chain({ [`${P}/${HANDOFF}`]: new Error('offline') }), `could not read the handoff ${P}/${HANDOFF} (offline)`],
 }
 
-test('followKickoff stops with a reason naming where, and no record path, for no memory file, handoff: none, no kickoff, a missing handoff, no record line, a record found nowhere and an unreadable record', () => {
+test('followKickoff returns only a reason naming where it stopped, for no memory file, handoff: none, no kickoff, a missing handoff, no record line, a record found nowhere, an unreadable record and a read error with no code', () => {
   for (const [name, [files, phrase]] of rows(BROKEN)) {
     const clean = Object.fromEntries(Object.entries(files).filter(([, v]) => v !== undefined))
     const r = follow(clean)
@@ -156,13 +168,34 @@ test('followKickoff stops with a reason naming where, and no record path, for no
   }
 })
 
-test('the BROKEN fixtures each carry their break, read as text without followKickoff', () => {
-  const [, [noMem]] = rows(BROKEN)[0]
-  assert.equal(noMem[`${P}/SESSION_MEMORY.md`], undefined)
-  assert.match(memory('none'), /handoff: none \| state:/)
-  assert.doesNotMatch(handoff(null), /^record:/m)
-  assert.match(handoff(), /^record: \.doctrine\/records\/r\.md /m)
-  assert.ok(chain({ [`${P}/.doctrine/records/r.md`]: errno('EACCES') })[`${P}/.doctrine/records/r.md`] instanceof Error)
+// What each BROKEN and NOT_OPEN row carries, checked on the row itself as text, without followKickoff.
+const MEM = `${P}/SESSION_MEMORY.md`, HO = `${P}/${HANDOFF}`, REC = `${P}/.doctrine/records/r.md`
+const CARRIES = {
+  'no memory file': (f) => !(MEM in f) && HO in f && REC in f,
+  'a kickoff naming handoff: none': (f) => /^handoff: none \| state:/m.test(f[MEM]),
+  'a memory file with no kickoff': (f) => !/Next Session Kickoff/.test(f[MEM]) && !/handoff:/.test(f[MEM]),
+  'a named handoff that is missing': (f) => /^handoff: docs\/handoffs\/h\.md \|/m.test(f[MEM]) && !(HO in f),
+  'a handoff with no record line': (f) => !/^record:/m.test(f[HO]) && /^phase:/m.test(f[HO]),
+  'a named record found nowhere': (f) => /^record: \.doctrine\/records\/r\.md /m.test(f[HO]) && !(REC in f) && !Object.keys(f).some((k) => k.endsWith('/records/r.md')),
+  'a record that exists and cannot be read': (f) => f[REC] instanceof Error && f[REC].code === 'EACCES',
+  'a read error with no code': (f) => f[HO] instanceof Error && f[HO].code === undefined,
+}
+const STATES = {
+  'an Exited record': (t) => /^- State: Exited\.$/m.test(t) && (t.match(/State:/g) || []).length === 1,
+  'a Shipped record': (t) => /^- State: Shipped at an escalation$/m.test(t) && (t.match(/State:/g) || []).length === 1,
+  'a record with no state line': (t) => !/State:/i.test(t),
+  'a record whose last state line is Exited after an Open one': (t) => /- State: Open\n[\s\S]*- State: Exited\n$/.test(t),
+}
+
+test('each BROKEN row carries the break its name says and each NOT_OPEN record the state lines its name says, read as text without followKickoff', () => {
+  const broken = rows(BROKEN), notOpen = rows(NOT_OPEN)
+  assert.deepEqual(broken.map(([n]) => n).sort(), Object.keys(CARRIES).sort())
+  assert.deepEqual(notOpen.map(([n]) => n).sort(), Object.keys(STATES).sort())
+  for (const [name, [files]] of broken) {
+    const clean = Object.fromEntries(Object.entries(files).filter(([, v]) => v !== undefined))
+    assert.ok(CARRIES[name](clean), name)
+  }
+  for (const [name, [text]] of notOpen) assert.ok(STATES[name](text), name)
 })
 
 // ---------------------------------------------------------------- restoreContext
@@ -179,27 +212,54 @@ test('restoreContext states the phase, state, record path, quoted state line, wr
   ].join(' '))
 })
 
-// Each variant: [the facts changed, a phrase the text holds].
+// The five sentences of the text for FACTS, which each variant replaces some of by index.
+const SENTENCES = [
+  'doctrine restore: this session was cleared while doctrine phase e8-fixture was Open.',
+  'The phase record is /w/proj/.doctrine/records/r.md; its last state line reads: "- State: Open".',
+  'The phase runs under wrapper doctrine:doctrine-code.',
+  'The current handoff is /w/proj/docs/handoffs/h.md.',
+  'The record is the authority for phase state; doctrine-resume reads it and routes on it.',
+]
+const NO_WRAPPER = 'The phase runs under no wrapper (wrapper: none).'
+// Each variant: [the facts changed, { sentence index: the sentence expected there }].
 const VARIANTS = {
-  'wrapper none, any case': [{ wrapper: 'NONE' }, 'The phase runs under no wrapper (wrapper: none).'],
-  'no wrapper': [{ wrapper: null }, 'The phase runs under wrapper (none named in the record or the handoff).'],
-  'no phase': [{ phase: null }, 'doctrine phase (unnamed in the handoff) was Open.'],
-  'a Blocked state': [{ state: 'Blocked', stateLine: '- State: Blocked. Q1 open' }, 'was Blocked. The phase record is /w/proj/.doctrine/records/r.md; its last state line reads: "- State: Blocked. Q1 open".'],
+  'wrapper none': [{ wrapper: 'none' }, { 2: NO_WRAPPER }],
+  'wrapper NONE': [{ wrapper: 'NONE' }, { 2: NO_WRAPPER }],
+  'wrapper None': [{ wrapper: 'None' }, { 2: NO_WRAPPER }],
+  'no wrapper': [{ wrapper: null }, { 2: 'The phase runs under wrapper (none named in the record or the handoff).' }],
+  'no phase': [{ phase: null }, { 0: 'doctrine restore: this session was cleared while doctrine phase (unnamed in the handoff) was Open.' }],
+  'a Blocked state': [{ state: 'Blocked', stateLine: '- State: Blocked. Q1 open' }, {
+    0: 'doctrine restore: this session was cleared while doctrine phase e8-fixture was Blocked.',
+    1: 'The phase record is /w/proj/.doctrine/records/r.md; its last state line reads: "- State: Blocked. Q1 open".' }],
+  'another record and handoff': [{ recordPath: '/x/rec.md', handoffPath: '/real/h.md' }, {
+    1: 'The phase record is /x/rec.md; its last state line reads: "- State: Open".', 3: 'The current handoff is /real/h.md.' }],
 }
 
-test('restoreContext says no wrapper for wrapper none in any case, names none for a missing wrapper, marks a missing phase unnamed, and quotes a Blocked state line', () => {
-  for (const [name, [over, phrase]] of rows(VARIANTS)) assert.ok(restoreContext({ ...FACTS, ...over }).includes(phrase), name)
+test('restoreContext is exactly the five sentences, saying no wrapper for wrapper none, NONE or None, naming none for a missing wrapper, marking a missing phase unnamed, and quoting a Blocked state line, another record and another handoff', () => {
+  for (const [name, [over, at]] of rows(VARIANTS)) {
+    const want = SENTENCES.map((s, i) => at[i] ?? s).join(' ')
+    assert.equal(restoreContext({ ...FACTS, ...over }), want, name)
+  }
 })
 
 test('RESTORE_MAX is 2000', () => assert.equal(RESTORE_MAX, 2000))
 
 test('restoreContext cuts a 5,000-character state line with an ellipsis to under RESTORE_MAX, keeping the phase, record path, wrapper, handoff and closing sentence', () => {
-  const long = `- State: Open ${'x'.repeat(5000)}`
+  const long = `- State: Open ${'x'.repeat(5000 - 14)}`
+  assert.equal(long.length, 5000)
   const t = restoreContext({ ...FACTS, stateLine: long })
   assert.ok(t.length < RESTORE_MAX, `length ${t.length}`)
   assert.ok(t.includes('xxx…"'), 'no ellipsis after the cut state line')
   for (const f of [FACTS.phase, FACTS.recordPath, 'doctrine:doctrine-code', FACTS.handoffPath]) assert.ok(t.includes(f), f)
-  assert.ok(t.endsWith('doctrine-resume reads it and routes on it.'), 'the closing sentence was cut')
+  assert.ok(t.endsWith(` ${SENTENCES[4]}`), 'the closing sentence was cut')
+})
+
+test('restoreContext cuts a long state line from its end, so the quote keeps the line\'s start, with the cut text exactly the head of the line', () => {
+  const long = `- State: Open ${'0123456789'.repeat(500)}`
+  const t = restoreContext({ ...FACTS, stateLine: long })
+  const q = /its last state line reads: "([^"]*)…"\./.exec(t)
+  assert.ok(q, `no cut quote in: ${t.slice(0, 200)}`)
+  assert.ok(q[1].length > 0 && long.startsWith(q[1]), `the quote is not the head of the line: ${q[1].slice(0, 40)}`)
 })
 
 test('restoreContext keeps a text one character under RESTORE_MAX whole, and cuts one at RESTORE_MAX', () => {
@@ -213,16 +273,17 @@ test('restoreContext keeps a text one character under RESTORE_MAX whole, and cut
 })
 
 test('restoreContext cuts the whole text to RESTORE_MAX - 1 characters when the other facts alone are over the limit', () => {
-  const t = restoreContext({ ...FACTS, recordPath: `/r/${'p'.repeat(3000)}`, stateLine: '- State: Open' })
-  assert.equal(t.length, RESTORE_MAX - 1)
-  assert.ok(t.startsWith('doctrine restore: this session was cleared while doctrine phase e8-fixture was Open.'))
+  const recordPath = `/r/${'p'.repeat(3000)}`
+  const t = restoreContext({ ...FACTS, recordPath, stateLine: '- State: Open' })
+  assert.equal(t, `${SENTENCES[0]} The phase record is ${recordPath}`.slice(0, RESTORE_MAX - 1))
 })
 
 // ---------------------------------------------------------------- re-exports
 
-test("kickoffHandoff, handoffHeader and restoreState are re-exported from dctr-record.mjs and read a kickoff, a header and a state", () => {
+test('the module exports kickoffHandoff, handoffHeader and restoreState, which read a kickoff\'s handoff, a header\'s record, Open and Blocked as states and Exited as none', () => {
   assert.equal(kickoffHandoff(memory()), HANDOFF)
   assert.equal(handoffHeader(handoff()).record, '.doctrine/records/r.md')
+  assert.equal(restoreState('Open'), 'Open')
   assert.equal(restoreState('Blocked. Q1 open'), 'Blocked')
   assert.equal(restoreState('Exited.'), null)
 })
