@@ -5,7 +5,7 @@
 // also calls guardContext and guardReal from dctr-writeguard.mjs on that tree through emulated case-insensitive and
 // case-sensitive volumes, and proves without the guard that the fixtures and the preloads carry what each case needs.
 // Every child runs under a timeout that kills it with SIGKILL: the hook's own runs at 30 s, the stalled runs at 15 s,
-// the preload proofs at 30 s. Cases of one test run at once except where a test reads guard.log lines in the order its
+// the preload proofs at 30 s. Hook cases of one test run at once except where a test reads guard.log lines in the order its
 // calls made them, counts each call's lines in a window of its own, or a call must follow the one before it. Files go under one temp directory this file makes under
 // os.tmpdir() and removes. Every module-scope table, emptied, trips a test. Each title names the inputs its test runs
 // and the outcome it asserts for them, nothing beyond those inputs.
@@ -489,7 +489,9 @@ const stalled = () => stallRuns ??= (async () => {
 })()
 
 test('2zb: a stat of the run, the kickoff read and an append to guard.log, each stalled 20 s, end in a deny with at least 5 s to spare before the guard\'s hooks.json timeout; a judgement that dies (exit 3) refuses a write it would allow, and so does a spawn that fails as on EMFILE, exit 0 with the deny (GS-1(a), GQ2, GB1)', async () => {
-  const [s, dies, emfile] = await Promise.all([stalled(), hookRun(ORCH, W('docs/handoffs/h13.md'), { fault: ['exit', ''] }), hookRun(ORCH, W('docs/handoffs/h14.md'), { fault: ['spawn', ''] })])
+  // The stall groups' guard.log lines are counted before these two calls start, as the old selftest counted them.
+  const s = await stalled()
+  const [dies, emfile] = await Promise.all([hookRun(ORCH, W('docs/handoffs/h13.md'), { fault: ['exit', ''] }), hookRun(ORCH, W('docs/handoffs/h14.md'), { fault: ['spawn', ''] })])
   assert.ok(hostMs > 0, 'no hooks.json timeout for the guard')
   for (const k of ['stat', 'kickoff', 'append']) {
     assert.ok(s[k].deny, `${k}: ${JSON.stringify(s[k])}`)
