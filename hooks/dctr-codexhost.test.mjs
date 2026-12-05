@@ -1,7 +1,7 @@
 // node:test suite over hooks/dctr-codexhost.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the Codex
-// captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with one part
-// replaced), or inputs built here, each saying what it is: a capture changed in a named way, or a payload or listing
+// captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with parts
+// replaced or cut), or inputs built here, each saying what it is: a capture changed in a named way, or a payload or listing
 // written by hand in the shape Codex hands it. Each title names the input its test hands the export and the answer
 // it asserts; a table row's title is built from the row's case name and the answer the row expects. Every object an
 // export returns is compared whole, a background reading's pids in pid order. The last section proves, without
@@ -317,7 +317,7 @@ const workOf = (c) => c.listing.procs.filter((p) => p.session).map((p) => p.pid)
 const bgEqual = (r, want) => {
   assert.ok(Array.isArray(r?.pids), 'pids is not an array')
   assert.deepEqual({ ...r, pids: [...r.pids].sort((a, b) => a - b) }, want)
-  assert.deepEqual(r, { ...want, pids: r.pids })
+  assert.deepEqual(r, { ...want, pids: [...r.pids] })
 }
 for (const [name, c] of table('CAPS', CAPS)) {
   const pid = codexOf(c).pid
@@ -508,7 +508,7 @@ test('fixture proof: PROC_BYPASS.TTY holds two processes carrying the session id
 test('fixture proof: PROC_WS.TTY holds a codex-linux-sandbox process', () => assert.equal(inner.argv0, 'codex-linux-sandbox'))
 // The pane's last line opening with ›, read without the unit.
 const lastPrompt = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('›')).at(-1) ?? null
-test('fixture proof: in the 0.156.1 and 0.160.0 panes the composer rows use, the last › line is the placeholder, in PANE_0160_DRAFT its draft; PANE_0160_BLANK is empty and INTERRUPTED_LINE holds no ›', () =>
+test('fixture proof: the last › line is the placeholder in NARROW_BEFORE, NARROW_AFTER, NARROW_R18, CLEAR_SCREEN, PANE_0160_BEFORE and PANE_0160_CLEARED, and the draft in PANE_0160_DRAFT; PANE_0160_BLANK is empty and INTERRUPTED_LINE holds no ›', () =>
   assert.deepEqual([F.NARROW_BEFORE, F.NARROW_AFTER, F.NARROW_R18, F.CLEAR_SCREEN, F.PANE_0160_BEFORE, F.PANE_0160_CLEARED, F.PANE_0160_DRAFT].map(lastPrompt).concat([F.PANE_0160_BLANK, F.INTERRUPTED_LINE.includes('›')]),
     [...Array(6).fill('› Ask Codex to do anything'), '› draft text typed after clear, not', '', false]))
 test('fixture proof: in PANE_0160_DRAFT_BLANKFIRST the last › line is a bare ›, and the line right after it is indented text', () => {
