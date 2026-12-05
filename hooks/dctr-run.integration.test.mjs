@@ -19,8 +19,9 @@ const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return n
 
 // The claude stub: one log line per field, then the launch file named in TARGET gets a line that touches <file>.tail.
 const bin = path.join(tmp, 'bin'), log = path.join(tmp, 'claude.log'), target = path.join(tmp, 'target')
-// The line the stub appends: it reads the launch file's path from TARGET when it runs, so no path is spelled in it.
-const TAIL_LINE = `/usr/bin/touch "$(cat ${sq(target)}).tail"`
+// The line the stub appends: it reads the launch file's path from TARGET when it runs, so the launch file's path is
+// not spelled in it, and makes the marker with the shell's own : and a redirection.
+const TAIL_LINE = `: > "$(cat ${sq(target)}).tail"`
 fs.mkdirSync(bin)
 fs.writeFileSync(path.join(bin, 'claude'), [
   '#!/bin/sh',

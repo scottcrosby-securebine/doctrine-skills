@@ -77,12 +77,12 @@ test("launchCommand for the orchestrator in /w/my repo with the quoted model 'cl
 
 // ---------------------------------------------------------------- runRoot (E15-D94), over directories under tmp
 
-// The fixture root sits under the first of os.tmpdir() and /tmp that resolves and has no .git at or above it, so the
+// The fixture root sits under the first of os.tmpdir() and /tmp that resolves to a directory and has no .git at or above it, so the
 // repositories below are the only ones runRoot can find; where neither qualifies, the fixture proof below fails.
 const ups = (d) => { const out = []; for (let x = d; ; x = path.dirname(x)) { out.push(x); if (path.dirname(x) === x) return out } }
 const has = (d) => fs.existsSync(path.join(d, '.git'))
 const real = (d) => { try { return fs.realpathSync(path.resolve(d)) } catch { return null } }
-const base = [os.tmpdir(), '/tmp'].map(real).find((d) => d && !ups(d).some(has))
+const base = [os.tmpdir(), '/tmp'].map(real).find((d) => d && fs.statSync(d).isDirectory() && !ups(d).some(has))
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(base ?? fs.realpathSync('/tmp'), 'dctr-run-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const put = (rel, text) => { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
@@ -198,8 +198,9 @@ test('laneOf gives the second create line for a role created twice with nothing 
     [{ time: '2026-11-08T02:00:00Z', caller: 'o', role: 'a', pane: 'w1:p1', worktree: '/w/a', launch: 'sh two' }, null])
 })
 
-test('laneRoles on the lane.log fixture gives a, b and merge in first-seen order, each once, and not z, named only by a remove line; [] for empty and null text', () => {
-  assert.deepEqual([laneRoles(LANE_LOG), laneRoles(''), laneRoles(null)], [['a', 'b', 'merge'], [], []])
+test('laneRoles on the lane.log fixture gives a, b and merge in first-seen order, each once, and not z, named only by a remove line; b then a for a log creating b before a; [] for empty and null text', () => {
+  const ba = '2026-11-08T01:00:00Z o create b w1:p0 /w/b sh b\n2026-11-08T02:00:00Z o create a w1:p1 /w/a sh a'
+  assert.deepEqual([laneRoles(LANE_LOG), laneRoles(ba), laneRoles(''), laneRoles(null)], [['a', 'b', 'merge'], ['b', 'a'], [], []])
 })
 
 test('LANE_LINE matches a create, reset, archive and remove line with a whole-second or fractional time, the whole line from index 0, capturing time, caller, subcommand and args, and matches none of a space in the time, a time with no Z, a recreate subcommand, no args and a double space', () => {
@@ -301,7 +302,7 @@ const firstAfter = (wall, target, now) => {
 }
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 
-test(`resetTime over ${ZONES.length} zones and each transition in the two years from 2026-11-10: for a stated time at every quarter hour from two hours before the transition's wall time to two hours after, from clocks 2h55m before, 14 minutes before and 16 minutes after it, gives the first instant after the clock that the zone's wall clock reads it, a stated time a clock jump skips left out, over at least 40 transitions and 1000 cases`, () => {
+test(`resetTime, for each transition in the two years from 2026-11-10 that a scan of ${ZONES.length} zones finds (Asia/Kathmandu has none): for a stated time at every quarter hour from two hours before the transition's wall time to two hours after, from clocks 2h55m before, 14 minutes before and 16 minutes after it, gives the first instant after the clock that the zone's wall clock reads it, a stated time a clock jump skips left out, over at least 40 transitions and 1000 cases`, () => {
   const bad = []
   let cases = 0, transitions = 0
   for (const zone of rows(ZONES)) {
