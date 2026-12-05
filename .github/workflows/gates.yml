@@ -108,10 +108,12 @@ jobs:
         # fake that answers as herdr, herdr-app and hc. Needs node, sh and python3, which writes into the fake's terminals.
         run: node hooks/dctr-host.selftest.mjs
 
-      - name: orchestrator capacity command tamper test
-        # The capacity arithmetic in dctr-usage.mjs on the cases E15-D51 names, and the command on fixture
-        # transcripts for the window it derives and the first usage reading it loads. Pure node.
-        run: node hooks/dctr-orchestrate.selftest.mjs
+      - name: orchestrator capacity command tests
+        # node --test over hooks/dctr-orchestrate.mjs: the capacity arithmetic in dctr-usage.mjs on the cases E15-D51
+        # names, capacity and hostWindow in process, the command on fixture transcripts and rollouts for the window it
+        # derives and the first usage reading it loads, launch-flags, and start under a herdr shim and a claude stub.
+        # Needs node, git and sh.
+        run: node --test hooks/dctr-orchestrate.test.mjs hooks/dctr-orchestrate.integration.test.mjs
 
       - name: project format check tamper test
         # Three clauses per check rule in dctr-project.mjs over a known-good project and one-line
@@ -166,6 +168,28 @@ jobs:
         # environment, the herdr argv builders, placement, the codex job match and the gate sweep. Pure node.
         run: node --test hooks/dctr-naming.test.mjs
 
+      - name: Codex install plan tests
+        # node --test over hooks/dctr-codexinstall.mjs: each export at its own seam: the hook rows, the event labels, the
+        # trust hash against hashes Codex 0.156.1 wrote, the config.toml line reader, the install plan's whole config.toml
+        # and messages on herdr's home, a fresh home, an earlier install and each seat-limit and network shape, which
+        # groups it takes for its own, and its refusals. Pure node.
+        run: node --test hooks/dctr-codexinstall.test.mjs
+
+      - name: auto-cycle typer step tests
+        # node --test over hooks/dctr-typerstep.mjs: each export at its own seam: typedAfter, userTyped and entryText on
+        # transcript entries, transcriptEntries on Claude Code transcripts and a Codex rollout, TYPER_TIMES, and typerStep
+        # on both hosts in every stage, each observation carrying every key the typer passes and each table row's return
+        # compared whole, a sweep of 192 resume and confirm observations checking the cycle flag and where R14, R16, R17
+        # and R18 may fall, and every module-scope table, emptied, trips a test. Pure node.
+        run: node --test hooks/dctr-typerstep.test.mjs
+
+      - name: dctr-run (the run) tests
+        # node --test over hooks/dctr-run.mjs: each export at its own seam in process (the run's role and root, the launch
+        # command and its mode-file flags, the lane.log readers, the limit line and the reset time across DST transitions,
+        # the limits.log and wake-all readers) with its fixtures proved without the unit, and the launch line run by sh
+        # under env -i with a claude stub. Needs node and sh.
+        run: node --test hooks/dctr-run.test.mjs hooks/dctr-run.integration.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
@@ -184,6 +208,15 @@ jobs:
         # usage exit.
         run: node --test hooks/dctr-bridge.test.mjs hooks/dctr-bridge.integration.test.mjs
 
+      - name: Codex turn watcher tests
+        # node --test over hooks/dctr-watch.mjs: in process, the dctr-codexhost.mjs decisions its poll loop acts on
+        # (watchedTurn, codexObservations, watchStep); then the watcher run as a process per case against a herdr shim,
+        # a stub cycle script and a stand-in Codex process: the payload it hands on for an API error, an idle session, a
+        # held Stop, unknown background work and a stall; its exits on a gone pane, another session, a new turn,
+        # auto-cycle off, the ready line and a thrown error; and the arguments it refuses (none, not JSON, a missing or
+        # empty session, transcript or project, and a from that is missing, a string, null, false or not finite).
+        run: node --test hooks/dctr-watch.test.mjs hooks/dctr-watch.integration.test.mjs
+
       - name: round guard tamper test
         # Drives hooks/dctr-roundguard.mjs end to end with a tripwire herdr on PATH: a round line without the token
         # publish, or beside a gate transcript under a tmp dir, is denied once per round, an identical retry goes
@@ -191,11 +224,18 @@ jobs:
         # fixtures under real bash with a stub node on PATH.
         run: node hooks/dctr-roundguard.selftest.mjs
 
-      - name: orchestrator write guard tamper test
-        # Drives hooks/dctr-guard.mjs end to end on a fixture run with a tripwire herdr on PATH: the orchestrator's
-        # Write, Edit, MultiEdit and NotebookEdit outside its allowed paths are denied and logged, inside them allowed, no other
-        # session and no other tool is refused, and any error in the orchestrator's session refuses. Pure node.
-        run: node hooks/dctr-guard.selftest.mjs
+      - name: orchestrator write guard tests
+        # node --test over hooks/dctr-guard.mjs: guardAllowed, guardReal and the hooks.json reader with no process, then the
+        # hook end to end on a fixture run with a tripwire herdr on PATH: the orchestrator's Write, Edit, MultiEdit and
+        # NotebookEdit outside its allowed paths are denied, and logged where the judgement handed on the path and guard.log
+        # can be written, inside them allowed, no other session and no other tool is refused, and any error in the
+        # orchestrator's session refuses. Pure node.
+        run: node --test hooks/dctr-guard.test.mjs hooks/dctr-guard.integration.test.mjs
+
+      - name: orchestrator write guard module tests
+        # node --test over hooks/dctr-writeguard.mjs, no process: GUARD_TOOLS and GUARD_NAMES whole, guardAllowed, guardReal and
+        # guardRun on an injected volume, and guardRun and guardContext on a fixture tree under a temp dir. Pure node.
+        run: node --test hooks/dctr-writeguard.test.mjs
 
       - name: auto-cycle hook tamper test
         # Drives hooks/dctr-cycle.mjs end to end over git fixture repos with a logging herdr shim on PATH: one
@@ -259,6 +299,12 @@ jobs:
       - name: doctor verdict tamper test
         # The verdict over live captures from both hosts; the live doctor itself needs Codex, Claude Code and herdr.
         run: node hooks/dctr-doctor.selftest.mjs
+
+      - name: doctor verdict tests
+        # node --test over hooks/dctr-doctorverdict.mjs: the verdict, exit code, summary, redaction and identifier scan,
+        # each export at its own seam, the verdict over the live captures from both hosts as taken and tampered in one
+        # fact, or in two where a row tests how they combine. No process; reads only dctr-doctor.fixtures.json. Pure node.
+        run: node --test hooks/dctr-doctorverdict.test.mjs
 
       - name: mutation table anchors
         # Not the mutation run, which no gate runs since 2026-11-26. Every entry's text must still occur exactly
