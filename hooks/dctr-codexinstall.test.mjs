@@ -1,6 +1,6 @@
 // node:test suite over hooks/dctr-codexinstall.mjs: each export tested at its own seam. Pure: text in, text out, no tmp
-// dir, no process, no herdr, no python, no file read. Each title names the inputs its test hands the export and the
-// answer it asserts, and nothing else.
+// dir, no process, no herdr, no python, no file read. Each title names the inputs its test hands the export it tests,
+// or for the one reference-hash proof the inputs it hands this file's ref, and the answer it asserts, and nothing else.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
@@ -9,7 +9,7 @@ import { CODEX_HOOKS, hookEventLabel, trustedHash, tomlLines, codexInstallPlan }
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 // A call that throws fails its test on an assertion, never on the thrown error.
-const ok = (f) => { try { return f() } catch (e) { assert.fail(`threw: ${e.message}`) } }
+const ok = (f) => { try { return f() } catch (e) { assert.fail(`threw: ${e?.message ?? String(e)}`) } }
 
 // The reference hash: sha256 over an identity written out by hand with its keys in sorted order, independent of the
 // unit's serializer. Proved against Codex's own hashes in the first trustedHash test.
@@ -104,9 +104,11 @@ test("trustedHash of herdr's SessionStart group gives the hash Codex wrote for i
   assert.equal(trustedHash('SessionStart', JSON.parse(HERDR_GROUP_TEXT)), HERDR_HASH)
 })
 
-test('trustedHash of the live SessionStart group with matcher startup gives the hash Codex accepted; the same group without its matcher gives another hash', () => {
+test('trustedHash of the live SessionStart group with matcher startup gives the hash Codex accepted; the same group without its matcher gives the reference hash of that command at timeout 10 with no matcher, not the accepted hash', () => {
   assert.equal(ok(() => trustedHash(MATCHER_LIVE.event, MATCHER_LIVE.group)), MATCHER_LIVE.hash)
-  assert.notEqual(ok(() => trustedHash(MATCHER_LIVE.event, { hooks: MATCHER_LIVE.group.hooks })), MATCHER_LIVE.hash)
+  const bare = ok(() => trustedHash(MATCHER_LIVE.event, { hooks: MATCHER_LIVE.group.hooks }))
+  assert.equal(bare, ref('session_start', MATCHER_LIVE.group.hooks[0].command, 10))
+  assert.notEqual(bare, MATCHER_LIVE.hash)
 })
 
 test('trustedHash of a Stop handler echo x, timeout 7, statusMessage hi is the reference hash with statusMessage hi; without statusMessage it is the reference hash without one', () => {
@@ -245,6 +247,8 @@ test("codexInstallPlan on herdr's hooks.json: herdr's group stays byte-identical
   const want = { SessionStart: [JSON.parse(HERDR_GROUP_TEXT)] }
   for (const [ev, , , script, timeout, matcher] of DOCTRINE) (want[ev] ||= []).push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd(script), timeout }] })
   assert.deepEqual(JSON.parse(out).hooks, want)
+  // herdr's group precedes the first occurrence of each doctrine command in the file's text.
+  for (const [, , , script] of DOCTRINE) assert.ok(out.indexOf(cmd(script)) > out.indexOf(HERDR_GROUP_TEXT), script)
   assert.equal(out, JSON.stringify(JSON.parse(out), null, 2))
 })
 
@@ -272,8 +276,10 @@ test("codexInstallPlan run on its own output for herdr's home returns both files
   ])
 })
 
-test('codexInstallPlan with no hooks.json and no config.toml writes hooks.json at a 2-space indent with a trailing newline, and a config.toml opening with the session_start:0:0 trust table on its first line and ending with max_concurrent_threads_per_session = 8', () => {
-  const p = plan(null, null)
+test('codexInstallPlan with no hooks.json and no config.toml writes hooks.json holding the ten DOCTRINE groups, each event\'s groups in DOCTRINE\'s order, at a 2-space indent with a trailing newline, and a config.toml opening with the session_start:0:0 trust table on its first line and ending with max_concurrent_threads_per_session = 8', () => {
+  const p = plan(null, null), want = {}
+  for (const [ev, , , script, timeout, matcher] of rows(DOCTRINE)) (want[ev] ||= []).push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd(script), timeout }] })
+  assert.deepEqual(JSON.parse(p.hooksJson), { hooks: want })
   assert.equal(p.hooksJson, JSON.stringify(JSON.parse(p.hooksJson), null, 2) + '\n')
   assert.ok(p.configToml.startsWith(trustTable('session_start:0:0', ref('session_start', cmd('dctr-restore.mjs'), 5, { matcher: 'clear' }))))
   assert.ok(p.configToml.endsWith('max_concurrent_threads_per_session = 8\n'))
@@ -286,11 +292,14 @@ const STALE_HOOKS = JSON.stringify({ hooks: { Stop: [staleStop, staleStop, userS
 const STALE_CONFIG = `${trustTable('stop:0:0', ref('stop', cmd('dctr-cycle.mjs'), 42))}\n${trustTable('stop:1:0', ref('stop', cmd('dctr-cycle.mjs'), 42))}\n` +
   trustTable('stop:2:0', ref('stop', 'echo user-stop', 7))
 
-test("codexInstallPlan on an earlier install's Stop group at timeout 42, its duplicate and a user's Stop group: Stop becomes [the doctrine group at 60, the user's group], and config.toml opens with stop:0 at the new hash, one blank line, and stop:1 at the user's hash, and names no other stop key", () => {
+test("codexInstallPlan on an earlier install's Stop group at timeout 42, its duplicate and a user's Stop group: Stop becomes [the doctrine group at 60, the user's group], and config.toml opens with stop:0 at the new hash, one blank line, and stop:1 at the user's hash, and its [hooks.state.\"...\"] headers are exactly stop:0, stop:1 and the nine doctrine keys of the other events", () => {
   const p = plan(STALE_HOOKS, STALE_CONFIG)
   assert.deepEqual(JSON.parse(p.hooksJson).hooks.Stop, [{ hooks: [{ type: 'command', command: cmd('dctr-cycle.mjs'), timeout: 60 }] }, userStop])
   assert.ok(p.configToml.startsWith(`${trustTable('stop:0:0', ref('stop', cmd('dctr-cycle.mjs'), 60))}\n${trustTable('stop:1:0', ref('stop', 'echo user-stop', 7))}`), p.configToml)
-  assert.equal(p.configToml.split(':stop:').length - 1, 2)
+  const heads = p.configToml.split('\n').filter((l) => l.trim().startsWith('[hooks.state.')).sort()
+  const keys = ['stop:0:0', 'stop:1:0', 'session_start:0:0', 'session_start:1:0', 'subagent_start:0:0', 'subagent_stop:0:0', 'session_end:0:0',
+    'post_tool_use:0:0', 'user_prompt_submit:0:0', 'user_prompt_submit:1:0', 'permission_request:0:0']
+  assert.deepEqual(heads, keys.map((k) => `[hooks.state."${HJP}:${k}"]`).sort())
 })
 
 test("codexInstallPlan on a Stop group running dctr-cycle.mjs from /opt/elsewhere leaves it first and unchanged, and adds the doctrine Stop group after it", () => {
@@ -308,7 +317,8 @@ test('codexInstallPlan on a Stop group of two handlers, the first running dctr-c
 test('codexInstallPlan on TRICKY with no hooks.json keeps every TRICKY line in order at the top, network_access = false # off by default among them, writes one [sandbox_workspace_write], and says network_access = false was left and that herdr cannot be reached', () => {
   const p = plan(null, TRICKY)
   assert.ok(p.configToml.startsWith(TRICKY))
-  assert.equal(p.configToml.split('\n').filter((l) => l === '[sandbox_workspace_write]').length, 1)
+  assert.equal(p.configToml.split('\n').filter((l) => l.trim().startsWith('[sandbox_workspace_write]')).length, 1)
+  assert.equal(p.messages.length, 4)
   assert.deepEqual(msg(p, 'network_access'), ['config.toml: sandbox_workspace_write.network_access = false left as it is; the doctrine sets true only where it is absent, and while it is not true a command Codex runs in its workspace-write sandbox cannot reach herdr'])
 })
 
@@ -332,15 +342,17 @@ test('codexInstallPlan on an [agents] table at 8, one at 3 with a comment and ma
     const p = plan(null, text)
     assert.ok(p.configToml.startsWith(text), name)
     assert.equal(p.configToml.split('\n').filter((l) => l.includes('max_concurrent_threads_per_session')).length, count, name)
-    assert.deepEqual(msg(p, 'agents'), [want], name)
+    assert.equal(p.messages.length, 4, name)
+    assert.equal(p.messages[3], want, name)
   }
 })
 
 test('codexInstallPlan on an [agents] table holding only max_depth = 2 writes max_concurrent_threads_per_session = 8 on the line under its header, adds no second [agents], and says it set the limit', () => {
   const p = plan(null, '[agents]\nmax_depth = 2\n')
   assert.ok(p.configToml.startsWith('[agents]\nmax_concurrent_threads_per_session = 8\nmax_depth = 2\n'))
-  assert.equal(p.configToml.split('\n').filter((l) => l === '[agents]').length, 1)
-  assert.deepEqual(msg(p, 'agents'), [SET_SEATS])
+  assert.equal(p.configToml.split('\n').filter((l) => l.trim().startsWith('[agents]')).length, 1)
+  assert.equal(p.messages.length, 4)
+  assert.equal(p.messages[3], SET_SEATS)
 })
 
 // config.toml shapes holding or lacking network_access, each with the one network message the plan must give and the
@@ -361,7 +373,8 @@ test('codexInstallPlan on sandbox_workspace_write as an inline table with networ
     const p = plan(null, text)
     assert.ok(p.configToml.startsWith(text), name)
     assert.equal(p.configToml.split('\n').filter((l) => l.includes('network_access')).length, count, name)
-    assert.deepEqual(msg(p, 'network_access'), [want], name)
+    assert.equal(p.messages.length, 4, name)
+    assert.equal(p.messages[2], want, name)
   }
 })
 
@@ -381,7 +394,9 @@ test('codexInstallPlan on an inline agents table holding the limit\'s key in a n
     assert.ok(text.includes(`${key.split('.').at(-1)} = `) && /=\s*\{[^{]*[{"']/.test(text), text)
     const p = plan(null, text), m = msg(p, key)
     assert.ok(p.configToml.startsWith(text), text)
+    assert.equal(p.messages.length, 4, text)
     assert.equal(m.length, 1, text)
+    assert.equal(p.messages.filter((l) => l.includes(phrase)).length, 1, text)
     assert.ok(m[0].includes(phrase), m[0])
   }
 })
