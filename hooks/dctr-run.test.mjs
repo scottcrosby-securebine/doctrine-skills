@@ -216,7 +216,7 @@ test('LANE_LINE matches a create, reset, archive and remove line with a whole-se
   assert.deepEqual(no.map((l) => LANE_LINE.test(l)), [false, false, false, false, false])
 })
 
-test('laneLogPathRefusal gives null for /w/a and /w/a-b_c.d, and for /w/my repo, /w/my\ttab and /w/my\nline the refusal naming the path as JSON and saying a lane.log line cannot carry whitespace', () => {
+test('laneLogPathRefusal gives null for /w/a and /w/a-b_c.d, and for /w/my repo, /w/my\\ttab and /w/my\\nline the refusal naming the path as JSON and saying a lane.log line cannot carry whitespace', () => {
   assert.deepEqual(['/w/a', '/w/a-b_c.d', '/w/my repo', '/w/my\ttab', '/w/my\nline'].map(laneLogPathRefusal), [null, null,
     'the worktree path "/w/my repo" holds whitespace, which a lane.log line cannot carry',
     'the worktree path "/w/my\\ttab" holds whitespace, which a lane.log line cannot carry',
