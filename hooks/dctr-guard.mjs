@@ -9,7 +9,7 @@
 // call gave it, made absolute against its cwd and never normalized, a backslash written \\, LF \n and CR \r. It keeps no latch, so an identical retry is
 // refused again. Every other tool, Bash and every MCP tool among them, goes through.
 //
-// In the orchestrator's session any error refuses: dctr-lib.mjs and the node modules are loaded by dynamic import
+// In the orchestrator's session any error refuses: dctr-writeguard.mjs and the node modules are loaded by dynamic import
 // inside the try, so a library that cannot load is caught too, and the catch reads DCTR_ROLE itself because it
 // cannot rely on that library. In any other session an error allows. It calls no herdr.
 //
@@ -49,7 +49,7 @@ const deny = (reason) => new Promise(() => process.stdout.write(denial(reason), 
 try {
   fs = (await import('node:fs')).default
   path = (await import('node:path')).default
-  const lib = await import('./dctr-lib.mjs')
+  const lib = await import('./dctr-writeguard.mjs')
   const payload = JSON.parse(fs.readFileSync(0, 'utf8'))
   tool = String(payload.tool_name)
   if (!Object.hasOwn(lib.GUARD_TOOLS, tool)) process.exit(0)
@@ -109,7 +109,7 @@ function bounded() {
 async function append() {
   const fs = (await import('node:fs')).default
   try {
-    const { dir, line } = JSON.parse(fs.readFileSync(0, 'utf8')), { run } = (await import('./dctr-lib.mjs')).guardRun(process.env, dir)
+    const { dir, line } = JSON.parse(fs.readFileSync(0, 'utf8')), { run } = (await import('./dctr-writeguard.mjs')).guardRun(process.env, dir)
     if (run) fs.appendFileSync(`${run}/guard.log`, line)
   } catch { /* refused anyway */ }
   process.exit(0)
