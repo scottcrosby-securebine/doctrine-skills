@@ -102,14 +102,14 @@ test('readUsage on host codex reads the later of two token_count events (T2, 432
 
 // ---------------------------------------------------------------- firstUsage
 
-// An assistant entry carrying input_tokens alone, no cache tokens: the orchestrate selftest's capacity fixture shape.
-const inputOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: n, output_tokens: 1 } } })
+// The orchestrate selftest's capacity fixture shape: 4 input tokens, the rest cache creation, cache reads explicitly zero.
+const creationOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: 4, cache_creation_input_tokens: n - 4, cache_read_input_tokens: 0, output_tokens: 10 } } })
 
-test('firstUsage reads the first main-thread reading: 94999 before 100000 and 100000 before 94999, with cache tokens and with input_tokens alone', () => {
+test('firstUsage reads the first main-thread reading: 94999 before 100000 and 100000 before 94999, with cache reads and with 4 input tokens, the rest cache creation and zero cache reads', () => {
   assert.equal(firstUsage(lines(entry(94999, 'a'), entry(100000, 'b'))).used, 94999)
   assert.equal(firstUsage(lines(entry(100000, 'a'), entry(94999, 'b'))).used, 100000)
-  assert.equal(firstUsage(lines(inputOnly(94999, 'a'), inputOnly(100000, 'b'))).used, 94999)
-  assert.equal(firstUsage(lines(inputOnly(100000, 'a'), inputOnly(94999, 'b'))).used, 100000)
+  assert.equal(firstUsage(lines(creationOnly(94999, 'a'), creationOnly(100000, 'b'))).used, 94999)
+  assert.equal(firstUsage(lines(creationOnly(100000, 'a'), creationOnly(94999, 'b'))).used, 100000)
 })
 
 test('firstUsage skips the entries readUsage skips: a zero-total, an API-error, a sidechain and a truncated entry before a real one', () => {
@@ -230,16 +230,20 @@ test('gaugeStep below the tier does not warn, the crossing warns once with the t
   assert.deepEqual(c.latch, { session_id: 's1', firstUsed: 10000, lastUuid: 'c', unknownRun: 0, warned: true, warnedTier: '100000' })
 })
 
-test('gaugeStep warns with the tier as warnedTier on a reading equal to the tier (100000, and 75000) and not one token below it (99999, 74999)', () => {
-  for (const tier of [100000, 75000]) {
-    const eq = step(null, reading(tier, 'eq'), 's1', tier)
-    assert.deepEqual([eq.warn, eq.warnedTier], [true, String(tier)])
-    assert.equal(step(null, reading(tier - 1, 'below'), 's1', tier).warn, false)
-  }
+test('gaugeStep on one latch at tier 75000 does not warn at 10000 or 74999 and warns at 75000 with warnedTier 75000; on a fresh latch at tier 100000 it warns at 100000 and not at 99999', () => {
+  const a = step(null, reading(10000, 'a'), 's1', 75000)
+  const b = step(a.latch, reading(74999, 'b'), 's1', 75000)
+  const c = step(b.latch, reading(75000, 'c'), 's1', 75000)
+  assert.deepEqual([a.warn, b.warn, c.warn, c.warnedTier], [false, false, true, '75000'])
+  const eq = step(null, reading(100000, 'eq'))
+  assert.deepEqual([eq.warn, eq.warnedTier], [true, '100000'])
+  assert.equal(step(null, reading(99999, 'below')).warn, false)
 })
 
 test('gaugeStep starts a fresh latch for a new session id and warns again, its first reading its own (150000, not the old session\'s 10000)', () => {
-  const warned = step(step(null, reading(10000, 'a')).latch, reading(150000, 'c')).latch
+  const old = step(step(null, reading(10000, 'a')).latch, reading(150000, 'c'))
+  assert.equal(old.warn, true)
+  const warned = old.latch
   assert.equal(warned.firstUsed, 10000)
   const d = step(warned, reading(150000, 'd'), 's2')
   assert.equal(d.warn, true)
@@ -272,7 +276,9 @@ test('gaugeStep resets the unknown run on a good reading, so two unknowns after 
   const u2 = step(step(null, { unknown: 'missing' }).latch, { unknown: 'stale' })
   const g = step(u2.latch, reading(5000, 'g'))
   assert.equal(g.latch.unknownRun, 0)
-  assert.equal(step(step(g.latch, { unknown: 'missing' }).latch, { unknown: 'missing' }).warn, false)
+  const m1 = step(g.latch, { unknown: 'missing' })
+  const m2 = step(m1.latch, { unknown: 'missing' })
+  assert.deepEqual([m1.warn, m2.warn], [false, false])
 })
 
 test('gaugeStep does not warn on a reading past any tier when the tier is null or undefined', () => {
@@ -337,8 +343,7 @@ test('gaugeContext with a 3000-character fact cuts the fact and keeps the 130000
   assert.ok(long.startsWith(ctx.slice(0, ctx.indexOf('doctrine gauge facts:'))), long)
   assert.ok(long.endsWith('…'))
   const factsOnly = gaugeContext({ facts: ['y'.repeat(3000)] })
-  assert.equal(factsOnly.length, GAUGE_MAX)
-  assert.ok(factsOnly.endsWith('…'))
+  assert.equal(factsOnly, `doctrine gauge facts: ${'y'.repeat(3000)}.`.slice(0, GAUGE_MAX - 1) + '…')
 })
 
 // The class check (DR6-B1, RT7-B1), carried from the gauge selftest. Hub step 5 states the actions on the warning and
