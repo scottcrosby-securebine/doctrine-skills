@@ -1,11 +1,11 @@
 // node:test suite over hooks/dctr-codexhost.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the Codex
-// captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with parts
-// replaced or cut), or inputs built here, each saying what it is: a capture changed in a named way, or a payload or listing
-// written by hand in the shape Codex hands it. Each title names the input its test hands the export and the answer
-// it asserts; a table row's title is built from the row's case name and the answer the row expects. Every object an
-// export returns is compared whole, a background reading's pids in pid order. The last section proves, without
-// calling the unit, facts the tests rest on in the captures, at least one for each capture the tests use.
+// captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with parts replaced
+// or cut), or inputs built here, each saying what it is: a capture changed in a named way, or a payload, a pane text
+// or a listing written by hand in the shape Codex hands it. Each title names the input its test hands the export
+// and the answer it asserts; a table row's title is built from the row's case name and the answer the row expects.
+// Every object an export returns is compared whole, a background reading's pids in pid order. The last section
+// proves, without calling the unit, facts the tests rest on in the captures, at least one for each capture used.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as F from './dctr-codex.fixtures.mjs'
@@ -85,11 +85,11 @@ const SESSIONS = [
   null,
 ]
 const SWEEP = [
-  ['the seven sessions, pane w1:p1, new session NEW', SESSIONS, NEW, 'w1:p1', [OLD, 'two-markers']],
-  ['the seven sessions, pane w1:p9, new session NEW', SESSIONS, NEW, 'w1:p9', ['another-pane']],
-  ['the seven sessions, pane w1:p1, new session OLD', SESSIONS, OLD, 'w1:p1', ['two-markers', NEW]],
-  ['the seven sessions, no pane', SESSIONS, NEW, undefined, []],
-  ['the seven sessions, an empty pane id', SESSIONS, NEW, '', []],
+  ['six sessions and a null entry, pane w1:p1, new session NEW', SESSIONS, NEW, 'w1:p1', [OLD, 'two-markers']],
+  ['six sessions and a null entry, pane w1:p9, new session NEW', SESSIONS, NEW, 'w1:p9', ['another-pane']],
+  ['six sessions and a null entry, pane w1:p1, new session OLD', SESSIONS, OLD, 'w1:p1', ['two-markers', NEW]],
+  ['six sessions and a null entry, no pane', SESSIONS, NEW, undefined, []],
+  ['six sessions and a null entry, an empty pane id', SESSIONS, NEW, '', []],
   ['no session list, pane w1:p1', undefined, NEW, 'w1:p1', []],
 ]
 for (const [name, sessions, id, pane, want] of table('SWEEP', SWEEP)) {
