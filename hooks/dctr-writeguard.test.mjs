@@ -137,7 +137,7 @@ test('1h: guardReal on the real filesystem throws for a path holding a NUL byte'
 // ---------------------------------------------------------------- guardRun on the injected volume
 
 // The fixture tree's root, a temp directory this file makes and removes; GRUN's missing run lies under it.
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-writeguard-')))
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-writeguard-')))
 after(() => fs.rmSync(TMP, { recursive: true, force: true }))
 const GONE = path.join(TMP, 'gone/orchestrate')
 const RUN = { '/r': 'dir', '/r/orchestrate': 'dir', '/r/misnamed': 'dir', '/v': 'dir', '/v/orchestrate': 'dir' }
@@ -202,7 +202,7 @@ const emulated = (fold) => {
   const find = (d, c) => { const hit = d === PARENT ? [NAME].find((n) => same(n, c)) : fs.readdirSync(d).find((n) => same(n, c)); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
   const ours = (p) => p.slice(0, TMP.length).toLowerCase() === TMP.toLowerCase() && (p.length === TMP.length || p[TMP.length] === '/')
   const realpath = (p) => ours(p) ? p.slice(PARENT.length).split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), PARENT) : fs.realpathSync.native(p)
-  const entry = (p) => ours(p) ? find(realpath(path.dirname(p)), path.basename(p)) : p
+  const entry = (p) => ours(p) ? find(p.length === TMP.length ? PARENT : realpath(path.dirname(p)), path.basename(p)) : p
   return { realpath, lstat: (p) => fs.lstatSync(entry(p)), readlink: (p) => fs.readlinkSync(entry(p)) }
 }
 const FOLD = emulated(true), EXACT = emulated(false)
