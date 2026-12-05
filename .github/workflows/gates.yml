@@ -142,6 +142,13 @@ jobs:
         # gate-shaped paths, the publish test and the decision, and every module-scope table, emptied, trips a test. Pure node.
         run: node --test hooks/dctr-shell.test.mjs
 
+      - name: kickoff chain tests
+        # node --test over hooks/dctr-kickoff.mjs: each export at its own seam over a fake filesystem, each stand-down
+        # beside its known-good twin: restoreSkip, the record path's three tries, the kickoff chain to an Open or
+        # Blocked record and every place it stops, the restore text and its cut under RESTORE_MAX, and every
+        # module-scope table, emptied, trips a test. Pure node.
+        run: node --test hooks/dctr-kickoff.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
