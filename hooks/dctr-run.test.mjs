@@ -77,13 +77,15 @@ test("launchCommand for the orchestrator in /w/my repo with the quoted model 'cl
 
 // ---------------------------------------------------------------- runRoot (E15-D94), over directories under tmp
 
-// The fixture root sits under the first of os.tmpdir() and /tmp that resolves to a directory and has no .git at or above it, so the
-// repositories below are the only ones runRoot can find; where neither qualifies, the fixture proof below fails.
+// The fixture root is made under the first of os.tmpdir() and /tmp that resolves, has no .git at or above it and takes a
+// new directory, so the repositories below are the only ones runRoot can find; where neither does, it is made under /tmp
+// and the fixture proof below fails.
 const ups = (d) => { const out = []; for (let x = d; ; x = path.dirname(x)) { out.push(x); if (path.dirname(x) === x) return out } }
 const has = (d) => fs.existsSync(path.join(d, '.git'))
 const real = (d) => { try { return fs.realpathSync(path.resolve(d)) } catch { return null } }
-const base = [os.tmpdir(), '/tmp'].map(real).find((d) => d && fs.statSync(d).isDirectory() && !ups(d).some(has))
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(base ?? fs.realpathSync('/tmp'), 'dctr-run-')))
+const make = (d) => { try { return fs.realpathSync(fs.mkdtempSync(path.join(d, 'dctr-run-'))) } catch { return null } }
+const tmp = [os.tmpdir(), '/tmp'].map(real).reduce((got, d) => got ?? (d && !ups(d).some(has) ? make(d) : null), null) ??
+  fs.realpathSync(fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'dctr-run-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const put = (rel, text) => { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
 const dir = (rel) => { const d = path.join(tmp, rel); fs.mkdirSync(d, { recursive: true }); return d }
@@ -176,13 +178,14 @@ const LANE_LOG = [
   '2026-11-08T06:00:00Z orchestrator create b w1:p2 /r/.claude/worktrees/b cd /r/.claude/worktrees/b && claude --b',
   '2026-11-08T06:30:00Z orchestrator create a w1:p9 /r/.claude/worktrees/a9',
   '2026-11-08T06:40:00Z orchestrator create a w1:p6',
+  '2026-11-08T06:50:00Z orchestrator create a w1:p5  sh /r/run/launch/a.sh',
   '2026-11-08 07:00:00Z orchestrator create a w1:p8 /r/x claude',
   '2026-11-08T07:30:00Z orchestrator recreate a w1:p7 /r/y claude',
   '2026-11-08T08:00:00.123Z merge create merge w2:p0 /r/.claude/worktrees/merge sh /r/run/launch/merge.sh',
   '2026-11-08T09:00:00Z orchestrator remove z',
 ].join('\n')
 
-test("laneOf on the lane.log fixture gives a's latest create line, w1:p1 and a2 with its launch line whole, past the later reset and archive lines, a create line with a worktree and no launch line, one with a pane only, a line with a space in its time and a recreate line; b's own fields; merge's line with a fractional-second time; null for role c, for z (named only by a remove line), empty text and null text", () => {
+test("laneOf on the lane.log fixture gives a's latest create line, w1:p1 and a2 with its launch line whole, past the later reset and archive lines, a create line with a worktree and no launch line, one with a pane only, one whose worktree field is empty (two spaces), a line with a space in its time and a recreate line; b's own fields; merge's line with a fractional-second time; null for role c, for z (named only by a remove line), empty text and null text", () => {
   assert.deepEqual([laneOf(LANE_LOG, 'a'), laneOf(LANE_LOG, 'b'), laneOf(LANE_LOG, 'merge'), laneOf(LANE_LOG, 'c'), laneOf(LANE_LOG, 'z'), laneOf('', 'a'), laneOf(null, 'a')], [
     { time: '2026-11-08T03:00:00Z', caller: 'orchestrator', role: 'a', pane: 'w1:p1', worktree: '/r/.claude/worktrees/a2', launch: 'cd /r/.claude/worktrees/a2 && claude' },
     { time: '2026-11-08T06:00:00Z', caller: 'orchestrator', role: 'b', pane: 'w1:p2', worktree: '/r/.claude/worktrees/b', launch: 'cd /r/.claude/worktrees/b && claude --b' },
@@ -203,13 +206,13 @@ test('laneRoles on the lane.log fixture gives a, b and merge in first-seen order
   assert.deepEqual([laneRoles(LANE_LOG), laneRoles(ba), laneRoles(''), laneRoles(null)], [['a', 'b', 'merge'], ['b', 'a'], [], []])
 })
 
-test('LANE_LINE matches a create, reset, archive and remove line with a whole-second or fractional time, the whole line from index 0, capturing time, caller, subcommand and args, and matches none of a space in the time, a time with no Z, a recreate subcommand, no args and a double space', () => {
+test('LANE_LINE matches a create, reset, archive and remove line with a whole-second or fractional time, the whole line from index 0 with its input and no named groups, capturing time, caller, subcommand and args, and matches none of a space in the time, a time with no Z, a recreate subcommand, no args and a double space', () => {
   const yes = ['2026-11-08T01:00:00Z o create a p w l', '2026-11-08T01:00:00.5Z o reset a abc', '2026-11-08T01:00:00Z o archive a', '2026-11-08T01:00:00Z o remove a']
   const no = ['2026-11-08 01:00:00Z o create a p w l', '2026-11-08T01:00:00 o create a p w l', '2026-11-08T01:00:00Z o recreate a p w l', '2026-11-08T01:00:00Z o remove', '2026-11-08T01:00:00Z  o create a p w l']
-  const whole = (l) => { const m = LANE_LINE.exec(l); return m && { all: [...m], index: m.index } }
+  const whole = (l) => { const m = LANE_LINE.exec(l); return m && { all: [...m], index: m.index, input: m.input, groups: m.groups } }
   assert.deepEqual(yes.map(whole), [
     ['2026-11-08T01:00:00Z', 'o', 'create', 'a p w l'], ['2026-11-08T01:00:00.5Z', 'o', 'reset', 'a abc'],
-    ['2026-11-08T01:00:00Z', 'o', 'archive', 'a'], ['2026-11-08T01:00:00Z', 'o', 'remove', 'a']].map((c, i) => ({ all: [yes[i], ...c], index: 0 })))
+    ['2026-11-08T01:00:00Z', 'o', 'archive', 'a'], ['2026-11-08T01:00:00Z', 'o', 'remove', 'a']].map((c, i) => ({ all: [yes[i], ...c], index: 0, input: yes[i], groups: undefined })))
   assert.deepEqual(no.map((l) => LANE_LINE.test(l)), [false, false, false, false, false])
 })
 
