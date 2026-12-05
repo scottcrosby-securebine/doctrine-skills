@@ -21,13 +21,15 @@ const PROCS = {
   passed: { file: 'node', args: ['-e', 'console.log("PASS  a")'], want: 'clean' },
   failed: { file: 'node', args: ['-e', 'console.log("PASS  a");console.log("FAIL  b");process.exitCode = 1'], want: 'noticed' },
   died: { file: 'node', args: ['-e', 'process.exit(1)'], want: 'silent' },
+  killedSilent: { file: 'node', args: ['-e', 'process.kill(process.pid, "SIGKILL")'], want: 'error' },
   killed: { file: 'node', args: ['-e', 'process.stdout.write("FAIL  b\\n", () => process.kill(process.pid, "SIGKILL"))'], want: 'error' },
   unspawnable: { file: NO_SUCH, args: [], want: 'error' },
 }
 const results = {}
 const run = async (name) => (results[name] ??= await runLike(PROCS[name].file, PROCS[name].args))
 
-test('suiteOutcome of a node process killed by SIGKILL after printing a FAIL line, and of a spawn of a path that does not exist, is error', async () => {
+test('suiteOutcome of a node process killed by SIGKILL with no output, of one killed after printing a FAIL line, and of a spawn of a path that does not exist, is error', async () => {
+  assert.equal(suiteOutcome(await run('killedSilent')), PROCS.killedSilent.want)
   assert.equal(suiteOutcome(await run('killed')), PROCS.killed.want)
   assert.equal(suiteOutcome(await run('unspawnable')), PROCS.unspawnable.want)
 })
@@ -36,12 +38,13 @@ test('suiteOutcome of a node process exiting 0 is clean, exiting 1 after a FAIL 
   for (const name of ['passed', 'failed', 'died']) assert.equal(suiteOutcome(await run(name)), PROCS[name].want, name)
 })
 
-test('the five processes, read without suiteOutcome, give the result shapes the titles claim: code 0, code 1 with FAIL, code 1 without, a null code with SIGKILL, and an errno string', async () => {
+test('the six processes, read without suiteOutcome, give the result shapes the titles claim: code 0, code 1 with FAIL, code 1 without, a null code with SIGKILL and no output, a null code with SIGKILL and a FAIL line, and an errno string with no signal', async () => {
   const r = Object.fromEntries(await Promise.all(Object.keys(PROCS).map(async (n) => [n, await run(n)])))
-  assert.ok(Object.keys(PROCS).length === 5)
+  assert.ok(Object.keys(PROCS).length === 6)
   assert.ok(r.passed.code === 0 && !/FAIL /.test(r.passed.out), JSON.stringify(r.passed))
   assert.ok(r.failed.code === 1 && /^FAIL /m.test(r.failed.out), JSON.stringify(r.failed))
   assert.ok(r.died.code === 1 && r.died.out === '', JSON.stringify(r.died))
   assert.ok(r.killed.code === null && r.killed.signal === 'SIGKILL' && /^FAIL /m.test(r.killed.out), JSON.stringify(r.killed))
-  assert.ok(r.unspawnable.code === 'ENOENT', JSON.stringify(r.unspawnable))
+  assert.ok(r.killedSilent.code === null && r.killedSilent.signal === 'SIGKILL' && r.killedSilent.out === '', JSON.stringify(r.killedSilent))
+  assert.ok(r.unspawnable.code === 'ENOENT' && r.unspawnable.signal == null, JSON.stringify(r.unspawnable))
 })
