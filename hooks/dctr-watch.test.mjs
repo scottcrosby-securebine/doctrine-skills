@@ -3,7 +3,8 @@
 // its poll loop imports from hooks/dctr-codexhost.mjs and acts on: watchedTurn (has the watched turn ended, has a new
 // one started), codexObservations (an API error, the session idle, its background work running or unknown) and
 // watchStep (exit, wait, stall, stopFailure, stop, idle or unknown). Every process the watcher spawns is tested in
-// hooks/dctr-watch.integration.test.mjs. Rollouts are the real Codex captures in dctr-codex.fixtures.mjs. Titles name
+// hooks/dctr-watch.integration.test.mjs. Rollouts are the real Codex captures in dctr-codex.fixtures.mjs, and readyTurn is
+// TUI_TURN with its final answer rewritten to the ready line. Titles name
 // the inputs their test runs and the outcome it asserts for them, nothing beyond those inputs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
