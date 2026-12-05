@@ -1,10 +1,11 @@
 // node:test suite over hooks/dctr-codexhost.mjs: each export tested at its own seam. Pure: values in, values out, no
-// tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the real Codex
-// captures in hooks/dctr-codex.fixtures.mjs, or inputs built here, each saying what it is: a capture changed in a named
-// way, or a payload or listing written by hand in the shape Codex hands it. Each title names the input its test hands
-// the export and the answer it asserts; a table row's title is built from the row's case name and the answer the row
-// expects. Every object an export returns is compared whole, a background reading's pids in pid order. The last
-// section proves, without calling the unit, what the tests above rest on in each capture they use.
+// tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the Codex
+// captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with one part
+// replaced), or inputs built here, each saying what it is: a capture changed in a named way, or a payload or listing
+// written by hand in the shape Codex hands it. Each title names the input its test hands the export and the answer
+// it asserts; a table row's title is built from the row's case name and the answer the row expects. Every object an
+// export returns is compared whole, a background reading's pids in pid order. The last section proves, without
+// calling the unit, facts the tests rest on in the captures, at least one for each capture the tests use.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as F from './dctr-codex.fixtures.mjs'
@@ -199,7 +200,7 @@ const USAGE = [
   ['TUI_TURN', text(F.TUI_TURN), null, READING],
   ['TUI_TURN with the latch at its last token_count', text(F.TUI_TURN), READING.uuid, { unknown: 'stale' }],
   ['TUI_TURN with the latch at an earlier timestamp', text(F.TUI_TURN), '2026-09-28T18:52:50.867Z', READING],
-  ['TUI_TURN then TUI_COMPACT\'s zero-input token_count', text(F.TUI_TURN, F.TUI_COMPACT), null, READING],
+  ['TUI_TURN then TUI_COMPACT\'s zero-input token_count', text(F.TUI_TURN, F.TUI_COMPACT[3]), null, READING],
   ['TUI_TURN, TUI_COMPACT and TUI_NEXT', text(F.TUI_TURN, F.TUI_COMPACT, F.TUI_NEXT), null, { used: 17501, uuid: nextAt, at: nextAt, window: 258400 }],
   ['RUN3 before its first token_count', text(firstPost), null, { unknown: 'none' }],
   ['TUI_TURN\'s first ten lines and a token_count cut mid-line', text(F.TUI_TURN.slice(0, 10), F.TUI_TURN[10].slice(0, 90)), null, { unknown: 'unparseable' }],
@@ -312,13 +313,18 @@ const CAPS = [['BYPASS', F.PROC_BYPASS], ['WS', F.PROC_WS]].flatMap(([post, caps
 const codexOf = (c) => c.listing.procs.find((p) => /\/bin\/codex$/.test(p.argv0) && p.argv0.split('/').at(-1) === 'codex')
 // The processes carrying a CODEX_SESSION_ID, in pid order; codexBackground's pids are compared in that order too.
 const workOf = (c) => c.listing.procs.filter((p) => p.session).map((p) => p.pid).sort((a, b) => a - b)
-const sorted = (r) => { assert.ok(Array.isArray(r.pids), 'pids is not an array'); return { ...r, pids: [...r.pids].sort((a, b) => a - b) } }
+// The return compared whole against `want`, its pids taken in pid order: the same keys and types as want, pids an array.
+const bgEqual = (r, want) => {
+  assert.ok(Array.isArray(r?.pids), 'pids is not an array')
+  assert.deepEqual({ ...r, pids: [...r.pids].sort((a, b) => a - b) }, want)
+  assert.deepEqual(r, { ...want, pids: r.pids })
+}
 for (const [name, c] of table('CAPS', CAPS)) {
   const pid = codexOf(c).pid
   test(`codexAncestor: ${name} from the hook's pid is the native codex binary, pid ${pid}`, () => assert.deepEqual(codexAncestor(c.listing, c.self), { pid, start: null }))
   const running = /\.(TTY|PROC|CELL)$/.test(name)
   test(`codexBackground: ${name} reads ${running ? 'work running' : 'no work'}`, () =>
-    assert.deepEqual(sorted(codexBackground(c.listing, { pid, start: null })), { running, unknown: null, pids: running ? workOf(c) : [] }))
+    bgEqual(codexBackground(c.listing, { pid, start: null }), { running, unknown: null, pids: running ? workOf(c) : [] }))
 }
 
 const L = F.PROC_BYPASS.TTY.listing, C = { pid: codexOf(F.PROC_BYPASS.TTY).pid, start: null }
@@ -329,7 +335,7 @@ const wsT = F.PROC_WS.TTY, inner = wsT.listing.procs.find((p) => p.argv0 === 'co
 const underSandbox = { procs: [...wsT.listing.procs, { pid: 1e9, ppid: inner.pid, state: 'R', start: null, argv0: 'node', session: '' }] }
 const ANCESTOR = [
   ['a process under the sandbox\'s codex-linux-sandbox', underSandbox, 1e9, { pid: codexOf(wsT).pid, start: null }],
-  ['a listing with only a node launcher above the pid', { procs: [{ pid: 5, ppid: 1, argv0: 'node' }, { pid: 1, ppid: 0, argv0: '/sbin/init' }] }, 5, null],
+  ['a hook under a node launcher under init, no codex', { procs: [{ pid: 6, ppid: 5, argv0: 'sh' }, { pid: 5, ppid: 1, argv0: 'node' }, { pid: 1, ppid: 0, argv0: '/sbin/init' }] }, 6, null],
   ['a pid not in the listing', L, 999999999, null],
   ['a codex parent carrying its start time', { procs: [{ pid: 9, ppid: 8, argv0: 'sh' }, { pid: 8, ppid: 1, argv0: '/opt/codex', start: 42 }] }, 9, { pid: 8, start: 42 }],
   ['a parent loop with no codex', { procs: [{ pid: 9, ppid: 8, argv0: 'sh' }, { pid: 8, ppid: 7, argv0: 'a' }, { pid: 7, ppid: 8, argv0: 'b' }] }, 9, null],
@@ -364,7 +370,7 @@ const BACKGROUND = [
   ['PROC_BYPASS.TTY, the loop reparented to pid 1', detached, C, { running: false, unknown: null, pids: [] }],
 ]
 for (const [name, listing, codex, want] of table('BACKGROUND', BACKGROUND)) {
-  test(`codexBackground, ${name}: ${show(want)}`, () => assert.deepEqual(sorted(codexBackground(listing, codex)), want))
+  test(`codexBackground, ${name}: ${show(want)}`, () => bgEqual(codexBackground(listing, codex), want))
 }
 
 // Standards R4-N2. Derived: a bypass capture with an inherited CODEX_SESSION_ID ('outer') on the hook, Codex and
@@ -376,10 +382,10 @@ const INHERITED = [
   ['PROC_BYPASS.TTY_GONE, inherited outer', F.PROC_BYPASS.TTY_GONE, inherit(F.PROC_BYPASS.TTY_GONE), { inherited: 'outer', session: ISID }, { running: false, unknown: null, pids: [] }],
   ['PROC_BYPASS.TTY, inherited outer', F.PROC_BYPASS.TTY, inherit(F.PROC_BYPASS.TTY), { inherited: 'outer', session: ISID }, { running: true, unknown: null, pids: LOOP }],
   ['PROC_BYPASS.TTY, inherited equal to the session\'s', F.PROC_BYPASS.TTY, F.PROC_BYPASS.TTY.listing, { inherited: ISID, session: ISID }, { running: true, unknown: null, pids: LOOP }],
-  ['PROC_BYPASS.IDLE with outer, own not given', F.PROC_BYPASS.IDLE, inherit(F.PROC_BYPASS.IDLE), {}, { running: true, unknown: null, pids: inherit(F.PROC_BYPASS.IDLE).procs.filter((p) => p.session === 'outer' && p.argv0.split('/').at(-1) !== 'codex').map((p) => p.pid).sort((a, b) => a - b) }],
+  ['PROC_BYPASS.IDLE with outer, own not given', F.PROC_BYPASS.IDLE, inherit(F.PROC_BYPASS.IDLE), undefined, { running: true, unknown: null, pids: inherit(F.PROC_BYPASS.IDLE).procs.filter((p) => p.session === 'outer' && p.argv0.split('/').at(-1) !== 'codex').map((p) => p.pid).sort((a, b) => a - b) }],
 ]
 for (const [name, c, listing, own, want] of table('INHERITED', INHERITED)) {
-  test(`codexBackground: ${name}: ${show(want)}`, () => assert.deepEqual(sorted(codexBackground(listing, { pid: codexOf(c).pid, start: null }, own)), want))
+  test(`codexBackground: ${name}: ${show(want)}`, () => bgEqual(codexBackground(listing, { pid: codexOf(c).pid, start: null }, own), want))
 }
 
 // ---------------------------------------------------------------- codexObservations
@@ -494,16 +500,21 @@ test('fixture proof: each of the fourteen P-PROC captures holds one native codex
   const ancestorOf = (c) => { const by = new Map(c.listing.procs.map((p) => [p.pid, p])); for (let p = by.get(by.get(c.self)?.ppid); p; p = by.get(p.ppid)) if (p.argv0.split('/').at(-1) === 'codex') return p.pid; return null }
   assert.deepEqual(CAPS.map(([k, c]) => [k, c.listing.procs.filter((p) => p.argv0.split('/').at(-1) === 'codex').length, ancestorOf(c) === codexOf(c).pid]), CAPS.map(([k]) => [k, 1, true]))
 })
-test('fixture proof: PROC_BYPASS.TTY holds two processes carrying the session id, children in the tree, and IDLE none', () =>
-  assert.deepEqual([LOOP.length, F.PROC_BYPASS.TTY.listing.procs.filter((p) => p.session === ISID).length, workOf(F.PROC_BYPASS.IDLE)], [2, 2, []]))
+test('fixture proof: PROC_BYPASS.TTY holds two processes carrying the session id, 3765138 under 3765136 under the codex binary 3761004; IDLE and TTY_GONE hold none', () => {
+  const by = new Map(F.PROC_BYPASS.TTY.listing.procs.map((p) => [p.pid, p]))
+  assert.deepEqual([LOOP, by.get(3765138).ppid, by.get(3765136).ppid, by.get(3761004).argv0.split('/').at(-1), workOf(F.PROC_BYPASS.IDLE), workOf(F.PROC_BYPASS.TTY_GONE)],
+    [[3765136, 3765138], 3765136, 3761004, 'codex', [], []])
+})
 test('fixture proof: PROC_WS.TTY holds a codex-linux-sandbox process', () => assert.equal(inner.argv0, 'codex-linux-sandbox'))
 // The pane's last line opening with ›, read without the unit.
 const lastPrompt = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('›')).at(-1) ?? null
-test('fixture proof: the 0.156.1 and 0.160.0 panes the composer rows use end on the placeholder line, PANE_0160_DRAFT on its draft, PANE_0160_BLANK is empty and INTERRUPTED_LINE holds no ›', () =>
+test('fixture proof: in the 0.156.1 and 0.160.0 panes the composer rows use, the last › line is the placeholder, in PANE_0160_DRAFT its draft; PANE_0160_BLANK is empty and INTERRUPTED_LINE holds no ›', () =>
   assert.deepEqual([F.NARROW_BEFORE, F.NARROW_AFTER, F.NARROW_R18, F.CLEAR_SCREEN, F.PANE_0160_BEFORE, F.PANE_0160_CLEARED, F.PANE_0160_DRAFT].map(lastPrompt).concat([F.PANE_0160_BLANK, F.INTERRUPTED_LINE.includes('›')]),
     [...Array(6).fill('› Ask Codex to do anything'), '› draft text typed after clear, not', '', false]))
-test('fixture proof: PANE_0160_DRAFT_BLANKFIRST ends on a bare › with the draft on the indented line below it', () =>
-  assert.match(F.PANE_0160_DRAFT_BLANKFIRST, /\n\s*›\s*\n\s+\S[^\n]*\n[\s\S]*$/))
+test('fixture proof: in PANE_0160_DRAFT_BLANKFIRST the last › line is a bare ›, and the line right after it is indented text', () => {
+  const ls = F.PANE_0160_DRAFT_BLANKFIRST.split('\n'), i = ls.findLastIndex((l) => l.trim().startsWith('›'))
+  assert.deepEqual([ls[i].trim(), /^\s+\S/.test(ls[i + 1])], ['›', true])
+})
 test('fixture proof: SS_CLEAR, SS_COMPACT and SS_STARTUP are main-session SessionStart payloads with sources clear, compact and startup, and they and POST_MAIN name rollout- files', () =>
   assert.deepEqual([F.SS_CLEAR, F.SS_COMPACT, F.SS_STARTUP, F.POST_MAIN].map((p) => [p.hook_event_name, p.source, 'agent_id' in p, p.transcript_path.split('/').at(-1).startsWith('rollout-')]),
     [['SessionStart', 'clear', false, true], ['SessionStart', 'compact', false, true], ['SessionStart', 'startup', false, true], ['PostToolUse', undefined, false, true]]))
