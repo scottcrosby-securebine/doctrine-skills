@@ -1,9 +1,10 @@
 // node:test suite over hooks/dctr-codexhost.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the real Codex
-// captures in hooks/dctr-codex.fixtures.mjs; an input derived from one is built here and says what it changed. Each
-// title names the input its test hands the export and the answer it asserts; a table row's title is built from the
-// row's case name and the answer the row expects, and every object an export returns is compared whole. The last
-// section proves, without calling the unit, that each capture carries what the tests above rest on.
+// captures in hooks/dctr-codex.fixtures.mjs, or inputs built here, each saying what it is: a capture changed in a named
+// way, or a payload or listing written by hand in the shape Codex hands it. Each title names the input its test hands
+// the export and the answer it asserts; a table row's title is built from the row's case name and the answer the row
+// expects. Every object an export returns is compared whole, a background reading's pids in pid order. The last
+// section proves, without calling the unit, what the tests above rest on in each capture they use.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as F from './dctr-codex.fixtures.mjs'
@@ -17,13 +18,15 @@ import {
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 // A module-scope case table: its own test fails when it is emptied, so an empty table trips a test, not the load.
 const table = (name, t) => { test(`the ${name} table holds at least one case`, () => rows(t)); return t }
-const show = (v) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v) ?? String(v))
+// A value as a title shows it; a key holding undefined is shown, since the assertion requires it.
+const show = (v) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v, (k, x) => (x === undefined && k ? '<undefined>' : x)) ?? String(v))
 const text = (...ls) => ls.flat(Infinity).join('\n') + '\n'
 const J = (l) => JSON.parse(l)
 
 // ---------------------------------------------------------------- payloads
 
-// A Codex seat's rollout and the payloads naming it, shaped as Codex 0.156.1 hands them (dctr-seat.codex.selftest.mjs).
+// Written by hand: a Codex seat's rollout path and the payloads naming it, shaped as Codex 0.156.1 hands them
+// (dctr-seat.codex.selftest.mjs), and Claude Code payloads in the shape it hands them.
 const SEAT_ROLLOUT = '/home/u/.codex/sessions/2026/09/28/rollout-2026-09-28T13-01-37-01a0e81b-4af7-7330-a113-bad47ba77c3e.jsonl'
 const PARENT_ROLLOUT = '/home/u/.codex/sessions/2026/09/28/rollout-2026-09-28T13-00-02-01a0e81a-0000-7000-8000-000000000000.jsonl'
 const AGENT = '01a0e81b-4af7-7330-a113-bad47ba77c3e'
@@ -50,7 +53,7 @@ const SEAT_PATH = [
   ['a Codex SubagentStart', CODEX_START, SEAT_ROLLOUT],
   ['a Codex SubagentStop, read from agent_transcript_path', CODEX_STOP, SEAT_ROLLOUT],
   ['a Claude Code SubagentStart, derived from the parent', CLAUDE_START, '/home/u/.claude/projects/-proj/4a9392da-bd72-4f3f-9e18-76a56c437909/subagents/agent-ad1a7dbb0d453a08d.jsonl'],
-  ['a Claude Code SubagentStop with agent_transcript_path', { ...CLAUDE_START, agent_transcript_path: '/a.jsonl' }, '/a.jsonl'],
+  ['a Claude Code SubagentStop with agent_transcript_path', { ...CLAUDE_START, hook_event_name: 'SubagentStop', agent_transcript_path: '/a.jsonl' }, '/a.jsonl'],
   ['a Claude Code payload with no agent_id', { transcript_path: CLAUDE_T }, null],
   ['null', null, null],
 ]
@@ -81,15 +84,15 @@ const SESSIONS = [
   null,
 ]
 const SWEEP = [
-  ['pane w1:p1, new session NEW', SESSIONS, NEW, 'w1:p1', [OLD, 'two-markers']],
-  ['pane w1:p9, new session NEW', SESSIONS, NEW, 'w1:p9', ['another-pane']],
-  ['pane w1:p1, new session OLD', SESSIONS, OLD, 'w1:p1', ['two-markers', NEW]],
-  ['no pane', SESSIONS, NEW, undefined, []],
-  ['an empty pane id', SESSIONS, NEW, '', []],
-  ['no session list', undefined, NEW, 'w1:p1', []],
+  ['the seven sessions, pane w1:p1, new session NEW', SESSIONS, NEW, 'w1:p1', [OLD, 'two-markers']],
+  ['the seven sessions, pane w1:p9, new session NEW', SESSIONS, NEW, 'w1:p9', ['another-pane']],
+  ['the seven sessions, pane w1:p1, new session OLD', SESSIONS, OLD, 'w1:p1', ['two-markers', NEW]],
+  ['the seven sessions, no pane', SESSIONS, NEW, undefined, []],
+  ['the seven sessions, an empty pane id', SESSIONS, NEW, '', []],
+  ['no session list, pane w1:p1', undefined, NEW, 'w1:p1', []],
 ]
 for (const [name, sessions, id, pane, want] of table('SWEEP', SWEEP)) {
-  test(`clearSweepTargets over the seven sessions, ${name}: ${show(want)}`, () => assert.deepEqual(clearSweepTargets(sessions, id, pane), want))
+  test(`clearSweepTargets, ${name}: ${show(want)}`, () => assert.deepEqual(clearSweepTargets(sessions, id, pane), want))
 }
 
 // ---------------------------------------------------------------- the shell's environment
@@ -266,7 +269,7 @@ const TURN_STATE = [
   ['TUI_TURN', text(F.TUI_TURN), { ended: true, error: null, lastMessage: 'alpha' }],
   ['TUI_TURN cut before its end', text(F.TUI_TURN.slice(0, 12)), { ended: false, error: null, lastMessage: null }],
   ['API_ERROR', text(F.API_ERROR), { ended: true, error: 'internal_server_error', lastMessage: null }],
-  ['API_ERROR then TUI_NEXT\'s new prompt', text(F.API_ERROR, F.TUI_NEXT), { ended: true, error: null, lastMessage: J(F.TUI_NEXT.at(-1)).payload.last_agent_message }],
+  ['API_ERROR then TUI_NEXT\'s whole turn', text(F.API_ERROR, F.TUI_NEXT), { ended: true, error: null, lastMessage: J(F.TUI_NEXT.at(-1)).payload.last_agent_message }],
   ['API_ERROR then TUI_NEXT cut after its prompt', text(F.API_ERROR, F.TUI_NEXT.slice(0, 4)), { ended: false, error: null, lastMessage: null }],
   ['RESUME_ABORTED', text(F.RESUME_ABORTED), { ended: true, error: null, lastMessage: null }],
   ['TUI_TURN with the ready line', text(readyTurn), { ended: true, error: null, lastMessage: 'handed off\nauto-cycle: ready' }],
@@ -285,13 +288,14 @@ const ERRORS = [
   ['an empty object', {}, 'unknown'],
 ]
 for (const [name, err, want] of table('ERRORS', ERRORS)) {
-  test(`codexTurnState: a task_complete whose error is ${name} reads error ${show(want)}`, () => assert.equal(codexTurnState(errored(err)).error, want))
+  test(`codexTurnState: TUI_TURN ending in a task_complete whose error is ${name} is ended, error ${show(want)}, last message alpha`, () =>
+    assert.deepEqual(codexTurnState(errored(err)), { ended: true, error: want, lastMessage: 'alpha' }))
 }
 
 const WATCHED = [
-  ['TUI_TURN from its third line', text(F.TUI_TURN.slice(3)), { ended: true, newTurn: false }],
-  ['TUI_TURN lines 3 to 9, before its end', text(F.TUI_TURN.slice(3, 10)), { ended: false, newTurn: false }],
-  ['TUI_TURN then TUI_COMPACT\'s task_started', text(F.TUI_TURN.slice(3), F.TUI_COMPACT), { ended: true, newTurn: true }],
+  ['TUI_TURN without its first three lines', text(F.TUI_TURN.slice(3)), { ended: true, newTurn: false }],
+  ['TUI_TURN lines 4 to 10, before its end', text(F.TUI_TURN.slice(3, 10)), { ended: false, newTurn: false }],
+  ['TUI_TURN without its first three lines, then TUI_COMPACT\'s task_started alone', text(F.TUI_TURN.slice(3), F.TUI_COMPACT[0]), { ended: true, newTurn: true }],
   ['RESUME_ABORTED, ended by turn_aborted', text(F.RESUME_ABORTED), { ended: true, newTurn: false }],
   ['TUI_TURN whole, its task_started before the end', text(F.TUI_TURN), { ended: true, newTurn: false }],
   ['no read', null, { ended: false, newTurn: false }],
@@ -308,7 +312,7 @@ const CAPS = [['BYPASS', F.PROC_BYPASS], ['WS', F.PROC_WS]].flatMap(([post, caps
 const codexOf = (c) => c.listing.procs.find((p) => /\/bin\/codex$/.test(p.argv0) && p.argv0.split('/').at(-1) === 'codex')
 // The processes carrying a CODEX_SESSION_ID, in pid order; codexBackground's pids are compared in that order too.
 const workOf = (c) => c.listing.procs.filter((p) => p.session).map((p) => p.pid).sort((a, b) => a - b)
-const sorted = (r) => ({ ...r, pids: [...r.pids].sort((a, b) => a - b) })
+const sorted = (r) => { assert.ok(Array.isArray(r.pids), 'pids is not an array'); return { ...r, pids: [...r.pids].sort((a, b) => a - b) } }
 for (const [name, c] of table('CAPS', CAPS)) {
   const pid = codexOf(c).pid
   test(`codexAncestor: ${name} from the hook's pid is the native codex binary, pid ${pid}`, () => assert.deepEqual(codexAncestor(c.listing, c.self), { pid, start: null }))
@@ -336,30 +340,31 @@ for (const [name, listing, pid, want] of table('ANCESTOR', ANCESTOR)) {
   test(`codexAncestor: ${name} is ${show(want)}`, () => assert.deepEqual(codexAncestor(listing, pid), want))
 }
 
-// Derived from PROC_BYPASS.TTY: the Codex process's start set to 777; the loop a zombie; the loop's environment
+// Derived from PROC_BYPASS.TTY: the Codex process's start set to 777, then to a later 778; the loop a zombie; the loop's environment
 // unreadable, then only its second process's; the loop reparented to pid 1.
 const started = edit(L, (p) => (p.pid === C.pid ? { ...p, start: 777 } : null))
+const later = edit(L, (p) => (p.pid === C.pid ? { ...p, start: 778 } : null))
 const zombie = edit(L, (p) => (LOOP.includes(p.pid) ? { ...p, state: 'Z' } : null))
 const blind = edit(L, (p) => (LOOP.includes(p.pid) ? { ...p, session: null } : null))
 const halfBlind = edit(L, (p) => (p.pid === LOOP[1] ? { ...p, session: null } : null))
 const detached = edit(L, (p) => (LOOP.includes(p.pid) ? { ...p, ppid: 1 } : null))
 const unknown = (why) => ({ running: true, unknown: why, pids: [] })
 const BACKGROUND = [
-  ['no listing', undefined, C, unknown('no process listing')],
-  ['a listing that failed', { error: '/proc could not be read (ENOENT)' }, C, unknown('/proc could not be read (ENOENT)')],
-  ['no Codex process', L, null, unknown('no Codex process above the hook')],
-  ['a Codex pid not in the listing', L, { pid: 999999999, start: null }, unknown('the Codex process is gone')],
-  ['the Codex process at the start it was found with', started, { ...C, start: 777 }, { running: true, unknown: null, pids: LOOP }],
-  ['the Codex process found with no start, the listing knowing one', started, C, { running: true, unknown: null, pids: LOOP }],
-  ['the Codex pid reused by a later start', started, { ...C, start: 778 }, unknown('the Codex process is gone')],
-  ['a found start beside a listing with none', L, { ...C, start: 778 }, { running: true, unknown: null, pids: LOOP }],
-  ['the loop a zombie', zombie, C, { running: false, unknown: null, pids: [] }],
-  ['the loop\'s environment unreadable', blind, C, unknown(`the environment of process ${LOOP[0]} could not be read`)],
-  ['one loop process readable beside one unreadable', halfBlind, C, { running: true, unknown: null, pids: [LOOP[0]] }],
-  ['the loop reparented to pid 1', detached, C, { running: false, unknown: null, pids: [] }],
+  ['no listing, the TTY Codex', undefined, C, unknown('no process listing')],
+  ['a listing that failed, the TTY Codex', { error: '/proc could not be read (ENOENT)' }, C, unknown('/proc could not be read (ENOENT)')],
+  ['PROC_BYPASS.TTY, no Codex process', L, null, unknown('no Codex process above the hook')],
+  ['PROC_BYPASS.TTY, a Codex pid not in the listing', L, { pid: 999999999, start: null }, unknown('the Codex process is gone')],
+  ['PROC_BYPASS.TTY, the Codex process at the start it was found with', started, { ...C, start: 777 }, { running: true, unknown: null, pids: LOOP }],
+  ['PROC_BYPASS.TTY, the Codex process found with no start, the listing knowing one', started, C, { running: true, unknown: null, pids: LOOP }],
+  ['PROC_BYPASS.TTY, the Codex pid reused by a later process, found at start 777, listed at 778', later, { ...C, start: 777 }, unknown('the Codex process is gone')],
+  ['PROC_BYPASS.TTY, a found start beside a listing with none', L, { ...C, start: 778 }, { running: true, unknown: null, pids: LOOP }],
+  ['PROC_BYPASS.TTY, the loop a zombie', zombie, C, { running: false, unknown: null, pids: [] }],
+  ['PROC_BYPASS.TTY, the loop\'s environment unreadable', blind, C, unknown(`the environment of process ${LOOP[0]} could not be read`)],
+  ['PROC_BYPASS.TTY, one loop process readable beside one unreadable', halfBlind, C, { running: true, unknown: null, pids: [LOOP[0]] }],
+  ['PROC_BYPASS.TTY, the loop reparented to pid 1', detached, C, { running: false, unknown: null, pids: [] }],
 ]
 for (const [name, listing, codex, want] of table('BACKGROUND', BACKGROUND)) {
-  test(`codexBackground on PROC_BYPASS.TTY, ${name}: ${show(want)}`, () => assert.deepEqual(sorted(codexBackground(listing, codex)), want))
+  test(`codexBackground, ${name}: ${show(want)}`, () => assert.deepEqual(sorted(codexBackground(listing, codex)), want))
 }
 
 // Standards R4-N2. Derived: a bypass capture with an inherited CODEX_SESSION_ID ('outer') on the hook, Codex and
@@ -398,6 +403,7 @@ const OBSERVATIONS = [
   ['B5 run 1\'s cell reporting running forever, herdr done, no work', [F.CELL_RUNNING, F.CELL_DONE], 'done', NOBG, obsOf({ idle: true })],
   ['B5 run 1\'s cell, herdr done, the tty loop running', [F.CELL_RUNNING, F.CELL_DONE], 'done', LIVE, obsOf({ backgroundRunning: true })],
   ['BG_RUNNING, herdr done, no work', F.BG_RUNNING, 'done', NOBG, obsOf({ idle: true })],
+  ['TUI_TURN, herdr done, PROC_BYPASS.IDLE with the inherited id outer on the hook and Codex\'s helpers', F.TUI_TURN, 'done', { ...procsOf(F.PROC_BYPASS.IDLE), listing: inherit(F.PROC_BYPASS.IDLE), inherited: 'outer' }, obsOf({ idle: true })],
   ['TUI_TURN, herdr done, no procs', F.TUI_TURN, 'done', undefined, obsOf({ backgroundRunning: true, backgroundUnknown: 'no process listing' })],
 ]
 for (const [name, t, status, procs, want] of table('OBSERVATIONS', OBSERVATIONS)) {
@@ -491,6 +497,21 @@ test('fixture proof: each of the fourteen P-PROC captures holds one native codex
 test('fixture proof: PROC_BYPASS.TTY holds two processes carrying the session id, children in the tree, and IDLE none', () =>
   assert.deepEqual([LOOP.length, F.PROC_BYPASS.TTY.listing.procs.filter((p) => p.session === ISID).length, workOf(F.PROC_BYPASS.IDLE)], [2, 2, []]))
 test('fixture proof: PROC_WS.TTY holds a codex-linux-sandbox process', () => assert.equal(inner.argv0, 'codex-linux-sandbox'))
-test('fixture proof: the 0.160.0 panes show the composer placeholder on their last › line, the draft pane a draft and the blank read nothing', () =>
-  assert.deepEqual([F.PANE_0160_BEFORE.includes('› Ask Codex to do anything'), F.PANE_0160_CLEARED.includes('› Ask Codex to do anything'),
-    F.PANE_0160_DRAFT.includes('› Ask Codex to do anything'), F.PANE_0160_BLANK, /\n\s*›\s*\n\s+\S/.test(F.PANE_0160_DRAFT_BLANKFIRST)], [true, true, false, '', true]))
+// The pane's last line opening with ›, read without the unit.
+const lastPrompt = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('›')).at(-1) ?? null
+test('fixture proof: the 0.156.1 and 0.160.0 panes the composer rows use end on the placeholder line, PANE_0160_DRAFT on its draft, PANE_0160_BLANK is empty and INTERRUPTED_LINE holds no ›', () =>
+  assert.deepEqual([F.NARROW_BEFORE, F.NARROW_AFTER, F.NARROW_R18, F.CLEAR_SCREEN, F.PANE_0160_BEFORE, F.PANE_0160_CLEARED, F.PANE_0160_DRAFT].map(lastPrompt).concat([F.PANE_0160_BLANK, F.INTERRUPTED_LINE.includes('›')]),
+    [...Array(6).fill('› Ask Codex to do anything'), '› draft text typed after clear, not', '', false]))
+test('fixture proof: PANE_0160_DRAFT_BLANKFIRST ends on a bare › with the draft on the indented line below it', () =>
+  assert.match(F.PANE_0160_DRAFT_BLANKFIRST, /\n\s*›\s*\n\s+\S[^\n]*\n[\s\S]*$/))
+test('fixture proof: SS_CLEAR, SS_COMPACT and SS_STARTUP are main-session SessionStart payloads with sources clear, compact and startup, and they and POST_MAIN name rollout- files', () =>
+  assert.deepEqual([F.SS_CLEAR, F.SS_COMPACT, F.SS_STARTUP, F.POST_MAIN].map((p) => [p.hook_event_name, p.source, 'agent_id' in p, p.transcript_path.split('/').at(-1).startsWith('rollout-')]),
+    [['SessionStart', 'clear', false, true], ['SessionStart', 'compact', false, true], ['SessionStart', 'startup', false, true], ['PostToolUse', undefined, false, true]]))
+// The last task_started, typed user message or turn end of a rollout, read without the unit.
+const lastBoundary = (lines) => lines.map(J).filter((e) => ['task_started', 'task_complete', 'turn_aborted'].includes(e.payload?.type) || (e.payload?.role === 'user' && kinds(e)?.includes('user.text'))).at(-1)
+test('fixture proof: CELL_RUNNING then CELL_DONE, BG_RUNNING and TUI_NEXT each end their last turn on a task_complete with no error whose last message is not the ready line', () => {
+  const ends = [[...F.CELL_RUNNING, ...F.CELL_DONE], F.BG_RUNNING, F.TUI_NEXT].map(lastBoundary)
+  assert.deepEqual(ends.map((e) => [e.payload.type, e.payload.error ?? null, /auto-cycle: ready\s*$/.test(e.payload.last_agent_message ?? '')]), Array(3).fill(['task_complete', null, false]))
+})
+test('fixture proof: CELL_RUNNING holds the cell output reporting Script running', () => assert.ok(F.CELL_RUNNING.some((l) => /Script running/.test(l))))
+test('fixture proof: TUI_NEXT ends on task_complete beta', () => assert.equal(J(F.TUI_NEXT.at(-1)).payload.last_agent_message, 'beta'))
