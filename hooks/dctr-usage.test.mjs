@@ -105,15 +105,20 @@ test('readUsage on host codex reads the later of two token_count events (T2, 432
 // The orchestrate selftest's capacity fixture shape: 4 input tokens, the rest cache creation, cache reads explicitly zero.
 const creationOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: 4, cache_creation_input_tokens: n - 4, cache_read_input_tokens: 0, output_tokens: 10 } } })
 
-// The orchestrate selftest's lead ahead of each first reading: a user line, a 30000-token sidechain entry, an assistant
-// entry whose usage is `{ input_tokens: 0 }` alone, and a truncated line.
-const LEAD = [user('q'), entry(30000, 's', { side: true }), JSON.stringify({ type: 'assistant', uuid: 'z', message: { usage: { input_tokens: 0 } } }), '{"type":"assis']
+// The orchestrate selftest's lead ahead of each first reading: a user line, a 30000-token sidechain entry in its shape
+// (4 input tokens, the rest cache creation, zero cache reads), an assistant entry whose usage is `{ input_tokens: 0 }`
+// alone, and a truncated line.
+const LEAD = [user('q'), JSON.stringify({ ...JSON.parse(creationOnly(30000, 's')), isSidechain: true }), JSON.stringify({ type: 'assistant', uuid: 'z', message: { usage: { input_tokens: 0 } } }), '{"type":"assis']
 const inputOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: n } } })
 
-test('firstUsage reads the first main-thread reading, 94999 before 100000 and 100000 before 94999, after the orchestrate lead (a sidechain entry, an input_tokens: 0 entry, a truncated line), for entries with cache reads, with 4 input tokens and the rest cache creation, and with input_tokens alone', () => {
-  for (const make of [entry, creationOnly, inputOnly]) {
-    assert.equal(firstUsage(lines(...LEAD, make(94999, 'a'), make(100000, 'b'))).used, 94999, make.name)
-    assert.equal(firstUsage(lines(...LEAD, make(100000, 'a'), make(94999, 'b'))).used, 100000, make.name)
+test('firstUsage reads the first main-thread reading, 94999 before 100000 and 100000 before 94999, with no lead and after the four-line orchestrate lead (a zero-cache-read sidechain entry, an input_tokens: 0 entry, a truncated line), for entries with cache reads, with 4 input tokens and the rest cache creation, and with input_tokens alone; the lead alone is unparseable', () => {
+  assert.equal(LEAD.length, 4)
+  assert.deepEqual(firstUsage(lines(...LEAD)), { unknown: 'unparseable' })
+  for (const lead of [[], LEAD]) {
+    for (const make of [entry, creationOnly, inputOnly]) {
+      assert.equal(firstUsage(lines(...lead, make(94999, 'a'), make(100000, 'b'))).used, 94999, `${make.name} lead ${lead.length}`)
+      assert.equal(firstUsage(lines(...lead, make(100000, 'a'), make(94999, 'b'))).used, 100000, `${make.name} lead ${lead.length}`)
+    }
   }
 })
 
@@ -342,11 +347,13 @@ test('gaugeContext without warn is the facts line alone, and empty with no facts
   assert.equal(gaugeContext({}), '')
 })
 
-test('gaugeContext with a 3000-character fact cuts the fact and keeps the 130000-token warning whole, to exactly GAUGE_MAX characters: the warning, the facts label, the head of the fact and an ellipsis; and cuts a 3000-character facts-only text to exactly GAUGE_MAX ending in an ellipsis', () => {
-  const long = gaugeContext({ warn: true, used: 130000, window: W, tier: 120000, tierText: '120000', facts: ['y'.repeat(3000)] })
-  const head = gaugeContext({ warn: true, used: 130000, window: W, tier: 120000, tierText: '120000' })
+test('gaugeContext with a 3000-character fact (1500 p then 1500 s) keeps the 130000-token warning whole, both ready-line sentences included, and cuts to exactly GAUGE_MAX characters: the warning, the facts label, the head of the fact (p only) and an ellipsis; and cuts a 3000-character facts-only text to exactly GAUGE_MAX ending in an ellipsis', () => {
+  const fact = 'p'.repeat(1500) + 's'.repeat(1500)
+  const long = gaugeContext({ warn: true, used: 130000, window: W, tier: 120000, tierText: '120000', facts: [fact] })
+  const head = ['doctrine gauge: this session has used 130000 tokens of a 200000-token context window (65%), reaching the auto-cycle tier 120000.', ...ACTIONS].join(' ')
+  assert.ok(head.includes('`- auto-cycle: ready` is appended') && head.includes('`auto-cycle: ready` as the last line'))
+  assert.equal(long, `${head} doctrine gauge facts: ${'p'.repeat(GAUGE_MAX - head.length - 24)}…`)
   assert.equal(long.length, GAUGE_MAX)
-  assert.equal(long, `${head} doctrine gauge facts: ${'y'.repeat(GAUGE_MAX - head.length - 24)}…`)
   const factsOnly = gaugeContext({ facts: ['y'.repeat(3000)] })
   assert.equal(factsOnly, `doctrine gauge facts: ${'y'.repeat(3000)}.`.slice(0, GAUGE_MAX - 1) + '…')
 })
