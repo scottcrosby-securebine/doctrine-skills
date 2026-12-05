@@ -40,6 +40,9 @@ const RUNS = {
   silentMidLine: { code: 1, out: 'xFAIL  b\n' },
   silentNoOut: { code: 2 },
   silentFailure: { code: 1, out: 'FAILURE loading fixture\n' },
+  noticedOneSpace: { code: 1, out: 'FAIL x\n' },
+  silentBareFail: { code: 1, out: 'FAIL\n' },
+  silentTab: { code: 1, out: '\tFAIL x\n' },
   killed: { code: null, signal: 'SIGKILL', out: 'PASS  a\nFAIL  b\n' },
   killedSilent: { code: null, signal: 'SIGKILL', out: '' },
   unspawned: { code: 'ENOENT', out: '' },
@@ -47,7 +50,7 @@ const RUNS = {
 }
 const WANT = {
   clean: 'clean', cleanWithFail: 'clean', noticed: 'noticed', noticedExit2: 'noticed', noticedIndented: 'noticed', silent: 'silent',
-  silentMidLine: 'silent', silentNoOut: 'silent', silentFailure: 'silent', killed: 'error', killedSilent: 'error', unspawned: 'error', eagain: 'error',
+  silentMidLine: 'silent', silentNoOut: 'silent', silentFailure: 'silent', noticedOneSpace: 'noticed', silentBareFail: 'silent', silentTab: 'silent', killed: 'error', killedSilent: 'error', unspawned: 'error', eagain: 'error',
 }
 // In-flight items for progressLine, read at NOW: two of different ages, oldest first, and a torn set.
 const NOW = 1_000_000
@@ -108,22 +111,26 @@ test('shardOf throws on each malformed spec: n zero, k equal to n, a k past n be
   for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.throws(() => shardOf(spec, len), /DCTR_SHARD/, name)
 })
 
-test('suiteOutcome: exit 0 is clean even with a FAIL line, a non-zero exit (1 or 2) with "FAIL " at a line start after any leading spaces is noticed, a non-zero exit with no such line (none, mid-line, or FAILURE) is silent, and a null code (signal, with or without output) or an errno string (ENOENT, EAGAIN) is error', () => {
+test('suiteOutcome: exit 0 is clean even with a FAIL line, a non-zero exit (1 or 2) with "FAIL " at a line start after any leading spaces is noticed, a non-zero exit with no such line (none, mid-line, FAILURE, a bare FAIL, or a tab before FAIL) is silent, and a null code (signal, with or without output) or an errno string (ENOENT, EAGAIN) is error', () => {
   for (const [name, run] of rows(RUNS)) assert.equal(suiteOutcome(run), WANT[name], name)
 })
 
-test('failLines returns each line starting "FAIL " after any leading spaces, trimmed, with the non-blank line under it (indented or not) as its detail, never a PASS or FAIL line (with or without leading spaces) or a whitespace-only line as detail, a FAIL line ending the output with no newline, and nothing for FAILURE lines, output with no FAIL line or none at all', () => {
+test('failLines returns each line starting "FAIL " after any leading spaces (not a bare FAIL or a tab), trimmed at both ends, with the one non-blank line under it (indented or not) as its detail, never a PASS or FAIL line (with or without leading spaces) or a whitespace-only line as detail, a FAIL line ending the output with no newline, and nothing for FAILURE lines, output with no FAIL line or none at all', () => {
   assert.deepEqual(failLines(RED), RED_LINES)
   assert.deepEqual(failLines(ADJ), ['FAIL  clause 4 — first', 'FAIL  clause 6 — second', 'FAIL  clause 7 — third'])
   assert.deepEqual(failLines(ADJ_INDENTED), ['FAIL  one', 'FAIL  two', 'FAIL  three'])
   assert.deepEqual(failLines('FAIL  one\nreason\n'), ['FAIL  one', 'reason'])
+  assert.deepEqual(failLines('FAIL x\nfirst\nsecond\n'), ['FAIL x', 'first'])
+  assert.deepEqual(failLines('  FAIL x  \n  reason  \n'), ['FAIL x', 'reason'])
+  assert.deepEqual(failLines('FAIL  a\nPASS b\n'), ['FAIL  a'])
+  assert.deepEqual(failLines('FAIL\n\tFAIL x\n'), [])
   assert.deepEqual(failLines('PASS  a\nFAIL  last'), ['FAIL  last'])
   assert.deepEqual(failLines('FAILURE loading fixture\n  FAILED twice\n'), [])
   assert.deepEqual(failLines('PASS  clause 1a — ok\nfailed to FAIL nothing\n'), [])
   assert.deepEqual(failLines(undefined), [])
 })
 
-test('baselineReport prints one FAIL line naming the suite it is given and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun, never a green one, every one of its own FAIL and detail lines behind "· alone:"', () => {
+test('baselineReport prints one FAIL line naming the suite it is given and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun, never a green one, every one of its own FAIL and detail lines behind "· alone:", the same output as the pool run included', () => {
   const red = { code: 1, out: RED }
   const dotted = RED_LINES.map((l) => `      · ${l}`)
   const head = (end) => `  FAIL baseline s.mjs — every suite must pass before any mutation means anything; ${end}:`
@@ -131,6 +138,7 @@ test('baselineReport prints one FAIL line naming the suite it is given and "gree
   assert.deepEqual(baselineReport('s.mjs', red, { code: 0, out: RED }), [head('green alone'), ...dotted])
   assert.deepEqual(baselineReport('s.mjs', red, { code: 1, out: SOLO }), [head('red again alone'), ...dotted,
     '      · alone: FAIL  clause solo — rerun only', '      · alone: detail solo', '      · alone: FAIL  clause solo2 — second', '      · alone: detail two'])
+  assert.deepEqual(baselineReport('s.mjs', red, red), [head('red again alone'), ...dotted, ...RED_LINES.map((l) => `      · alone: ${l}`)])
   assert.equal(baselineReport('seat.mjs', red, { code: 0, out: '' })[0], '  FAIL baseline seat.mjs — every suite must pass before any mutation means anything; green alone:')
   assert.deepEqual(baselineReport('s.mjs', red, { code: 'EAGAIN', out: '' }), [head('not rerun alone (EAGAIN)'), ...dotted])
   assert.deepEqual(baselineReport('s.mjs', red, { code: null, signal: 'SIGKILL', out: '' }), [head('not rerun alone (SIGKILL)'), ...dotted])
@@ -147,7 +155,7 @@ test('elapsedLabel prints whole seconds under a minute, whole minutes and zero-p
   for (const [ms, want] of rows(ELAPSED)) assert.equal(elapsedLabel('gate', Number(ms)), want, ms)
 })
 
-test('progressLine names the oldest of two items in flight with its elapsed time, from an array or a Map\'s values, each in either order, "none running" for an empty set, and skips null, unstarted and NaN-started entries', () => {
+test('progressLine names the oldest of two items in flight with its elapsed time, from an array or a Map\'s values, each in either order, "none running" for an empty set, and skips null, unstarted and NaN-started entries but not one started at 0', () => {
   const want = '  · 0/252 settled, 2 running, oldest 001 · 2m10s elapsed'
   assert.equal(progressLine(0, 252, TWO, NOW), want)
   assert.equal(progressLine(0, 252, [...TWO].reverse(), NOW), want)
@@ -156,6 +164,7 @@ test('progressLine names the oldest of two items in flight with its elapsed time
   assert.equal(progressLine(47, 252, [], NOW), '  · 47/252 settled, none running')
   assert.equal(progressLine(1, 3, TORN, NOW), '  · 1/3 settled, 1 running, oldest x · 1s elapsed')
   assert.equal(progressLine(1, 3, [null, { label: 'y' }], NOW), '  · 1/3 settled, none running')
+  assert.equal(progressLine(0, 1, [{ label: 'z', started: 0 }], 5000), '  · 0/1 settled, 1 running, oldest z · 5s elapsed')
 })
 
 test('mapPool over 7 items at limit 3, later items sleeping less, visits each item once with its own index and returns results in input order', async () => {
@@ -169,19 +178,20 @@ test('mapPool over 3 items at limit 3 starts all three, and released in the orde
   const gates = [], started = [], done = []
   const flush = () => new Promise((r) => setImmediate(r))
   const pool = mapPool(['a', 'b', 'c'], 3, (v, i) => { started.push(i); return new Promise((r) => { gates[i] = r }).then(() => { done.push(i); return v }) })
-  await flush()
+  for (let t = 0; t < 20 && started.length < 3; t++) await flush()
   assert.deepEqual(started, [0, 1, 2])
   for (const i of [2, 0, 1]) { gates[i](); await flush() }
   assert.deepEqual(done, [2, 0, 1])
   assert.deepEqual(await pool, ['a', 'b', 'c'])
 })
 
-test('mapPool returns results in input order when they do not ascend, and falsy results as fn returns them: [3,1,2] → [3,1,2], and fn mapping [\'x\',\'y\',\'z\'] to 0, false and \'\' → [0,false,\'\']', async () => {
+test('mapPool returns results in input order when they do not ascend, and falsy results as fn returns them: [3,1,2] → [3,1,2], and fn mapping [\'x\',\'y\',\'z\'] to 0, false and \'\' → [0,false,\'\'], and [\'x\',\'y\'] to null and undefined → [null,undefined]', async () => {
   assert.deepEqual(await mapPool([3, 1, 2], 2, async (v) => v), [3, 1, 2])
   assert.deepEqual(await mapPool(['x', 'y', 'z'], 2, async (v, i) => [0, false, ''][i]), [0, false, ''])
+  assert.deepEqual(await mapPool(['x', 'y'], 2, async (v, i) => [null, undefined][i]), [null, undefined])
 })
 
-test('mapPool over 12 items runs at most 4 at once at limit 4 and more than 1, and exactly 1 at once at limit 1 and at limit NaN', async () => {
+test('mapPool over 12 items runs at most 4 at once at limit 4 and at most 3 at limit 3, more than 1 at each, and exactly 1 at once at limit 1 and at limit NaN', async () => {
   const peakAt = async (limit) => {
     let active = 0, peak = 0
     await mapPool(Array.from({ length: 12 }, (_, i) => i), limit, async () => { active += 1; peak = Math.max(peak, active); await sleep(5); active -= 1 })
@@ -189,6 +199,8 @@ test('mapPool over 12 items runs at most 4 at once at limit 4 and more than 1, a
   }
   const four = await peakAt(4)
   assert.ok(four <= 4 && four > 1, `peak ${four} at limit 4`)
+  const three = await peakAt(3)
+  assert.ok(three <= 3 && three > 1, `peak ${three} at limit 3`)
   assert.equal(await peakAt(1), 1)
   assert.equal(await peakAt(NaN), 1)
 })
@@ -201,7 +213,7 @@ test('mapPool on an empty list returns [] and calls fn zero times', async () => 
 
 test('mapPool rejects with the very error object fn rejects with: one item at limit 2 throwing Error("job failed") with code EJOB', async () => {
   const err = Object.assign(new Error('job failed'), { code: 'EJOB' })
-  await assert.rejects(mapPool([1], 2, async () => { throw err }), (e) => e === err)
+  await assert.rejects(mapPool([1], 2, async () => { throw err }), (e) => e === err && e.code === 'EJOB')
 })
 
 test('mapPool at limit NaN, undefined, Infinity or 0 runs every item of [1,2,3] and returns [1,2,3]', async () => {
@@ -222,8 +234,9 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   assert.ok(next.some((n) => /^PASS /.test(n)) && next.some((n) => /^FAIL /.test(n)))
   const ai = ADJ_INDENTED.split('\n')
   assert.ok(/^FAIL /.test(ai[0]) && /^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && /^FAIL /.test(ai[3]) && ai[4].length > 0 && ai[4].trim() === '')
-  const solo = SOLO.split('\n')
-  assert.equal(solo.filter((l) => /^FAIL /.test(l)).length, 2)
+  const solo = SOLO.split('\n'), soloAt = solo.flatMap((l, i) => (/^FAIL /.test(l) ? [i] : []))
+  assert.equal(soloAt.length, 2)
+  for (const i of soloAt) assert.ok(solo[i + 1]?.trim() && !/^ *(PASS|FAIL) /.test(solo[i + 1]), solo[i + 1])
   for (const l of solo.filter(Boolean)) assert.ok(!RED.includes(l.trim()), l)
   assert.equal(N, 1417)
   // Each malformed shard row carries the defect its name gives, read off its own text.
@@ -232,8 +245,8 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   const DEFECT = {
     'n zero': (s) => s.split('/')[1] === '0',
     'k equal to n': (s) => s.split('/')[0] === s.split('/')[1],
-    'a k past n beside a valid one': (s) => { const p = parse(s); return !!p && p.ks.some((k) => k > p.n) && p.ks.some((k) => k < p.n) },
-    'a repeated k': (s) => { const p = parse(s); return !!p && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) },
+    'a k past n beside a valid one': (s, len) => { const p = parse(s); return !!p && len > 0 && new Set(p.ks).size === p.ks.length && p.ks.some((k) => k > p.n) && p.ks.some((k) => k < p.n) },
+    'a repeated k': (s, len) => { const p = parse(s); return !!p && len > 0 && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) },
     'no slash': (s) => !s.includes('/'),
     'a letter': (s) => /[a-z]/i.test(s),
     'two slashes': (s) => s.split('/').length === 3,
@@ -241,8 +254,8 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'a fractional n': (s) => /\/\d+\.\d+$/.test(s),
     'an empty k': (s) => s.split('/')[0].split(',').includes(''),
     'a space': (s) => s.includes(' '),
-    'a k equal to n beside a valid one': (s) => { const p = parse(s); return !!p && p.ks.includes(p.n) && p.ks.some((k) => k < p.n) },
-    'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
+    'a k equal to n beside a valid one': (s, len) => { const p = parse(s); return !!p && len === 6 && new Set(p.ks).size === p.ks.length && p.ks.includes(p.n) && p.ks.some((k) => k < p.n && k < len) },
+    'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && new Set(p.ks).size === p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
   }
   assert.deepEqual(Object.keys(DEFECT).sort(), Object.keys(BAD_SHARDS).sort())
   for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(DEFECT[name](spec, len), name)
@@ -258,6 +271,9 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     silentMidLine: (r) => r.code === 1 && r.out.includes('FAIL ') && !atStart(r.out),
     silentNoOut: (r) => r.code === 2 && r.out === undefined,
     silentFailure: (r) => r.code === 1 && /^FAILURE /m.test(r.out) && !atStart(r.out),
+    noticedOneSpace: (r) => r.code === 1 && /^FAIL [^ ]/m.test(r.out),
+    silentBareFail: (r) => r.code === 1 && /^FAIL$/m.test(r.out) && !atStart(r.out),
+    silentTab: (r) => r.code === 1 && /^\tFAIL /m.test(r.out) && !atStart(r.out),
     killed: (r) => r.code === null && r.signal === 'SIGKILL' && atStart(r.out),
     killedSilent: (r) => r.code === null && r.signal === 'SIGKILL' && r.out === '',
     unspawned: (r) => r.code === 'ENOENT' && r.signal === undefined,
