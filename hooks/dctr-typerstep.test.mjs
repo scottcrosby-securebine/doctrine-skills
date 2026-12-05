@@ -6,6 +6,7 @@
 // does not reach, to pin which check comes first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
 import { typedAfter, userTyped, entryText, transcriptEntries, TYPER_TIMES, typerStep } from './dctr-typerstep.mjs'
 import { TUI_TURN } from './dctr-codex.fixtures.mjs'
 
@@ -181,9 +182,9 @@ const STEPS = [
   ['Claude, clear stage: a line mid-write for 0 ms', CLEAR, { midWrite: 0 }, MIDWRITE],
   ['Claude, clear stage: a line mid-write for 149 ms of a 150 ms idle grace', CLEAR, { midWrite: 149 }, MIDWRITE],
   ['Claude, clear stage: a line mid-write for 150 ms', CLEAR, { midWrite: 150 }, UNREAD],
-  ['Claude, clear stage: a line mid-write on a pane whose lookup failed', CLEAR, { midWrite: 0, pane: { error: 'x' } }, MIDWRITE],
+  ['Claude, clear stage: a line mid-write on a pane whose lookup failed', CLEAR, { midWrite: 0, pane: { error: true } }, MIDWRITE],
   ['Claude, clear stage: another claim held on the pane', CLEAR, { otherClaim: true }, wait('another claim on the pane is held')],
-  ['Claude, clear stage: another claim held and a failed pane lookup', CLEAR, { otherClaim: true, pane: { error: 'x' } }, wait('another claim on the pane is held')],
+  ['Claude, clear stage: another claim held and a failed pane lookup', CLEAR, { otherClaim: true, pane: { error: true } }, wait('another claim on the pane is held')],
   ['Claude, clear stage: a failed pane lookup', CLEAR, { pane: { error: true } }, LOOKUP],
   ['Claude, clear stage: no pane reading', CLEAR, { pane: null }, LOOKUP],
   ['Claude, clear stage: a reading with no session', CLEAR, { pane: { status: 'idle', focused: false } }, LOOKUP],
@@ -293,6 +294,7 @@ const STEPS = [
   ['Codex, confirm stage: a first turn', CXCONFIRM, { firstTurn: true }, CONFIRMS],
   ['Codex, confirm stage: a resume turn interrupted before its first answer, inside the wait', CXCONFIRM, { aborted: true, waited: 100 }, R16],
   ['Codex, confirm stage: a resume turn interrupted before its first answer, past the wait', CXCONFIRM, { aborted: true, waited: 300 }, R16],
+  ['Codex, confirm stage: a first turn beside an interrupted turn', CXCONFIRM, { firstTurn: true, aborted: true }, CONFIRMS],
   ['Codex, confirm stage: no first turn at 299 ms', CXCONFIRM, { waited: 299 }, wait('waiting for the first turn')],
   ['Codex, confirm stage: no first turn at 300 ms, new rollout unread', CXCONFIRM, { waited: 300, typedNew: null, aborted: null }, UNREAD],
   ['Codex, confirm stage: no first turn at 300 ms after two resumes', CXCONFIRM, { waited: 300, resumes: 2 }, R15],
@@ -344,7 +346,7 @@ test('typerStep, a sweep of 192 Claude resume and confirm observations, checking
       if (r.code === 'R14' && pname !== 'another') bad.push(`R14 ${tag}`)
       if (r.code === 'R18' && pname !== 'old') bad.push(`R18 ${tag}`)
       if (rows(NO_READING).includes(pname) && r.code === 'R16') bad.push(`R16 ${tag}`)
-      if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && JSON.stringify(r) !== JSON.stringify(LOOKUP)) bad.push(`lookup ${tag}`)
+      if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && !isDeepStrictEqual(r, LOOKUP)) bad.push(`lookup ${tag}`)
     }
   assert.equal(n, 192)
   assert.deepEqual(bad, [])
