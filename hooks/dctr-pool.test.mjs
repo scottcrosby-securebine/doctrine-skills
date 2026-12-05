@@ -46,7 +46,7 @@ const TORN = [{ label: 'x', started: NOW - 1000 }, null, { label: 'y' }, { label
 const ELAPSED = {
   0: 'gate · 0s elapsed', [-1]: 'gate · 0s elapsed', [-61000]: 'gate · 0s elapsed', 999: 'gate · 0s elapsed', 5000: 'gate · 5s elapsed',
   59999: 'gate · 59s elapsed', 60000: 'gate · 1m00s elapsed', 65000: 'gate · 1m05s elapsed', 125000: 'gate · 2m05s elapsed',
-  3671000: 'gate · 61m11s elapsed',
+  90000: 'gate · 1m30s elapsed', 3671000: 'gate · 61m11s elapsed', 3599999: 'gate · 59m59s elapsed',
 }
 
 test('poolShortfall counts undefined slots and missing tail slots: 3 of [] , 1 of [1,undefined,3], 5 of new Array(5), 0 of [1,2,3] and of [0,false,\'\'], 0 for a surplus', () => {
@@ -102,7 +102,7 @@ test('failLines returns each FAIL line with the non-blank line under it as its d
   assert.deepEqual(failLines(undefined), [])
 })
 
-test('baselineReport prints one FAIL line naming the suite and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun behind "· alone:"', () => {
+test('baselineReport prints one FAIL line naming the suite and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun, never a green one, behind "· alone:"', () => {
   const red = { code: 1, out: RED }
   const dotted = RED_LINES.map((l) => `      · ${l}`), alone = RED_LINES.map((l) => `      · alone: ${l}`)
   const head = (end) => `  FAIL baseline s.mjs — every suite must pass before any mutation means anything; ${end}:`
@@ -110,6 +110,7 @@ test('baselineReport prints one FAIL line naming the suite and "green alone", "r
   assert.deepEqual(baselineReport('s.mjs', red, red), [head('red again alone'), ...dotted, ...alone])
   assert.deepEqual(baselineReport('s.mjs', red, { code: 'EAGAIN', out: '' }), [head('not rerun alone (EAGAIN)'), ...dotted])
   assert.deepEqual(baselineReport('s.mjs', red, { code: null, signal: 'SIGKILL', out: '' }), [head('not rerun alone (SIGKILL)'), ...dotted])
+  assert.deepEqual(baselineReport('s.mjs', red, { code: 0, out: RED }), [head('green alone'), ...dotted])
   for (const again of [{ code: 0, out: '' }, red, { code: 'EAGAIN', out: '' }]) {
     assert.equal(baselineReport('s.mjs', red, again).filter((l) => /^ *(FAIL|ok|ERROR) /.test(l)).length, 1)
   }
@@ -119,7 +120,7 @@ test('ELAPSED_MS is 10000', () => {
   assert.equal(ELAPSED_MS, 10000)
 })
 
-test('elapsedLabel prints whole seconds under a minute, zero-padded m and s from one minute, and 0s for 0 and negative ages: 999 → 0s, 59999 → 59s, 60000 → 1m00s, 65000 → 1m05s, 3671000 → 61m11s, -1 → 0s', () => {
+test('elapsedLabel prints whole seconds under a minute, zero-padded m and s from one minute, and 0s for 0 and negative ages: 999 → 0s, 59999 → 59s, 60000 → 1m00s, 65000 → 1m05s, 90000 → 1m30s, 3599999 → 59m59s, 3671000 → 61m11s, -1 → 0s', () => {
   for (const [ms, want] of rows(ELAPSED)) assert.equal(elapsedLabel('gate', Number(ms)), want, ms)
 })
 
@@ -186,5 +187,5 @@ test('the RED, ADJ, BAD_SHARDS, RUNS, TWO, TORN and ELAPSED fixtures, read witho
   assert.equal(TORN.filter((x) => x && Number.isFinite(x.started)).length, 1)
   assert.ok(TORN.includes(null) && TORN.some((x) => x && !('started' in x)) && TORN.some((x) => x && Number.isNaN(x.started)))
   const ages = Object.keys(ELAPSED).map(Number)
-  assert.ok(ages.some((a) => a < 0) && ages.some((a) => a >= 60000) && ages.some((a) => a >= 60000 && (a / 1000) % 60 < 10) && ages.some((a) => a < 60000 && a > 0))
+  assert.ok(ages.some((a) => a < 0) && ages.some((a) => a >= 60000) && ages.some((a) => a >= 60000 && (a / 1000) % 60 < 10) && ages.some((a) => a >= 60000 && Math.floor(a / 1000) % 60 >= 30) && ages.some((a) => Math.floor(a / 1000) % 60 === 59 && Math.floor(a / 60000) % 60 === 59) && ages.some((a) => a < 60000 && a > 0))
 })
