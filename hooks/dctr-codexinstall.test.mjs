@@ -9,7 +9,7 @@ import { CODEX_HOOKS, hookEventLabel, trustedHash, tomlLines, codexInstallPlan }
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 // A call that throws fails its test on an assertion, never on the thrown error.
-const ok = (f) => { try { return f() } catch (e) { assert.fail(`threw: ${typeof e?.message === 'string' ? e.message : typeof e}`) } }
+const ok = (f) => { try { return f() } catch { assert.fail('the call threw') } }
 
 // The reference hash: sha256 over an identity written out by hand with its keys in sorted order, independent of the
 // unit's serializer. Proved against Codex's own hashes in the first trustedHash test.
@@ -105,9 +105,11 @@ test("trustedHash of herdr's SessionStart group gives the hash Codex wrote for i
 })
 
 test('trustedHash of the live SessionStart group with matcher startup gives the hash Codex accepted; the same group without its matcher gives the reference hash of that command at timeout 10 with no matcher, not the accepted hash', () => {
-  assert.equal(ok(() => trustedHash(MATCHER_LIVE.event, MATCHER_LIVE.group)), MATCHER_LIVE.hash)
-  const want = ref('session_start', MATCHER_LIVE.group.hooks[0].command, 10)
-  const bare = ok(() => trustedHash(MATCHER_LIVE.event, { hooks: MATCHER_LIVE.group.hooks }))
+  // The expectation is fixed before either call, and each call gets its own copy of the group.
+  rows(MATCHER_LIVE)
+  const command = MATCHER_LIVE.group.hooks[0].command, want = ref('session_start', command, 10)
+  assert.equal(ok(() => trustedHash(MATCHER_LIVE.event, structuredClone(MATCHER_LIVE.group))), MATCHER_LIVE.hash)
+  const bare = ok(() => trustedHash(MATCHER_LIVE.event, { hooks: [{ type: 'command', timeout: 10, command }] }))
   assert.equal(bare, want)
   assert.notEqual(bare, MATCHER_LIVE.hash)
 })
@@ -251,7 +253,7 @@ const groups = () => {
 // The trust tables a home without herdr's group gets (its SessionStart keys start at 0), blank-line separated, for
 // every DOCTRINE row but those of the event `except`.
 const freshTables = (except) => DOCTRINE.filter(([ev]) => ev !== except)
-  .map(([, key, label, script, timeout, matcher]) => trustTable(key.replace(/^session_start:(\d)/, (_, n) => `session_start:${n - 1}`), ref(label, cmd(script), timeout, { matcher }))).join('\n')
+  .map(([, key, label, script, timeout, matcher]) => trustTable(key.replace(/^session_start:(\d)/, (_, n) => `session_start:${Number(n) - 1}`), ref(label, cmd(script), timeout, { matcher }))).join('\n')
 const NET_TABLE = '\n[sandbox_workspace_write]\nnetwork_access = true\n'
 const SEATS_TABLE = '\n[agents]\nmax_concurrent_threads_per_session = 8\n'
 // The whole config.toml a home with no hooks.json and config.toml `text` gets: the text, one blank line, the ten trust
@@ -429,9 +431,10 @@ test('codexInstallPlan refuses a trust entry written as a dotted key under [hook
   refuse(null, '[hooks]\nstate = { "x" = { trusted_hash = "sha256:00" } }\n', /config\.toml line 2 writes a hook trust entry/)
 })
 
-test('codexInstallPlan refuses a Stop trusted_hash written as a multi-line string, saying it spans several lines and naming the hash to set by hand', () => {
+test('codexInstallPlan refuses a Stop trusted_hash written as a multi-line string with the message: config.toml: hooks.state."<hooks.json>:stop:0:0".trusted_hash spans several lines; set it to the doctrine Stop hash by hand and re-run', () => {
   const text = `${trustTable('stop:0:0', '').replace('""', '"""\nsha256:0\n"""')}`
   // The fixture: the value is a multi-line string over three lines.
   assert.equal(text, `[hooks.state."${HJP}:stop:0:0"]\ntrusted_hash = """\nsha256:0\n"""\n`)
-  refuse(null, text, new RegExp(`spans several lines; set it to "${ref('stop', cmd('dctr-cycle.mjs'), 60)}" by hand and re-run`))
+  const message = `config.toml: hooks.state.${JSON.stringify(`${HJP}:stop:0:0`)}.trusted_hash spans several lines; set it to "${ref('stop', cmd('dctr-cycle.mjs'), 60)}" by hand and re-run`
+  assert.throws(() => codexInstallPlan({ hooksJson: null, configToml: text, hookDir: HD, hooksJsonPath: HJP }), { message })
 })
