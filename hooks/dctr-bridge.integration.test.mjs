@@ -147,6 +147,8 @@ test('40 bridge processes for race-a and race-bb writing at once, then one more 
       assert.equal(j?.session_id, id)
       assert.equal(j.used, 1000 + id.length)
       assert.equal(j.window, 200000)
+      assert.equal(j.pct, 8)
+      assert.equal(new Date(j.t).toISOString(), j.t)
       assert.deepEqual(fs.readdirSync(path.dirname(bridgeFile(id))).filter((f) => f.includes('.tmp')), [], id)
     }
   }
@@ -255,7 +257,7 @@ test('install over EXISTING with a copy whose bytes differ from the plugin file 
   assert.deepEqual(settingsOf(d), { ...EXISTING, statusLine: { ...EXISTING.statusLine, command: `node ${shQ(copyOf(d))} -- ${shQ(EXISTING.statusLine.command)}` } })
 })
 
-// Removes a session's bridge dir an earlier test wrote, so a replay's readBridge sees only its own run.
+// Removes a session's bridge dir an earlier test wrote, so a test's readBridge sees only its own run.
 const forget = (id) => fs.rmSync(path.join(tmp, `dctr-${id}`), { recursive: true, force: true })
 
 // Every key and string value in a parsed JSON value.
@@ -372,7 +374,7 @@ test('without the installer: EXISTING is a command statusLine with refreshInterv
   assert.equal(UNSUP.statusLine?.type, 'script')
 })
 
-// The clauses below run as one sequence in their original order (clause 2, then 1, then 3) on a temp dir of their own,
+// The clauses below run as one sequence in the order (clause 2, then 1, then 3) on a temp dir of their own,
 // each clause's state, files and values carried into the next. INNER, EXISTING, UNSUP, stdinFor, shQ and bridge are the
 // module-scope ones above. Where a command expands the hostile dir's backticks, b is first defined as a no-op shell
 // function, so nothing on the host PATH named b runs.
@@ -426,7 +428,7 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
     poll()
     await Promise.all(Array.from({ length: 40 }, (_, i) => race(i % 2 ? 'race-bb' : 'race-a')))
     racing = false
-    const complete = (id) => { try { const j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8')); return j.session_id === id && j.used === 1000 + id.length } catch { return false } }
+    const complete = (id) => { try { const j = JSON.parse(fs.readFileSync(bridgeFile(id), 'utf8')); return j.session_id === id && j.used === 1000 + id.length && j.window === 200000 && j.pct === 8 && typeof j.t === 'string' && new Date(j.t).toISOString() === j.t } catch { return false } }
     const ino = (id) => { try { return fs.statSync(bridgeFile(id)).ino } catch { return null } }
     const inoBefore = ino('race-a')
     await race('race-a')
@@ -519,8 +521,9 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
       assert.equal(rStale.status, 0)
       assert.ok(sameBytes(cCmd))
     })
-    await t.test('clause 2l — the text of the three settings.json files never names the plugin file the install ran from', () => {
+    await t.test('clause 2l — the text of the three settings.json files never names the plugin file the install ran from, plain or JSON-escaped', () => {
       assert.ok([cNone, cNoSl, cCmd].every((d) => !fs.readFileSync(path.join(d, 'settings.json'), 'utf8').includes(bridge)))
+      assert.ok([cNone, cNoSl, cCmd].every((d) => !fs.readFileSync(path.join(d, 'settings.json'), 'utf8').includes(JSON.stringify(bridge).slice(1, -1))))
     })
     const home = path.join(tmp, 'home'); fs.mkdirSync(home)
     const envNoCfg = { HOME: home }; const rHome = spawnSync('node', [bridge, 'install'], { env: (({ CLAUDE_CONFIG_DIR, ...e }) => ({ ...e, ...envNoCfg }))(env), encoding: 'utf8', timeout: LIMIT, killSignal: 'SIGKILL' })
@@ -584,8 +587,9 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
       assert.match(rUsage.stderr, /install/)
     })
     const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, '/c/b.mjs')
-    await t.test('clause 1g — installStatusLine does not wrap an already-wrapped command a second time', () => {
-      assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), JSON.stringify(once))
+    const onceText = JSON.stringify(once)
+    await t.test('clause 1g — with the copy path /c/b.mjs, given its own wrap of the command x, installStatusLine returns settings that stringify the same as that wrap did before the call', () => {
+      assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), onceText)
     })
 
     const raw = sh(INNER, '').stdout
@@ -602,10 +606,13 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
       assert.ok(unquoted.includes('line two'))
       assert.ok(sh(INNER, '{x').stdout.toString('latin1').includes('{'))
     })
-    await t.test('clause 3c — without the reader: the other-session fixture names session A at session B\'s path, and the truncated one is not JSON', () => {
+    await t.test('clause 3c — without the reader: the other-session fixture names session A at session B\'s path, and the truncated one still exists and is not JSON', () => {
       assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-B'), 'utf8')).session_id, 'sess-A')
       assert.ok(bridgeFile('sess-B').includes('dctr-sess-B'))
-      assert.ok((() => { try { JSON.parse(fs.readFileSync(bridgeFile('sess-C'), 'utf8')); return false } catch { return true } })())
+      const cFile = path.join(tmp, 'dctr-sess-C', 'bridge.json')
+      assert.ok(fs.existsSync(cFile))
+      const cText = fs.readFileSync(cFile, 'utf8')
+      assert.ok((() => { try { JSON.parse(cText); return false } catch { return true } })())
     })
     await t.test('clause 3d — without the installer: the command fixture has a statusline with refreshInterval, and the unsupported one a non-command type', () => {
       assert.equal(EXISTING.statusLine.type, 'command')
@@ -614,14 +621,16 @@ test('the passthrough, race, install, reader and fixture clauses run as one sequ
       assert.ok(fs.statSync(blocker).isFile())
     })
     const naive = sh(`b() { :; }; node "${copyOf(cHost)}" -- true`, stdinFor('naive-1'), { ...env, X: 'expanded' })
-    await t.test('clause 3f — without the installer: the hostile config dir exists as named, and a double-quoted path to it does not reach the copy', () => {
+    await t.test('clause 3f — without the installer: the hostile config dir exists as named, and a double-quoted path to it, with b a no-op shell function, exits with a non-zero code and writes no bridge dir for naive-1', () => {
       assert.ok(fs.existsSync(copyOf(cHost)))
       assert.ok(cHost.includes('$X'))
       assert.ok(cHost.includes('"'))
       assert.ok(cHost.includes('`'))
       assert.ok(cHost.includes(' '))
+      assert.equal(typeof naive.status, 'number')
       assert.notEqual(naive.status, 0)
       assert.equal(readBridge('naive-1'), null)
+      assert.equal(fs.existsSync(path.join(tmp, 'dctr-naive-1')), false)
     })
     const tornFile = path.join(tmp, 'torn.json'); fs.writeFileSync(tornFile, '{"ok":1}')
     const fd = fs.openSync(tornFile, 'w'); const between = fs.readFileSync(tornFile, 'utf8'); fs.closeSync(fd)

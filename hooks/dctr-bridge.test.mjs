@@ -132,6 +132,7 @@ test("installStatusLine returns the very settings object it was given for the co
   const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, COPY)
   assert.equal(once.statusLine.command, "node '/c/doctrine/dctr-bridge.mjs' -- 'x'")
   assert.equal(installStatusLine(once, COPY), once)
+  assert.equal(once.statusLine.command, "node '/c/doctrine/dctr-bridge.mjs' -- 'x'")
   for (const command of ["node '/c/doctrine/dctr-bridge.mjs'", "node '/c/doctrine/dctr-bridge.mjs' --"]) {
     const s = { statusLine: { type: 'command', command } }
     assert.equal(installStatusLine(s, COPY), s, command)
@@ -159,9 +160,10 @@ test("installStatusLine of UNSUP itself with the copy path /c/dctr-bridge.mjs th
   assert.match(threw.message, /script/)
 })
 
-test("installStatusLine with the copy path /c/b.mjs, given its own wrap of the command x, returns settings that stringify the same as that wrap", () => {
+test("installStatusLine with the copy path /c/b.mjs, given its own wrap of the command x, returns settings that stringify the same as that wrap did before the call", () => {
   const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, '/c/b.mjs')
-  assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), JSON.stringify(once))
+  const onceText = JSON.stringify(once)
+  assert.equal(JSON.stringify(installStatusLine(once, '/c/b.mjs')), onceText)
 })
 
 test('without installStatusLine: EXISTING is a command statusLine with refreshInterval 5 and padding 0, and UNSUP has type script', () => {
