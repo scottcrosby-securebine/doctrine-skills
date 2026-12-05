@@ -46,7 +46,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs', 'dctr-pane.sel
   'dctr-project.mjs', 'dctr-project.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-token.mjs', 'hooks.json',
   // dctr-record.mjs is read by dctr-project.mjs too (parseRecord), so without it every project suite dies on load.
   'dctr-record.mjs', 'dctr-restore.mjs', 'dctr-restore.selftest.mjs',
-  'dctr-gauge.mjs', 'dctr-gauge.selftest.mjs', 'dctr-bridge.mjs', 'dctr-bridge.selftest.mjs',
+  'dctr-gauge.mjs', 'dctr-gauge.selftest.mjs', 'dctr-bridge.mjs',
   'dctr-cycle.mjs', 'dctr-cycle.selftest.mjs', 'dctr-typer.mjs', 'dctr-typer.selftest.mjs',
   'dctr-seat.codex.selftest.mjs',
   // The Codex host (E10): the watcher the cycle hook spawns, the real-capture fixtures and the two Codex suites.
@@ -123,7 +123,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs', 'dctr-pane.sel
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-orchestrate.selftest.mjs', 'dctr-project.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-roundguard.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-bridge.selftest.mjs', 'dctr-doctor.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-guard.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-page.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-gate.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-pane.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-host.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-project.history.selftest.mjs', 'dctr-orchestrate.selftest.mjs', 'dctr-project.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-roundguard.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-doctor.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-guard.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-page.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-gate.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-pane.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-host.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -1471,35 +1471,35 @@ const MUTATIONS = [
     from: "      appendRecordLine(recordPath, line)\n",
     to: "" },
   { name: "the bridge reader returns another session's file (E8-D23)", file: "dctr-bridge.mjs",
-    clause: "clause 1a",
+    clause: "clause 1a", test: 'readBridge returns the record at sess-A\'s path naming sess-A, and null at sess-B\'s path holding a record naming sess-A',
     from: "    return r && r.session_id === sessionId ? r : null",
     to: "    return r" },
   { name: "the wrapped statusLine command is not quoted, so a compound command splits", file: "dctr-bridge.mjs",
-    clause: "clause 2a",
+    clause: "clause 2a", test: 'the installed wrap of INNER, run through sh -c with the pass-1 payload on stdin, prints the bytes INNER alone prints, the first stdin byte included, exits 3 as INNER alone does, and writes bridge.json that readBridge(\'pass-1\') returns with window 200000 and used 15500',
     from: "command: `${self} -- ${shQuote(sl.command)}`",
     to: "command: `${self} -- ${sl.command}`" },
   { name: "the bridge file is written in place, not through a temp file (E8-D23)", file: "dctr-bridge.mjs",
-    clause: "clause 2d",
+    clause: "clause 2d", test: '40 bridge processes for race-a and race-bb writing at once, then one more write for race-a alone, then one more for each at once, all exit 0 with none stuck; after the 40, after the race-a write and after the two, each file is complete and names its own session and neither session dir holds a .tmp file; a reader polling during the 40 reads no partial file; the race-a write gives race-a\'s path a new inode, and the two further writes give both paths a new inode',
     from: "  const tmp = `${file}.tmp.${process.pid}`",
     to: "  const tmp = file" },
   { name: "a failed bridge write kills the inner statusLine command", file: "dctr-bridge.mjs",
-    clause: "clause 2c",
+    clause: "clause 2c", test: 'with TMPDIR a regular file, the installed wrap of INNER run with the pass-2 payload prints the bytes INNER alone prints for the pass-1 payload, exits 3, and says the bridge file was not written on stderr',
     from: "  } catch (e) { process.stderr.write(`dctr-bridge: bridge file not written: ${e.message}\\n`) }",
     to: "  } catch (e) { throw e }" },
   { name: "a second install wraps the wrapper", file: "dctr-bridge.mjs",
-    clause: "clause 2j",
+    clause: "clause 2j", test: 'installStatusLine returns the very settings object it was given for the commands node \'/c/doctrine/dctr-bridge.mjs\', node \'/c/doctrine/dctr-bridge.mjs\' -- and node \'/c/doctrine/dctr-bridge.mjs\' -- \'x\', the last its own wrap of x',
     from: "  if (sl.command.startsWith(self)) return settings\n",
     to: "" },
   { name: "a statusline payload with no session_id is recorded", file: "dctr-bridge.mjs",
-    clause: "clause 2f",
+    clause: "clause 2f", test: 'bridgeRecord returns null for a payload with no session_id, an empty context_window, a string window size, an Infinity window size, no context_window, and text that is not JSON',
     from: "  if (!j?.session_id || window === null) return null",
     to: "  if (window === null) return null" },
   { name: "a non-command statusLine is wrapped instead of refused", file: "dctr-bridge.mjs",
-    clause: "clause 1d",
+    clause: "clause 1d", test: 'installStatusLine throws naming "script" for statusLine type script, and throws for type command with no command string, leaving each settings object as it was',
     from: "  if (sl.type !== 'command') throw new Error(`statusLine type ${JSON.stringify(sl.type)} is not \"command\"; only a command statusLine can be wrapped`)\n",
     to: "" },
   { name: "the inner command's exit code is not passed through", file: "dctr-bridge.mjs",
-    clause: "clause 2a",
+    clause: "clause 2a", test: 'the installed wrap of INNER, run through sh -c, exits 3 as INNER does',
     from: "  return r.status ?? 1",
     to: "  return 0" },
   { name: "the transcript is read from one 512 KB tail only, so a large tool result after the last usage entry hides a crossing (C2)", file: "dctr-gauge.mjs",
@@ -1547,7 +1547,7 @@ const MUTATIONS = [
     from: "reading.used >= tier) { crossed = true",
     to: "reading.used > tier) { crossed = true" },
   { name: "the bridge copy path is double-quoted, so a config dir holding $, a quote or a backtick is expanded by sh (C4)", file: "dctr-bridge.mjs",
-    clause: "clause 2n",
+    clause: "clause 2n", test: 'install of INNER into a config dir named host $X "q" `b` sp: the installed statusLine run through sh -c with X set and b a no-op shell function records host-1, prints INNER\'s bytes and exits 3, and a second install exits 0, prints "no change", leaves the copy byte-identical to the plugin file, and readBridge(\'host-1\') still names host-1 after it',
     from: "  const self = `node ${shQuote(copyPath)}`",
     to: "  const self = `node \"${copyPath}\"`" },
   { name: "the transcript read stops at the second chunk, so a tool result past 2 MB after the last usage entry hides a crossing (G2-N1)", file: "dctr-gauge.mjs",
