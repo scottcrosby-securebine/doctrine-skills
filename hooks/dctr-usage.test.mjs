@@ -21,7 +21,6 @@ const entry = (used, uuid, { side = false, apiError = false } = {}) => JSON.stri
   ...(apiError ? { isApiErrorMessage: true } : {}),
   message: { id: 'msg_1', role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
 })
-const user = (uuid) => JSON.stringify({ type: 'user', uuid, isSidechain: false, message: { role: 'user', content: 'x' } })
 const lines = (...ls) => ls.join('\n') + '\n'
 
 // The gauge selftest's fixture constructors and transcripts, copied verbatim from hooks/dctr-gauge.selftest.mjs and built in
@@ -95,7 +94,7 @@ test('gaugeSkip stands down with its exact reason for no payload, a Stop, a Clau
 test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, the later of two turns of two responses (30000 after 99000), past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
   for (const [name, [text, used, uuid]] of rows(READS)) {
     const r = readUsage(text, null)
-    assert.deepEqual({ used: r.used, uuid: r.uuid, at: r.at }, { used, uuid, at: tsOf(text, uuid) }, name)
+    assert.deepEqual(r, { used, uuid, at: tsOf(text, uuid) }, name)
   }
 })
 
@@ -117,7 +116,7 @@ test('readUsage on host codex reads the later of two token_count events (T2, 432
   const tc = (ts, n) => JSON.stringify({ timestamp: ts, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n }, model_context_window: 272000 } } })
   const text = lines(entry(70000, 'claude-shaped'), tc('T1', 1234), tc('T2', 4321))
   assert.deepEqual(readUsage(text, null, 'codex'), { used: 4321, uuid: 'T2', at: 'T2', window: 272000 })
-  assert.equal(readUsage(text, null).used, 70000)
+  assert.deepEqual(readUsage(text, null), { used: 70000, uuid: 'claude-shaped', at: tsOf(text, 'claude-shaped') })
 })
 
 // ---------------------------------------------------------------- firstUsage
@@ -137,8 +136,10 @@ test('firstUsage reads the first main-thread reading, 94999 before 100000 and 10
   assert.deepEqual(firstUsage(lines(...LEAD)), { unknown: 'unparseable' })
   for (const lead of [[], LEAD]) {
     for (const make of [entry, creationOnly, inputOnly]) {
-      assert.equal(firstUsage(lines(...lead, make(94999, 'a'), make(100000, 'b'))).used, 94999, `${make.name} lead ${lead.length}`)
-      assert.equal(firstUsage(lines(...lead, make(100000, 'a'), make(94999, 'b'))).used, 100000, `${make.name} lead ${lead.length}`)
+      for (const [first, second] of [[94999, 100000], [100000, 94999]]) {
+        const text = lines(...lead, make(first, 'a'), make(second, 'b'))
+        assert.deepEqual(firstUsage(text), { used: first, uuid: 'a', at: tsOf(text, 'a') }, `${make.name} lead ${lead.length} first ${first}`)
+      }
     }
   }
 })
@@ -171,11 +172,11 @@ test('resolveTier resolves a token tier 120000, a percent tier 60% and the defau
   assert.deepEqual(rt('60%'), { tier: 120000, tierText: '60%', errors: [] })
   assert.deepEqual(rt('default'), { tier: 120000, tierText: '60%', errors: [] })
   assert.deepEqual(rt(undefined), { tier: 120000, tierText: '60%', errors: [] })
-  assert.equal(rt('70%').tierText, '70%')
+  assert.deepEqual(rt('70%'), { tier: 140000, tierText: '70%', errors: [] })
 })
 
 test('resolveTier rounds a percent tier to the nearest token: 61% of 200001 is 122001', () => {
-  assert.equal(rt('61%', 200001).tier, 122001)
+  assert.deepEqual(rt('61%', 200001), { tier: 122001, tierText: '61%', errors: [] })
 })
 
 test('resolveTier returns no number and the malformed error for 12k and %, and resolves 60 as 60 tokens', () => {
@@ -185,9 +186,9 @@ test('resolveTier returns no number and the malformed error for 12k and %, and r
 })
 
 test('resolveTier reports the 90% error for 190000 tokens and 95%, and not for 90%', () => {
-  assert.deepEqual(rt('190000').errors, [OVER90])
-  assert.deepEqual(rt('95%').errors, [OVER90])
-  assert.deepEqual(rt('90%').errors, [])
+  assert.deepEqual(rt('190000'), { tier: 190000, tierText: '190000', errors: [OVER90] })
+  assert.deepEqual(rt('95%'), { tier: 190000, tierText: '95%', errors: [OVER90] })
+  assert.deepEqual(rt('90%'), { tier: 180000, tierText: '90%', errors: [] })
 })
 
 test('resolveTier raises a tier below the floor to the first reading plus the handoff cost with the floor error, leaves 120000 above the 75000 floor a first reading of 10000 gives untouched, and reports the 90% error on a floor raised past 90% of the window', () => {
@@ -225,7 +226,7 @@ test('capacityDecision accepts only where load plus HANDOFF_COST_TOKENS is stric
 })
 
 test('capacityDecision accepts a tier equal to the window: load 10000, tier 200000, window 200000', () => {
-  assert.equal(capacityDecision({ window: 200000, load: 10000, tier: 200000 }).accept, true)
+  assert.deepEqual(capacityDecision({ window: 200000, load: 10000, tier: 200000 }), { accept: true, window: 200000, load: 10000, tier: 200000, need: 75000, margin: 65000 })
 })
 
 // ---------------------------------------------------------------- ownLatch and firstUsedOf
@@ -248,45 +249,46 @@ test('firstUsedOf takes the latch\'s first reading (0 included), else the readin
 // ---------------------------------------------------------------- gaugeStep
 
 const reading = (used, uuid) => ({ used, uuid, at: '2026-09-23T12:00:00Z' })
-const step = (latch, rd, sessionId = 's1', tier = 100000, more = {}) => gaugeStep({ latch, reading: rd, tier, tierText: String(tier), sessionId, ...more })
+// Every argument hooks/dctr-gauge.mjs passes, warnedInRecord included, as the hook passes it.
+const step = (latch, rd, sessionId = 's1', tier = 100000, warnedInRecord = false) => gaugeStep({ latch, reading: rd, tier, tierText: String(tier), sessionId, warnedInRecord })
+// A whole gaugeStep result: the latch's six fields, then warn, warnedTier and facts.
+const L = (session_id, firstUsed, lastUuid, unknownRun, warned, warnedTier) => ({ session_id, firstUsed, lastUuid, unknownRun, warned, warnedTier })
+const R = (latch, warn, warnedTier, facts = []) => ({ latch, warn, warnedTier, facts })
+const FACT = (why, n) => `the context reading is unknown (${why}), reading ${n} in a row`
 
 test('gaugeStep below the tier does not warn, the crossing warns once with the tier, a second crossing in the same session does not, and the latch holds the first reading from the first batch on and the last uuid', () => {
   const a = step(null, reading(10000, 'a'))
   const b = step(a.latch, reading(110000, 'b'))
   const c = step(b.latch, reading(150000, 'c'))
-  assert.deepEqual([a.warn, b.warn, c.warn], [false, true, false])
-  assert.equal(a.latch.firstUsed, 10000)
-  assert.equal(b.warnedTier, '100000')
-  assert.equal(c.warnedTier, null)
-  assert.deepEqual(c.latch, { session_id: 's1', firstUsed: 10000, lastUuid: 'c', unknownRun: 0, warned: true, warnedTier: '100000' })
+  assert.deepEqual(a, R(L('s1', 10000, 'a', 0, false, null), false, null))
+  assert.deepEqual(b, R(L('s1', 10000, 'b', 0, true, '100000'), true, '100000'))
+  assert.deepEqual(c, R(L('s1', 10000, 'c', 0, true, '100000'), false, null))
 })
 
 test('gaugeStep on one latch at tier 75000 does not warn at 10000 or 74999 and warns at 75000 with warnedTier 75000; on a fresh latch at tier 100000 it warns at 100000 and not at 99999', () => {
   const a = step(null, reading(10000, 'a'), 's1', 75000)
   const b = step(a.latch, reading(74999, 'b'), 's1', 75000)
   const c = step(b.latch, reading(75000, 'c'), 's1', 75000)
-  assert.deepEqual([a.warn, b.warn, c.warn, c.warnedTier], [false, false, true, '75000'])
-  const eq = step(null, reading(100000, 'eq'))
-  assert.deepEqual([eq.warn, eq.warnedTier], [true, '100000'])
-  assert.equal(step(null, reading(99999, 'below')).warn, false)
+  assert.deepEqual(a, R(L('s1', 10000, 'a', 0, false, null), false, null))
+  assert.deepEqual(b, R(L('s1', 10000, 'b', 0, false, null), false, null))
+  assert.deepEqual(c, R(L('s1', 10000, 'c', 0, true, '75000'), true, '75000'))
+  assert.deepEqual(step(null, reading(100000, 'eq')), R(L('s1', 100000, 'eq', 0, true, '100000'), true, '100000'))
+  assert.deepEqual(step(null, reading(99999, 'below')), R(L('s1', 99999, 'below', 0, false, null), false, null))
 })
 
 test('gaugeStep starts a fresh latch for a new session id and warns again, its first reading its own (150000, not the old session\'s 10000)', () => {
-  const old = step(step(null, reading(10000, 'a')).latch, reading(150000, 'c'))
-  assert.equal(old.warn, true)
-  const warned = old.latch
-  assert.equal(warned.firstUsed, 10000)
-  const d = step(warned, reading(150000, 'd'), 's2')
-  assert.equal(d.warn, true)
-  assert.deepEqual(d.latch, { session_id: 's2', firstUsed: 150000, lastUuid: 'd', unknownRun: 0, warned: true, warnedTier: '100000' })
+  const first = step(null, reading(10000, 'a'))
+  assert.deepEqual(first, R(L('s1', 10000, 'a', 0, false, null), false, null))
+  const old = step(first.latch, reading(150000, 'c'))
+  assert.deepEqual(old, R(L('s1', 10000, 'c', 0, true, '100000'), true, '100000'))
+  assert.deepEqual(step(old.latch, reading(150000, 'd'), 's2'), R(L('s2', 150000, 'd', 0, true, '100000'), true, '100000'))
 })
 
 test('gaugeStep does not warn past the tier when warnedInRecord is true, with no latch or with an unwarned latch', () => {
-  assert.equal(step(null, reading(150000, 'x'), 's1', 100000, { warnedInRecord: true }).warn, false)
-  const unwarned = step(null, reading(10000, 'a')).latch
-  const r = step(unwarned, reading(150000, 'y'), 's1', 100000, { warnedInRecord: true })
-  assert.equal(r.warn, false)
-  assert.equal(r.latch.warned, true)
+  assert.deepEqual(step(null, reading(150000, 'x'), 's1', 100000, true), R(L('s1', 150000, 'x', 0, true, null), false, null))
+  const unwarned = step(null, reading(10000, 'a'))
+  assert.deepEqual(unwarned, R(L('s1', 10000, 'a', 0, false, null), false, null))
+  assert.deepEqual(step(unwarned.latch, reading(150000, 'y'), 's1', 100000, true), R(L('s1', 10000, 'y', 0, true, null), false, null))
 })
 
 test('gaugeStep warns once with unknown on the third unknown reading in a row, not on the first, second or fourth, and states each unknown as a fact naming its reason and run', () => {
@@ -294,38 +296,46 @@ test('gaugeStep warns once with unknown on the third unknown reading in a row, n
   const u2 = step(u1.latch, { unknown: 'stale' })
   const u3 = step(u2.latch, { unknown: 'unparseable' })
   const u4 = step(u3.latch, { unknown: 'missing' })
-  assert.deepEqual([u1.warn, u2.warn, u3.warn, u4.warn], [false, false, true, false])
-  assert.equal(u3.warnedTier, 'unknown')
-  assert.equal(u3.latch.unknownRun, 3)
-  assert.deepEqual([u1, u2, u3, u4].map((u) => u.facts), [
-    ['the context reading is unknown (missing), reading 1 in a row'], ['the context reading is unknown (stale), reading 2 in a row'],
-    ['the context reading is unknown (unparseable), reading 3 in a row'], ['the context reading is unknown (missing), reading 4 in a row'],
-  ])
+  assert.deepEqual(u1, R(L('s1', null, null, 1, false, null), false, null, [FACT('missing', 1)]))
+  assert.deepEqual(u2, R(L('s1', null, null, 2, false, null), false, null, [FACT('stale', 2)]))
+  assert.deepEqual(u3, R(L('s1', null, null, 3, true, 'unknown'), true, 'unknown', [FACT('unparseable', 3)]))
+  assert.deepEqual(u4, R(L('s1', null, null, 4, true, 'unknown'), false, null, [FACT('missing', 4)]))
 })
 
 test('gaugeStep does not warn again on a 110000 reading past tier 100000 after warning on three unknowns', () => {
-  const u3 = step(step(step(null, { unknown: 'missing' }).latch, { unknown: 'missing' }).latch, { unknown: 'missing' })
-  const k = step(u3.latch, reading(110000, 'k'))
-  assert.deepEqual([u3.warn, k.warn], [true, false])
+  const u1 = step(null, { unknown: 'missing' })
+  const u2 = step(u1.latch, { unknown: 'missing' })
+  const u3 = step(u2.latch, { unknown: 'missing' })
+  assert.deepEqual(u1, R(L('s1', null, null, 1, false, null), false, null, [FACT('missing', 1)]))
+  assert.deepEqual(u2, R(L('s1', null, null, 2, false, null), false, null, [FACT('missing', 2)]))
+  assert.deepEqual(u3, R(L('s1', null, null, 3, true, 'unknown'), true, 'unknown', [FACT('missing', 3)]))
+  assert.deepEqual(step(u3.latch, reading(110000, 'k')), R(L('s1', 110000, 'k', 0, true, 'unknown'), false, null))
 })
 
 test('gaugeStep resets the unknown run on a good reading, so two unknowns after it do not warn', () => {
-  const u2 = step(step(null, { unknown: 'missing' }).latch, { unknown: 'stale' })
+  const u1 = step(null, { unknown: 'missing' })
+  const u2 = step(u1.latch, { unknown: 'stale' })
+  assert.deepEqual(u1, R(L('s1', null, null, 1, false, null), false, null, [FACT('missing', 1)]))
+  assert.deepEqual(u2, R(L('s1', null, null, 2, false, null), false, null, [FACT('stale', 2)]))
   const g = step(u2.latch, reading(5000, 'g'))
-  assert.equal(g.latch.unknownRun, 0)
+  assert.deepEqual(g, R(L('s1', 5000, 'g', 0, false, null), false, null))
   const m1 = step(g.latch, { unknown: 'missing' })
   const m2 = step(m1.latch, { unknown: 'missing' })
-  assert.deepEqual([m1.warn, m2.warn], [false, false])
+  assert.deepEqual(m1, R(L('s1', 5000, 'g', 1, false, null), false, null, [FACT('missing', 1)]))
+  assert.deepEqual(m2, R(L('s1', 5000, 'g', 2, false, null), false, null, [FACT('missing', 2)]))
 })
 
 test('gaugeStep does not warn on a reading past any tier when the tier is null or undefined', () => {
-  for (const tier of [null, undefined]) assert.equal(gaugeStep({ latch: null, reading: reading(190000, 'x'), tier, tierText: '12k', sessionId: 's' }).warn, false, String(tier))
+  for (const tier of [null, undefined]) {
+    const r = gaugeStep({ latch: null, reading: reading(190000, 'x'), tier, tierText: '12k', sessionId: 's', warnedInRecord: false })
+    assert.deepEqual(r, R(L('s', 190000, 'x', 0, false, null), false, null), String(tier))
+  }
 })
 
 test('gaugeStep does not change the latch object it was given', () => {
   const latch = { session_id: 's1', firstUsed: 1, lastUuid: 'p', unknownRun: 0, warned: false, warnedTier: null }
   const copy = { ...latch }
-  step(latch, reading(150000, 'z'))
+  assert.deepEqual(step(latch, reading(150000, 'z')), R(L('s1', 1, 'z', 0, true, '100000'), true, '100000'))
   assert.deepEqual(latch, copy)
 })
 
