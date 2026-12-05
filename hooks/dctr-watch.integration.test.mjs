@@ -1,0 +1,273 @@
+// node:test suite driving hooks/dctr-watch.mjs, the Codex turn watcher, as dctr-cycle.mjs starts it: one process per
+// case with its one JSON argument, a `herdr` PATH shim that logs every call and plays one pane, DCTR_CYCLE_SCRIPT a
+// stub that appends each payload the watcher hands it to a file, and, for the Codex process the watcher reads the
+// session's background work under, a root process this file starts whose children carry CODEX_SESSION_ID as Codex's
+// commands do. Rollouts are the real Codex captures in dctr-codex.fixtures.mjs. Files go under a temp directory this
+// file makes, sets as TMPDIR and removes. Titles name the inputs their test runs and the outcome it asserts for them,
+// nothing beyond those inputs.
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, spawnSync, execFileSync } from 'node:child_process'
+import * as F from './dctr-codex.fixtures.mjs'
+import { stateDir, stopHeldFile } from './dctr-state.mjs'
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-watch-int-'))
+process.env.TMPDIR = tmp
+const roots = []
+after(() => {
+  for (const r of roots) { try { r.kill('SIGKILL') } catch { /* already gone */ } }
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
+})
+const watchScript = path.join(import.meta.dirname, 'dctr-watch.mjs')
+const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
+const jl = (lines) => lines.join('\n') + '\n'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (pred) => { for (const end = Date.now() + 30000; !pred() && Date.now() < end;) await sleep(20); return pred() }
+const READY = 'Handoff written.\nauto-cycle: ready'
+const readyTurn = F.TUI_TURN.map((l) => l.replace('"last_agent_message":"alpha"', `"last_agent_message":${JSON.stringify(READY)}`))
+const unfinished = F.TUI_TURN.filter((l) => !l.includes('"task_complete"'))
+
+const bin = path.join(tmp, 'bin')
+write(path.join(bin, 'herdr'), `#!/usr/bin/env node
+const fs = require('fs')
+const args = process.argv.slice(2)
+let st = {}; try { st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8')) } catch {}
+fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(args) + '\\n')
+if (args[0] === 'pane' && args[1] === 'get') {
+  if (st.gone) { process.stderr.write('{"error":{"code":"pane_not_found","message":"no such pane"}}\\n'); process.exit(1) }
+  console.log(JSON.stringify({ result: { pane: { pane_id: args[2], agent_status: st.status || 'done', ...(st.session ? { agent_session: { value: st.session } } : {}) } } }))
+}
+`)
+fs.chmodSync(path.join(bin, 'herdr'), 0o755)
+const stub = path.join(tmp, 'cycle-stub.mjs')
+write(stub, "import fs from 'node:fs'\nfs.appendFileSync(process.env.STUB_LOG, fs.readFileSync(0, 'utf8') + '\\n')\n")
+const baseEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', DCTR_CYCLE_SCRIPT: stub }
+for (const k of ['HC_TERMINAL_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_WATCH_TIMES', 'CODEX_SESSION_ID', 'HERDR_PANE_ID']) delete baseEnv[k]
+
+/** A project whose memory file names a handoff naming a record that is Open with auto-cycle `on`. */
+function project(name, on = '- auto-cycle: on cap 10 tier 10000') {
+  const dir = path.join(tmp, 'fx', name), proj = path.join(dir, 'proj')
+  fs.mkdirSync(path.join(proj, '.git'), { recursive: true })
+  write(path.join(proj, '.doctrine/records/r.md'), `# fixture record\n\n- State: Open\n${on}\n`)
+  write(path.join(proj, 'SESSION_MEMORY.md'), '# Session memory\n\n## Next Session Kickoff\nhandoff: docs/handoffs/h.md | state: open\n')
+  write(path.join(proj, 'docs/handoffs/h.md'), 'supersedes: none\nphase: `fixture`, state: Open\nrecord: `.doctrine/records/r.md`\nwrapper: doctrine-code\n\n# Handoff\n')
+  return { dir, proj, shimLog: path.join(dir, 'shim.log'), shimState: path.join(dir, 'shim.json'), events: path.join(dir, 'events.log') }
+}
+const rollout = (f, lines) => { const p = path.join(f.dir, 'rollout.jsonl'); write(p, lines.length ? jl(lines) : ''); return p }
+const shim = (f, st) => write(f.shimState, JSON.stringify(st))
+const events = (f) => { try { return fs.readFileSync(f.events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
+const calls = (f) => { try { return fs.readFileSync(f.shimLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
+const gets = (f) => calls(f).filter((c) => c[0] === 'pane' && c[1] === 'get').length
+const hookLog = (session) => { try { return fs.readFileSync(path.join(stateDir(session), 'hook.log'), 'utf8') } catch { return '' } }
+
+/** A stand-in Codex process whose children each carry the environment entries given; SIGUSR2 kills them all. Resolves
+ *  once every child is running, with `pid` and `end()`, which resolves once no child is left in the process table. */
+function codexRoot(kids = []) {
+  const src = "const { spawn } = require('child_process'); const ks = JSON.parse(process.argv[1]).map((e) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { env: { ...process.env, ...e }, stdio: 'ignore' })); process.on('SIGUSR2', () => ks.forEach((k) => k.kill('SIGKILL'))); console.log(ks.map((k) => k.pid).join(' ')); setInterval(() => {}, 100000)"
+  const root = spawn(process.execPath, ['-e', src, JSON.stringify(kids)], { env: baseEnv, stdio: ['ignore', 'pipe', 'ignore'] })
+  roots.push(root)
+  return new Promise((resolve) => {
+    let out = ''
+    root.stdout.on('data', (d) => {
+      out += d
+      if (!out.includes('\n')) return
+      const pids = out.trim().split(' ').filter(Boolean).map(Number)
+      const alive = () => pids.filter((p) => { try { return execFileSync('ps', ['-o', 'stat=', '-p', String(p)], { encoding: 'utf8' }).trim()[0] !== 'Z' } catch { return false } })
+      resolve({ pid: root.pid, end: async () => { root.kill('SIGUSR2'); await until(() => alive().length === 0) } })
+    })
+  })
+}
+
+const FAST = { poll: 20, idle: 150, max: 5000 }
+/** One watcher run; resolves once it has exited, with how long it ran. */
+function watch(f, { session, transcript, from = 0, turn = null, codex = null, pane = 'wX:p1', times = FAST, env = {} }) {
+  const args = JSON.stringify({ session, transcript, cwd: f.proj, project: f.proj, pane, from, turn, codex })
+  const t0 = Date.now()
+  const c = spawn(process.execPath, [watchScript, args], { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, STUB_LOG: f.events, DCTR_WATCH_TIMES: JSON.stringify(times), ...env }, stdio: 'ignore' })
+  return new Promise((resolve) => c.on('exit', (code) => resolve({ code, ms: Date.now() - t0 })))
+}
+/** A held fact as the turn's Stop persists it. */
+const held = (session, turn, at = 1) => write(stopHeldFile(session), JSON.stringify({ turn, held: true, at }))
+
+test('no argument, a non-JSON argument and one with no session: the watcher exits 0 at once, calls herdr zero times and hands nothing on', async () => {
+  const f = project('no-args')
+  for (const argv of [[], ['not json'], [JSON.stringify({ transcript: 'x', project: f.proj, from: 0 })]]) {
+    const r = spawnSync(process.execPath, [watchScript, ...argv], { env: { ...baseEnv, SHIM_LOG: f.shimLog, STUB_LOG: f.events }, timeout: 10000 })
+    assert.equal(r.status, 0)
+  }
+  assert.equal(calls(f).length, 0)
+  assert.deepEqual(events(f), [])
+})
+
+test('a turn a provider 500 ended with no Stop: the watcher hands the hook one StopFailure whose error is internal_server_error, with the session, turn, rollout and cwd, and exits', async () => {
+  const f = project('api-error')
+  shim(f, { session: 'x1' })
+  const t = rollout(f, F.API_ERROR)
+  const r = await watch(f, { session: 'x1', transcript: t, turn: 'turn-x1' })
+  assert.equal(r.code, 0)
+  assert.deepEqual(events(f), [{ hook_event_name: 'StopFailure', session_id: 'x1', turn_id: 'turn-x1', transcript_path: t, cwd: f.proj, error: 'internal_server_error', dctr_watch: true }])
+})
+
+test('a turn ended with the prose answer alpha, herdr reading done and nothing under the Codex process: past the 150 ms grace the watcher hands the hook one Notification of type idle_prompt and exits', async () => {
+  const f = project('idle')
+  shim(f, { session: 'y1', status: 'done' })
+  const root = await codexRoot()
+  await watch(f, { session: 'y1', transcript: rollout(f, F.TUI_TURN), codex: { pid: root.pid, start: null } })
+  const ev = events(f)
+  assert.equal(ev.length, 1)
+  assert.equal(ev[0].hook_event_name, 'Notification')
+  assert.equal(ev[0].notification_type, 'idle_prompt')
+})
+
+test('a Stop held for turn-h1 while a child of the Codex process carries CODEX_SESSION_ID: nothing is handed on while it runs; once it exits, exactly one Stop with stop_hook_active false, turn turn-h1, the ready message and the Codex process named, and the watcher exits on the ready line', async () => {
+  const f = project('held-bg')
+  shim(f, { session: 'h1' })
+  held('h1', 'turn-h1')
+  const root = await codexRoot([{ CODEX_SESSION_ID: 'work' }])
+  const codex = { pid: root.pid, start: null }
+  const run = watch(f, { session: 'h1', transcript: rollout(f, readyTurn), turn: 'turn-h1', codex, times: { ...FAST, max: 3000 } })
+  assert.ok(await until(() => gets(f) >= 3))
+  assert.deepEqual(events(f), [])
+  await root.end()
+  await run
+  const ev = events(f)
+  assert.equal(ev.length, 1)
+  assert.deepEqual(ev[0], { hook_event_name: 'Stop', session_id: 'h1', turn_id: 'turn-h1', transcript_path: path.join(f.dir, 'rollout.jsonl'), cwd: f.proj, stop_hook_active: false, last_assistant_message: READY, dctr_watch: true, dctr_codex: codex })
+})
+
+test('a Stop held for turn-h2 with the watcher, its Codex process and a helper all carrying the inherited CODEX_SESSION_ID outer-1 and no other child: the helper does not hold it, and the watcher hands on exactly one Stop', async () => {
+  const f = project('held-inherited')
+  shim(f, { session: 'h2' })
+  held('h2', 'turn-h2')
+  const root = await codexRoot([{ CODEX_SESSION_ID: 'outer-1' }])
+  await watch(f, { session: 'h2', transcript: rollout(f, readyTurn), turn: 'turn-h2', codex: { pid: root.pid, start: null }, times: { ...FAST, max: 3000 }, env: { CODEX_SESSION_ID: 'outer-1' } })
+  await root.end()
+  assert.deepEqual(events(f).map((e) => e.hook_event_name), ['Stop'])
+})
+
+test('a held fact written for an-earlier-turn while the watcher follows this-turn, the turn ended on alpha with nothing running: the watcher hands on one idle_prompt and no Stop', async () => {
+  const f = project('held-stale')
+  shim(f, { session: 'h3', status: 'done' })
+  held('h3', 'an-earlier-turn')
+  const root = await codexRoot()
+  await watch(f, { session: 'h3', transcript: rollout(f, F.TUI_TURN), turn: 'this-turn', codex: { pid: root.pid, start: null }, times: { ...FAST, max: 3000 } })
+  assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.notification_type]), [['Notification', 'idle_prompt']])
+})
+
+test('a Stop held for turn-h4 on a gate marker with no result file, the turn ended on the ready line and nothing under the Codex process: nothing is handed on while the gate is live; once its result file exists, exactly one Stop for turn-h4', async () => {
+  const f = project('held-gate')
+  shim(f, { session: 'h4' })
+  held('h4', 'turn-h4')
+  const out = path.join(f.dir, 'red-team.out')
+  write(path.join(stateDir('h4'), 'seats', 'dctr-gate-1.json'), JSON.stringify({ ...F.REDTEAM_MARKER, file: out }))
+  const root = await codexRoot()
+  const run = watch(f, { session: 'h4', transcript: rollout(f, readyTurn), turn: 'turn-h4', codex: { pid: root.pid, start: null }, times: { ...FAST, max: 3000 } })
+  assert.ok(await until(() => gets(f) >= 3))
+  assert.deepEqual(events(f), [])
+  write(`${out}.result`, 'exit=0\n')
+  await run
+  assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.turn_id]), [['Stop', 'turn-h4']])
+})
+
+test('a Stop held for turn-h5 whose Codex process (pid 999999999) is gone: past the 150 ms grace the watcher hands on one Notification of type background_unknown naming "the Codex process is gone" and exits', async () => {
+  const f = project('held-unknown')
+  shim(f, { session: 'h5' })
+  held('h5', 'turn-h5')
+  await watch(f, { session: 'h5', transcript: rollout(f, readyTurn), turn: 'turn-h5', codex: { pid: 999999999, start: null } })
+  const ev = events(f)
+  assert.equal(ev.length, 1)
+  assert.equal(ev[0].notification_type, 'background_unknown')
+  assert.equal(ev[0].dctr_why, 'the Codex process is gone')
+})
+
+test('herdr naming the session someone-else in the pane: the watcher exits, hands nothing on and logs that herdr names another session in the pane', async () => {
+  const f = project('other-session')
+  shim(f, { session: 'someone-else', status: 'done' })
+  await watch(f, { session: 'o1', transcript: rollout(f, F.TUI_TURN) })
+  assert.deepEqual(events(f), [])
+  assert.ok(hookLog('o1').includes('exit: herdr names another session in the pane'))
+})
+
+test('herdr answering pane_not_found, on an ended turn and on an unfinished one, with an 8 s longest watch: each watcher exits within 6 s, hands nothing on and logs "exit: the pane is gone"', async () => {
+  for (const [session, lines] of [['g1', F.TUI_TURN], ['g2', unfinished]]) {
+    const f = project(`gone-${session}`)
+    shim(f, { gone: true })
+    const r = await watch(f, { session, transcript: rollout(f, lines), times: { ...FAST, max: 8000 } })
+    assert.ok(r.ms < 6000, `${session} ran ${r.ms} ms`)
+    assert.deepEqual(events(f), [])
+    assert.ok(hookLog(session).includes('exit: the pane is gone'), session)
+  }
+})
+
+test('a watcher on an unfinished turn whose session state dir is removed while it runs, then whose pane is gone: it exits without making the state dir again', async () => {
+  const f = project('after-end')
+  shim(f, { session: 'e1', status: 'working' })
+  const run = watch(f, { session: 'e1', transcript: rollout(f, unfinished), times: { ...FAST, max: 8000 } })
+  assert.ok(await until(() => fs.existsSync(stateDir('e1'))))
+  fs.rmSync(stateDir('e1'), { recursive: true, force: true })
+  shim(f, { gone: true })
+  await run
+  assert.equal(fs.existsSync(stateDir('e1')), false)
+})
+
+const STALL_FROM = Buffer.byteLength(jl([...F.PRIOR_TURN_0160, ...F.STALLED_TURN.slice(0, 2)]))
+const stalled = [...F.PRIOR_TURN_0160, ...F.STALLED_TURN]
+
+test('an unfinished turn whose rollout has not grown for the 1 s stall time, with a 3 s longest watch: the watcher hands on exactly one StopFailure naming the stall for 1 s and exits before 3 s', async () => {
+  const f = project('stall')
+  shim(f, { session: 's1', status: 'working' })
+  const r = await watch(f, { session: 's1', transcript: rollout(f, stalled), from: STALL_FROM, times: { ...FAST, max: 3000, stall: 1000 } })
+  assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.error]), [['StopFailure', 'turn stalled, no rollout write for 1 s with the turn unfinished']])
+  assert.ok(r.ms < 3000, `ran ${r.ms} ms`)
+})
+
+test('contained (DCTR_VIEW_REQUEST_DIR set, no pane), the same stalled turn: one StopFailure naming the stall and herdr called zero times', async () => {
+  const f = project('stall-contained')
+  await watch(f, { session: 's2', transcript: rollout(f, stalled), from: STALL_FROM, pane: null, times: { ...FAST, max: 3000, stall: 1000 }, env: { DCTR_VIEW_REQUEST_DIR: path.join(tmp, 'views') } })
+  assert.deepEqual(events(f).map((e) => e.hook_event_name), ['StopFailure'])
+  assert.equal(calls(f).length, 0)
+})
+
+test('a rollout appended to every 100 ms for 5 s with a 2 s stall time, then ended by a provider 500: the watcher hands on only the StopFailure internal_server_error', async () => {
+  const f = project('grow')
+  shim(f, { session: 's3', status: 'working' })
+  const t = rollout(f, stalled)
+  const grower = setInterval(() => fs.appendFileSync(t, jl([F.STALLED_TURN.at(-1)])), 100)
+  setTimeout(() => { clearInterval(grower); fs.appendFileSync(t, jl([F.API_ERROR.at(-1)])) }, 5000)
+  await watch(f, { session: 's3', transcript: t, from: STALL_FROM, times: { ...FAST, max: 60000, stall: 2000 } })
+  clearInterval(grower)
+  assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.error]), [['StopFailure', 'internal_server_error']])
+})
+
+test('an unfinished turn whose rollout was last written two minutes ago, a 60 s stall time and a 3 s longest watch: the watcher hands on one StopFailure naming the stall for 60 s before its watch ends', async () => {
+  const f = project('stall-mtime')
+  shim(f, { session: 's4', status: 'working' })
+  const t = rollout(f, stalled)
+  const old = (Date.now() - 120000) / 1000
+  fs.utimesSync(t, old, old)
+  await watch(f, { session: 's4', transcript: t, from: STALL_FROM, times: { ...FAST, max: 3000, stall: 60000 } })
+  assert.deepEqual(events(f).map((e) => [e.hook_event_name, e.error]), [['StopFailure', 'turn stalled, no rollout write for 60 s with the turn unfinished']])
+})
+
+test('a new turn started after the watched one, auto-cycle off, and a turn ended on the ready line with nothing under the Codex process: each watcher exits within 4 s and hands nothing on', async () => {
+  const root = await codexRoot()
+  for (const [name, lines, on] of [['new-turn', [...F.TUI_TURN, ...F.TUI_COMPACT], undefined], ['off', F.API_ERROR, '- auto-cycle: off'], ['ready', readyTurn, undefined]]) {
+    const f = project(name, on)
+    shim(f, { session: `n-${name}`, status: 'done' })
+    const r = await watch(f, { session: `n-${name}`, transcript: rollout(f, lines), codex: { pid: root.pid, start: null } })
+    assert.ok(r.ms < 4000, `${name} ran ${r.ms} ms`)
+    assert.deepEqual(events(f), [], name)
+  }
+})
+
+test('without the watcher: TUI_TURN holds one task_complete whose last_agent_message is alpha, API_ERROR\'s task_complete carries an error, STALLED_TURN holds no task_complete or turn_aborted, and TUI_COMPACT opens with a task_started', () => {
+  const types = (ls) => ls.map((l) => JSON.parse(l)).filter((e) => e.type === 'event_msg').map((e) => e.payload)
+  assert.deepEqual(types(F.TUI_TURN).filter((p) => p.type === 'task_complete').map((p) => p.last_agent_message), ['alpha'])
+  assert.ok(types(F.API_ERROR).find((p) => p.type === 'task_complete')?.error)
+  assert.equal(types(F.STALLED_TURN).filter((p) => p.type === 'task_complete' || p.type === 'turn_aborted').length, 0)
+  assert.equal(types(F.TUI_COMPACT)[0].type, 'task_started')
+  assert.equal(readyTurn.filter((l) => l.includes(JSON.stringify(READY))).length, 1)
+})
