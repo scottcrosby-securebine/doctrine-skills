@@ -192,10 +192,11 @@ const MEMDIR = checkout('MemDir', { memory: false }); dir('MemDir/SESSION_MEMORY
 const RECLOOP = checkout('RecLoop', { rec: 'rec-loop.md' }); loop('RecLoop/rec-loop.md')
 const GITLOOP = checkout('GitLoop'); loop('GitLoop/.doctrine/records/.git')
 const UPPER = checkout('Upper'); fs.renameSync(path.join(UPPER, '.doctrine/records/orchestrate'), path.join(UPPER, '.doctrine/records/Orchestrate'))
-// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: below TMP's parent FOLD
-// finds each name in either case, EXACT only as stored, and each spells what it finds as stored; at and above TMP's
-// parent every path is the host's own, so no folder above the tree is listed.
-const BASE = path.dirname(TMP)
+// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: below TMP, FOLD finds each
+// name in either case, EXACT only as stored, and each spells what it finds as stored; TMP itself and every path outside
+// it are the host's own, so only TMP and the folders under it are listed. Every fixture name directly under TMP holds a
+// capital, so each case test the unit makes on the tree stops below TMP.
+const BASE = TMP
 const emulated = (fold) => {
   const same = (a, b) => fold ? a.toLowerCase() === b.toLowerCase() : a === b
   const find = (d, c) => { const hit = fs.readdirSync(d).find((n) => same(n, c)); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
@@ -290,7 +291,7 @@ test('3b: without the unit: RUN stores /r/orchestrate and /v/orchestrate as fold
   assert.equal(out(() => cs.lstat('/r/orchestrate')), 'throws ENOENT')
 })
 
-test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, and Upper\'s Records holds only Orchestrate', () => {
+test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, Upper\'s Records holds only Orchestrate, and every name directly under TMP holds a capital', () => {
   for (const co of [ORCH, SEAT]) assert.ok(fs.statSync(path.join(co, '.git')).isDirectory(), co)
   assert.ok(!SEAT.startsWith(ORCH + path.sep))
   for (const f of [path.join(INNER, '.git'), path.join(RECLOOP, 'rec-loop.md'), path.join(GITLOOP, '.doctrine/records/.git')]) assert.equal(out(() => fs.statSync(f)), 'throws ELOOP', f)
@@ -301,4 +302,5 @@ test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies out
   assert.match(fs.readFileSync(path.join(ORCH, 'docs/PROJECT.md'), 'utf8'), /^Records: \.doctrine\/records$/m)
   assert.ok(fs.statSync(path.join(ORCH, '.doctrine/file/orchestrate')).isFile())
   assert.deepEqual(fs.readdirSync(path.join(UPPER, '.doctrine/records')), ['Orchestrate'])
+  assert.deepEqual(list(fs.readdirSync(TMP)).filter((n) => !/[A-Z]/.test(n)), [])
 })
