@@ -192,17 +192,17 @@ const MEMDIR = checkout('MemDir', { memory: false }); dir('MemDir/SESSION_MEMORY
 const RECLOOP = checkout('RecLoop', { rec: 'rec-loop.md' }); loop('RecLoop/rec-loop.md')
 const GITLOOP = checkout('GitLoop'); loop('GitLoop/.doctrine/records/.git')
 const UPPER = checkout('Upper'); fs.renameSync(path.join(UPPER, '.doctrine/records/orchestrate'), path.join(UPPER, '.doctrine/records/Orchestrate'))
-// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: below TMP, FOLD finds each
-// name in either case, EXACT only as stored, and each spells what it finds as stored; TMP itself and every path outside
-// it are the host's own, so only TMP and the folders under it are listed. Every fixture name directly under TMP holds a
-// capital, so each case test the unit makes on the tree stops below TMP.
-const BASE = TMP
+// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: at and below TMP, asked in
+// any case, FOLD finds each name in either case, EXACT only as stored, and each spells what it finds as stored; every
+// path outside TMP is the host's own. TMP's own name is matched against its basename and its parent is never listed,
+// so only TMP and the folders under it are.
+const PARENT = path.dirname(TMP), NAME = path.basename(TMP)
 const emulated = (fold) => {
   const same = (a, b) => fold ? a.toLowerCase() === b.toLowerCase() : a === b
-  const find = (d, c) => { const hit = fs.readdirSync(d).find((n) => same(n, c)); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
-  const below = (p) => same(p.slice(0, BASE.length + 1), BASE + '/')
-  const realpath = (p) => below(p) ? p.slice(BASE.length + 1).split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), BASE) : fs.realpathSync.native(p)
-  const entry = (p) => below(p) ? find(realpath(path.dirname(p)), path.basename(p)) : p
+  const find = (d, c) => { const hit = d === PARENT ? [NAME].find((n) => same(n, c)) : fs.readdirSync(d).find((n) => same(n, c)); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
+  const ours = (p) => p.slice(0, TMP.length).toLowerCase() === TMP.toLowerCase() && (p.length === TMP.length || p[TMP.length] === '/')
+  const realpath = (p) => ours(p) ? p.slice(PARENT.length).split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), PARENT) : fs.realpathSync.native(p)
+  const entry = (p) => ours(p) ? find(realpath(path.dirname(p)), path.basename(p)) : p
   return { realpath, lstat: (p) => fs.lstatSync(entry(p)), readlink: (p) => fs.readlinkSync(entry(p)) }
 }
 const FOLD = emulated(true), EXACT = emulated(false)
@@ -291,7 +291,7 @@ test('3b: without the unit: RUN stores /r/orchestrate and /v/orchestrate as fold
   assert.equal(out(() => cs.lstat('/r/orchestrate')), 'throws ENOENT')
 })
 
-test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, Upper\'s Records holds only Orchestrate, and every name directly under TMP holds a capital', () => {
+test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies outside Orch, Orch/inner/.git and the loops in RecLoop and GitLoop stat as ELOOP, MemDir\'s memory file is a folder, NoMem has none, Orch\'s handoff names rec.md and rec.md reads - State: Open, .doctrine/file/orchestrate is a file, and Upper\'s Records holds only Orchestrate', () => {
   for (const co of [ORCH, SEAT]) assert.ok(fs.statSync(path.join(co, '.git')).isDirectory(), co)
   assert.ok(!SEAT.startsWith(ORCH + path.sep))
   for (const f of [path.join(INNER, '.git'), path.join(RECLOOP, 'rec-loop.md'), path.join(GITLOOP, '.doctrine/records/.git')]) assert.equal(out(() => fs.statSync(f)), 'throws ELOOP', f)
@@ -302,5 +302,4 @@ test('3c: without the unit: Orch and Seat each hold a .git folder, Seat lies out
   assert.match(fs.readFileSync(path.join(ORCH, 'docs/PROJECT.md'), 'utf8'), /^Records: \.doctrine\/records$/m)
   assert.ok(fs.statSync(path.join(ORCH, '.doctrine/file/orchestrate')).isFile())
   assert.deepEqual(fs.readdirSync(path.join(UPPER, '.doctrine/records')), ['Orchestrate'])
-  assert.deepEqual(list(fs.readdirSync(TMP)).filter((n) => !/[A-Z]/.test(n)), [])
 })
