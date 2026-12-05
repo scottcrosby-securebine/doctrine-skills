@@ -149,7 +149,7 @@ const hookRun = async (env, stdin, { hook = hookSrc, cwd = orch, fault, pipe } =
   try { const o = JSON.parse(r.stdout); h = o.hookSpecificOutput; keys = Object.keys(o).join() } catch { /* no output */ }
   const deny = r.status === 0 && h?.hookEventName === 'PreToolUse' && h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string' &&
     keys === 'hookSpecificOutput'
-  return { code: r.status, out: r.stdout, err: r.stderr, verdict: deny ? 'deny' : r.status === 0 && r.stdout === '' ? 'allow' : 'other' }
+  return { code: r.status, out: r.stdout, err: r.stderr, reason: deny ? h.permissionDecisionReason : null, verdict: deny ? 'deny' : r.status === 0 && r.stdout === '' ? 'allow' : 'other' }
 }
 const P = (tool, input, more = {}) => ({ hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/dev/null', cwd: orch, tool_name: tool, tool_input: input, ...more })
 const W = (fp, more) => P('Write', { file_path: fp, content: 'x\n' }, more)
@@ -568,6 +568,51 @@ test('2r: refused Writes of the ESC paths, holding LF, ?, a backslash then n and
   verdicts(rs)
   assert.deepEqual(added, [`${orch}/src/x\\ny.txt`, `${orch}/src/x?y.txt`, `${orch}/src/x\\\\ny.txt`, `${orch}/src/x\\ry.txt`])
   assert.equal(new Set(added).size, ESC.length)
+})
+
+// The parent's reason for a refusal it makes because the judgement could not judge, with its cause.
+const unjudgedBy = (why) => `doctrine guard: refused, since the guard could not judge this call in the orchestrator's session (${why}).`
+
+test('2zg: a judgement that prints the deny shape with an extra top-level key, or with a numeric permissionDecisionReason, refuses a write it would allow with the unjudged reason naming the judgement printed no decision', async () => {
+  const shape = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'judged' } }
+  const printed = await Promise.all([['an extra top-level key', { ...shape, extra: 1 }],
+    ['a numeric reason', { hookSpecificOutput: { ...shape.hookSpecificOutput, permissionDecisionReason: 7 } }]]
+    .map(async ([what, o], i) => { const c = await hookRun(ORCH, W(`docs/handoffs/h-shape${i}.md`), { fault: ['print', JSON.stringify(o)] }); return { what, verdict: c.verdict, reason: c.reason } }))
+  const want = { verdict: 'deny', reason: unjudgedBy('the judgement printed no decision') }
+  assert.deepEqual(printed, [{ what: 'an extra top-level key', ...want }, { what: 'a numeric reason', ...want }])
+})
+
+test('2zh: the orchestrator\'s Write with file_path "" is refused with the unjudged reason naming the Write call carries no file_path, and appends no guard.log line', async () => {
+  const before = logLines().length
+  const c = await hookRun(ORCH, P('Write', { file_path: '', content: 'x' }))
+  assert.equal(c.verdict, 'deny', `exit ${c.code} ${c.out.slice(0, 200)}`)
+  assert.equal(c.reason, unjudgedBy('the Write call carries no file_path'))
+  assert.deepEqual(logLines().slice(before), [])
+})
+
+test('2zi: with DCTR_RUN naming misnamed or a link called orchestrate to it (CLAUDE_PROJECT_DIR orch), and with no DCTR_RUN in plain (CLAUDE_PROJECT_DIR plain), a Write of src/a.txt is refused and no guard.log appears in orch, plain, misnamed or the link\'s folder', async () => {
+  const rs = await cases([['DCTR_RUN naming misnamed', { ...ORCH, DCTR_RUN: misnamed }, W('src/a.txt'), 'deny'],
+    ['DCTR_RUN naming a link called orchestrate to misnamed', { ...ORCH, DCTR_RUN: linkRun }, W('src/a.txt'), 'deny'],
+    ['no DCTR_RUN in plain', { DCTR_ROLE: 'orchestrator', CLAUDE_PROJECT_DIR: plain }, W('src/a.txt', { cwd: plain }), 'deny', { cwd: plain }]])
+  verdicts(rs)
+  assert.deepEqual([orch, plain, misnamed, path.dirname(linkRun)].map((d) => path.join(d, 'guard.log')).filter((f) => fs.existsSync(f)), [])
+})
+
+test('2zj: spawned in the temp dir with payload cwd orch, the orchestrator\'s Write of src/cwd-payload.txt is refused and logs it under orch, and its Write of docs/handoffs/h-cwd.md is allowed', async () => {
+  const before = logLines().length
+  const refused = await hookRun(ORCH, W('src/cwd-payload.txt'), { cwd: tmp })
+  assert.equal(refused.verdict, 'deny')
+  assert.deepEqual(linesFrom(before), [`Write ${orch}/src/cwd-payload.txt`])
+  assert.equal((await hookRun(ORCH, W('docs/handoffs/h-cwd.md'), { cwd: tmp })).verdict, 'allow')
+})
+
+test('2zk: with DCTR_RUN unset, CLAUDE_PROJECT_DIR orch and the hook spawned in the temp dir, the orchestrator\'s Write of src/dir-env.txt is refused and logs one line in orch\'s run, and its Write of docs/handoffs/h-dir.md is allowed', async () => {
+  const env = { DCTR_ROLE: 'orchestrator', CLAUDE_PROJECT_DIR: orch }
+  const before = logLines().length
+  const refused = await hookRun(env, W('src/dir-env.txt'), { cwd: tmp })
+  assert.equal(refused.verdict, 'deny')
+  assert.deepEqual(linesFrom(before), [`Write ${orch}/src/dir-env.txt`])
+  assert.equal((await hookRun(env, W('docs/handoffs/h-dir.md'), { cwd: tmp })).verdict, 'allow')
 })
 
 test('2q: every run of 2a-2e, 2i-2p, 2r-2v, 2y and 2z exited 0, and the tripwire herdr was called zero times', () => {
