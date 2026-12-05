@@ -195,6 +195,16 @@ jobs:
         # readers, the tier and its floor, the capacity check, the latch step and the warning text. Pure node.
         run: node --test hooks/dctr-usage.test.mjs
 
+      - name: auto-cycle pause model tests
+        # node --test over hooks/dctr-pauses.mjs: each export at its own seam, record entries read through parseRecord from
+        # record lines: the constants, the pause reasons, codes and actions, the paused line, message, token and toast, the prompt
+        # gate's decision, when a pause resolves and which stand, the session skip, the dedup, the warned and claim
+        # checks, the claim key, repoOf and the stop file, whether auto-cycle is active and the pausing states, the ready
+        # line and live work, the tree excludes, the cycle count, every Stop decision with the lazy facts it calls, and
+        # the notification decision, each return compared whole, and every module-scope table, emptied, trips a test. Pure
+        # node.
+        run: node --test hooks/dctr-pauses.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
