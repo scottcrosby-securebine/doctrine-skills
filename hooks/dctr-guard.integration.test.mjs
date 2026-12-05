@@ -1,12 +1,12 @@
 // node:test suite driving hooks/dctr-guard.mjs, the orchestrator's write guard (E15 e15-guard), end to end on a fixture
-// run: each case spawns the hook with a JSON payload on stdin, a tripwire `herdr` first on PATH and HC_TERMINAL_ID
+// run: each hook case spawns it with a payload on stdin (JSON, but for 2l's malformed one), a tripwire `herdr` first on PATH and HC_TERMINAL_ID
 // removed from the environment, some under a preload (--import) that makes one fs operation throw EIO or stall, makes a
 // judgement die or print other text, makes a spawn fail as on EMFILE, or writes stdout as macOS writes to a pipe. It
 // also calls guardContext and guardReal from dctr-writeguard.mjs on that tree through emulated case-insensitive and
 // case-sensitive volumes, and proves without the guard that the fixtures and the preloads carry what each case needs.
 // Every child runs under a timeout that kills it with SIGKILL: the hook's own runs at 30 s, the stalled runs at 15 s,
 // the preload proofs at 30 s. Cases of one test run at once except where a test reads guard.log lines in the order its
-// calls made them, or a call must follow the one before it. Files go under one temp directory this file makes under
+// calls made them, counts each call's lines in a window of its own, or a call must follow the one before it. Files go under one temp directory this file makes under
 // os.tmpdir() and removes. Every module-scope table, emptied, trips a test. Each title names the inputs its test runs
 // and the outcome it asserts for them, nothing beyond those inputs.
 
@@ -238,6 +238,7 @@ test('2f: one refused Write of src/a.txt is denied and appends exactly one guard
 test('2g: the orchestrator\'s allowed Write of docs/handoffs/h4.md and a lane\'s Write of src/a.txt append nothing to guard.log', async () => {
   const before = logLines().length
   await Promise.all([hookRun(ORCH, W(path.join(orch, 'docs/handoffs/h4.md'))), hookRun(LANE, W('src/a.txt'))])
+  assert.equal(logLines().length, before)
   assert.deepEqual(logLines().slice(before), [])
 })
 
@@ -333,7 +334,7 @@ test('2p: with guard.log a folder, the orchestrator\'s Write and MultiEdit of sr
   } finally { fs.rmdirSync(logFile); fs.renameSync(`${logFile}.kept`, logFile) }
 })
 
-test('2s: a write it would allow is refused under EIO on lstat or readlink of a dangling link, on the kickoff read, on the stat finding the record or the checkout above the run, on the .git of the session\'s nested repo (GR1), and for a NUL byte in the path; the preload naming nothing the guard reads allows (E15-D183, G1)', async () => {
+test('2s: a write is refused under EIO on lstat or readlink of a dangling link, on the kickoff read, on the stat finding the record or the checkout above the run, on the .git of the session\'s nested repo (GR1), and for a NUL byte in the path; the preload naming nothing the guard reads allows (E15-D183, G1)', async () => {
   verdicts(kept(await cases([
     ['EIO on lstat of a dangling link under docs/handoffs', ORCH, W('docs/handoffs/dangling'), 'deny', { fault: ['lstatSync', 'docs/handoffs/dangling'] }],
     ['EIO on readlink of a dangling link under docs/handoffs', ORCH, W('docs/handoffs/dangling'), 'deny', { fault: ['readlinkSync', 'docs/handoffs/dangling'] }],
@@ -469,16 +470,22 @@ const timed = async (fault, file = 'src/a.txt', env = {}) => {
 }
 const hostMs = 1000 * (hj.hooks.PreToolUse.find((g) => g.hooks.some((x) => /dctr-guard\.mjs/.test(x.command)))?.hooks[0].timeout ?? 0)
 const lineOf = (f, from) => logLines().slice(from).filter((l) => l.endsWith(` Write ${orch}/${f}`)).length
-// The stalled runs of 2zb, 2zc and 2ze, started together once by 2zb, each identified in guard.log by its own file name.
+// The stalled runs of 2zb, 2zc and 2ze, run once, as the old selftest ran them: the stat, append and kickoff stalls
+// together, their guard.log lines counted when they end, then the lstat and realpath stalls together, counted from
+// their own start. Each line is found by its own file name.
 let stallRuns = null
 const stalled = () => stallRuns ??= (async () => {
   const before = logLines().length
-  const [stat, append, kickoff, lstat, realpath] = await Promise.all([
+  const [stat, append, kickoff] = await Promise.all([
     timed(['statSync', 'records/orchestrate', 20000], 'src/stall-stat.txt'), timed(['appendFileSync', 'guard.log', 20000], 'src/stall-append.txt'),
-    timed(['readFileSync', 'SESSION_MEMORY.md', 20000], 'src/stall-kickoff.txt'),
+    timed(['readFileSync', 'SESSION_MEMORY.md', 20000], 'src/stall-kickoff.txt')])
+  const lines = { stat: lineOf('src/stall-stat.txt', before), append: lineOf('src/stall-append.txt', before), kickoff: lineOf('src/stall-kickoff.txt', before) }
+  const runBefore = logLines().length
+  const [lstat, realpath] = await Promise.all([
     timed(['lstatSync', 'records/orchestrate', 20000, true], 'src/stall-lstat.txt'),
     timed(['realpathSync.native', 'linkvalid/orchestrate', 20000, true], 'src/stall-realpath.txt', { DCTR_RUN: linkValid })])
-  return { before, stat, append, kickoff, lstat, realpath }
+  Object.assign(lines, { lstat: lineOf('src/stall-lstat.txt', runBefore), realpath: lineOf('src/stall-realpath.txt', runBefore) })
+  return { lines, stat, append, kickoff, lstat, realpath }
 })()
 
 test('2zb: a stat of the run, the kickoff read and an append to guard.log, each stalled 20 s, end in a deny with at least 5 s to spare before the guard\'s hooks.json timeout; a judgement that dies (exit 3) refuses a write it would allow, and so does a spawn that fails as on EMFILE, exit 0 with the deny (GS-1(a), GQ2, GB1)', async () => {
@@ -495,8 +502,7 @@ test('2zb: a stat of the run, the kickoff read and an append to guard.log, each 
 
 test('2zc: of the runs stalled 20 s, the stat of the run and the kickoff read each append one guard.log line naming its file, and the stalled append none (E15-D24, GT2)', async () => {
   const s = await stalled()
-  assert.deepEqual({ stat: lineOf('src/stall-stat.txt', s.before), append: lineOf('src/stall-append.txt', s.before), kickoff: lineOf('src/stall-kickoff.txt', s.before) },
-    { stat: 1, append: 0, kickoff: 1 })
+  assert.deepEqual({ stat: s.lines.stat, append: s.lines.append, kickoff: s.lines.kickoff }, { stat: 1, append: 0, kickoff: 1 })
 })
 
 // A path of over 64 KB that is src/a.txt by its text.
@@ -527,17 +533,23 @@ test('2ze: the run\'s own lstat and the realpath of a link to the run, each stal
     assert.ok(s[k].deny, `${k}: ${JSON.stringify(s[k])}`)
     assert.ok(s[k].ms + 5000 <= hostMs, `${k}: ${s[k].ms} ms against host timeout ${hostMs} ms`)
   }
-  assert.deepEqual({ lstat: lineOf('src/stall-lstat.txt', s.before), realpath: lineOf('src/stall-realpath.txt', s.before) }, { lstat: 1, realpath: 1 })
-  const linkRows = await Promise.all([['the link, nothing faulted', null, 'src/link-ok.txt'], ['the link, its realpath EIO', ['realpathSync.native', 'linkvalid/orchestrate'], 'src/link-eio.txt']]
-    .map(async ([what, fault, f]) => { const before = logLines().length, c = await hookRun({ ...ORCH, DCTR_RUN: linkValid }, W(f), fault ? { fault } : {}); return { what, verdict: c.verdict, lines: lineOf(f, before) } }))
+  assert.deepEqual({ lstat: s.lines.lstat, realpath: s.lines.realpath }, { lstat: 1, realpath: 1 })
+  // One call at a time, each counted in its own window, as the old selftest ran them.
+  const linkRows = []
+  for (const [what, fault, f] of [['the link, nothing faulted', null, 'src/link-ok.txt'], ['the link, its realpath EIO', ['realpathSync.native', 'linkvalid/orchestrate'], 'src/link-eio.txt']]) {
+    const before = logLines().length, c = await hookRun({ ...ORCH, DCTR_RUN: linkValid }, W(f), fault ? { fault } : {})
+    linkRows.push({ what, verdict: c.verdict, lines: lineOf(f, before) })
+  }
   assert.deepEqual(linkRows, [{ what: 'the link, nothing faulted', verdict: 'deny', lines: 1 }, { what: 'the link, its realpath EIO', verdict: 'deny', lines: 1 }])
 })
 
 test('2zf: a judgement that ends with exit 3, is killed with SIGKILL or prints ok, each on the kickoff read after it handed on its line, refuses a write it would allow and appends exactly one guard.log line (E15-D24, GT7)', async () => {
-  const postRows = await Promise.all([['exit 3', 'exit'], ['SIGKILL', 'kill'], ['garbage', 'print:ok']].map(async ([what, a], i) => {
+  // One call at a time, each counted in its own window, as the old selftest ran them.
+  const postRows = []
+  for (const [i, [what, a]] of [['exit 3', 'exit'], ['SIGKILL', 'kill'], ['garbage', 'print:ok']].entries()) {
     const f = `docs/handoffs/h-post${i}.md`, before = logLines().length, c = await hookRun(ORCH, W(f), { fault: ['readFileSync', 'SESSION_MEMORY.md', a] })
-    return { what, verdict: c.verdict, lines: lineOf(f, before) }
-  }))
+    postRows.push({ what, verdict: c.verdict, lines: lineOf(f, before) })
+  }
   assert.deepEqual(postRows, [{ what: 'exit 3', verdict: 'deny', lines: 1 }, { what: 'SIGKILL', verdict: 'deny', lines: 1 }, { what: 'garbage', verdict: 'deny', lines: 1 }])
 })
 
@@ -672,7 +684,7 @@ test('3f: without the guard: in 2p an append to guard.log made a folder threw', 
   assert.equal(appendThrows, true, 'appendFileSync on the folder did not throw, or 2p did not run')
 })
 
-test('3g: without the guard: the preload makes lstat and readlink of the dangling link, readFileSync of the memory file and stat of the record and of Records/.git throw EIO, while readlink, readFileSync and stat read them unfaulted, and a NUL byte makes lstat throw a code other than ENOENT', () => {
+test('3g: without the guard: the preload makes lstat and readlink of the dangling link, readFileSync of the memory file and stat of the record and of Records/.git throw EIO, while unfaulted readlink reads the link, readFileSync the memory file and stat the record and orch/.git, and a NUL byte makes lstat throw a code other than ENOENT', () => {
   const proved = [['lstatSync', path.join(orch, 'docs/handoffs/dangling')], ['readlinkSync', path.join(orch, 'docs/handoffs/dangling')],
     ['readFileSync', path.join(orch, 'SESSION_MEMORY.md')], ['statSync', record], ['statSync', path.join(records, '.git')]].map(([op, t]) => [op, preloadCode(op, t)])
   assert.deepEqual(proved, [['lstatSync', 'EIO'], ['readlinkSync', 'EIO'], ['readFileSync', 'EIO'], ['statSync', 'EIO'], ['statSync', 'EIO']])
