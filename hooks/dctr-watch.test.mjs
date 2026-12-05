@@ -108,3 +108,15 @@ test('without the watcher: TUI_TURN ends in one task_complete on alpha, API_ERRO
   assert.equal(payloads(F.TUI_COMPACT)[0].type, 'task_started')
   assert.deepEqual(payloads(readyTurn).filter((p) => p.type === 'task_complete').map((p) => p.last_agent_message), [READY])
 })
+
+test('without the watcher, the module-scope fixtures: unfinished is TUI_TURN less its task_complete; listing(kids) puts root 100 first and each kid under it; quiet reads nothing running, unknown, errored or idle; ended is an ended turn with no new one; base is active, not held, with zero counters and T; T polls every 20 ms with a 150 ms grace, a 5 s longest watch and a 1 s stall', () => {
+  const payloads = (ls) => ls.map((l) => JSON.parse(l)).filter((e) => e.type === 'event_msg').map((e) => e.payload)
+  assert.equal(unfinished.length, F.TUI_TURN.length - 1)
+  assert.equal(payloads(unfinished)[0].type, 'task_started')
+  assert.equal(payloads(unfinished).filter((p) => p.type === 'task_complete').length, 0)
+  assert.deepEqual(listing([{ session: 'w' }]).procs.map((p) => [p.pid, p.ppid, p.session]), [[100, 1, ''], [200, 100, 'w']])
+  assert.deepEqual(quiet, { backgroundRunning: false, backgroundUnknown: null, apiError: null, idle: false })
+  assert.deepEqual(ended, { ended: true, newTurn: false })
+  assert.deepEqual(base, { active: true, turn: ended, obs: quiet, held: false, liveWork: null, session: 's1', paneSession: null, ready: false, idleFor: 0, unknownFor: 0, stalledFor: 0, age: 0, times: T })
+  assert.deepEqual(T, { poll: 20, idle: 150, max: 5000, stall: 1000 })
+})
