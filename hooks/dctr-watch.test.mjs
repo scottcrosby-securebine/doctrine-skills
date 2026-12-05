@@ -109,6 +109,7 @@ test('without the watcher: TUI_TURN ends in one task_complete on alpha, API_ERRO
   assert.ok(payloads(F.API_ERROR).find((p) => p.type === 'task_complete')?.error)
   assert.equal(payloads(F.TUI_COMPACT)[0].type, 'task_started')
   assert.deepEqual(payloads(readyTurn).filter((p) => p.type === 'task_complete').map((p) => p.last_agent_message), [READY])
+  assert.equal(READY.split('\n').at(-1), 'auto-cycle: ready')
 })
 
 test('without the watcher, the module-scope fixtures: unfinished is TUI_TURN less its task_complete; listing(kids) puts root 100 first and each kid under it; quiet reads nothing running, unknown, errored or idle; ended is an ended turn with no new one; base is active, not held, with zero counters and T; T polls every 20 ms with a 150 ms grace, a 5 s longest watch and a 1 s stall', () => {
