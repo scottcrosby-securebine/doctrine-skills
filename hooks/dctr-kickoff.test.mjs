@@ -47,7 +47,7 @@ test('restoreSkip stands down as a subagent event for a clear carrying agent_id,
   for (const [name, [p, why]] of rows(SKIP_AGENT)) assert.equal(restoreSkip(p), why, name)
 })
 
-test('restoreSkip stands down for no payload, a non-SessionStart event, an unknown source, and a clear with no or an empty session_id', () => {
+test('restoreSkip stands down with the reason naming the event, the source or the missing session_id, for no payload, a non-SessionStart event, an unknown source, and a clear with no or an empty session_id', () => {
   for (const [name, [p, why]] of rows(SKIP_OTHER)) assert.equal(restoreSkip(p), why, name)
 })
 
@@ -70,6 +70,15 @@ test("resolveRecordPath takes an absolute path as written, else the project dir,
     const set = new Set(there)
     assert.equal(resolveRecordPath(ref, dir, (p) => set.has(p)), want, name)
   }
+})
+
+test('resolveRecordPath returns the first candidate that exists without probing the next, and throws an error a probe throws', () => {
+  const probed = []
+  const stopAt = (p) => { probed.push(p); if (p === '/w/r.md') throw errno('EACCES'); return p === '/w/proj/r.md' }
+  assert.equal(resolveRecordPath('r.md', '/w/proj', stopAt), '/w/proj/r.md')
+  assert.deepEqual(probed, ['/w/proj/r.md'])
+  const firstThrows = (p) => { if (p === '/w/proj/r.md') throw errno('EACCES'); return p === '/w/r.md' }
+  assert.throws(() => resolveRecordPath('r.md', '/w/proj', firstThrows), { code: 'EACCES' })
 })
 
 // ---------------------------------------------------------------- followKickoff
@@ -99,34 +108,43 @@ const chain = (over = {}) => ({
 })
 const follow = (files) => followKickoff({ projectDir: P, ...fsOf(files) })
 
-// Each chain that reaches an Open or Blocked record: [files, recordPath, state].
+const RICH = '# r\n\n- State: Open\n\nwrapper: doctrine-debug\n\n## Orchestrator-only\n- auto-cycle: on cap 10 tier 60%\n'
+const TWO = '# r\n\n- State: Open\n- State: Blocked. Q2 open\n'
+// Each chain that reaches an Open or Blocked record, with what the result must hold; dir, handoffPath, line, wrapper
+// and kinds default to the project dir P, P's handoff, line 3, doctrine-code and one state entry.
 const REACHES = {
-  'an Open record in the repo': [chain(), `${P}/.doctrine/records/r.md`, 'Open'],
-  'a handoff of another name': [
-    { [`${P}/SESSION_MEMORY.md`]: memory('current/new.md'), [`${P}/current/new.md`]: handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
-    `${P}/.doctrine/records/r.md`, 'Open', `${P}/current/new.md`],
-  'an absolute handoff path': [
-    { [`${P}/SESSION_MEMORY.md`]: memory('/w/archive/h.md'), '/w/archive/h.md': handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
-    `${P}/.doctrine/records/r.md`, 'Open', '/w/archive/h.md'],
-  'a Blocked record with text after the state': [chain({ [`${P}/.doctrine/records/r.md`]: record('Blocked. Q1 open') }), `${P}/.doctrine/records/r.md`, 'Blocked'],
-  'an Open record in a sibling repo': [
-    { [`${P}/SESSION_MEMORY.md`]: memory(), [`${P}/${HANDOFF}`]: handoff('track/.doctrine/records/r.md'), '/w/track/.doctrine/records/r.md': record('Open') },
-    '/w/track/.doctrine/records/r.md', 'Open'],
+  'an Open record in the repo': { files: chain(), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open' },
+  'a handoff of another name': {
+    files: { [`${P}/SESSION_MEMORY.md`]: memory('current/new.md'), [`${P}/current/new.md`]: handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
+    recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', handoffPath: `${P}/current/new.md` },
+  'an absolute handoff path': {
+    files: { [`${P}/SESSION_MEMORY.md`]: memory('/w/archive/h.md'), '/w/archive/h.md': handoff(), [`${P}/.doctrine/records/r.md`]: record('Open') },
+    recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', handoffPath: '/w/archive/h.md' },
+  'another project dir': {
+    dir: '/second/project',
+    files: { '/second/project/SESSION_MEMORY.md': memory(), [`/second/project/${HANDOFF}`]: handoff(), '/second/project/.doctrine/records/r.md': record('Open') },
+    recordPath: '/second/project/.doctrine/records/r.md', state: 'Open', handoffPath: `/second/project/${HANDOFF}` },
+  'a Blocked record with text after the state': { files: chain({ [`${P}/.doctrine/records/r.md`]: record('Blocked. Q1 open') }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked' },
+  'an Open state line then a Blocked one': { files: chain({ [`${P}/.doctrine/records/r.md`]: TWO }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Blocked', line: 4, wrapper: null, kinds: ['state', 'state'] },
+  'a record with an auto-cycle line and a wrapper of its own': { files: chain({ [`${P}/.doctrine/records/r.md`]: RICH }), recordPath: `${P}/.doctrine/records/r.md`, state: 'Open', wrapper: 'doctrine-debug', kinds: ['state', 'auto-cycle'] },
+  'an Open record in a sibling repo': {
+    files: { [`${P}/SESSION_MEMORY.md`]: memory(), [`${P}/${HANDOFF}`]: handoff('track/.doctrine/records/r.md'), '/w/track/.doctrine/records/r.md': record('Open') },
+    recordPath: '/w/track/.doctrine/records/r.md', state: 'Open', record: 'track/.doctrine/records/r.md' },
 }
 
-test('followKickoff returns the handoff path the kickoff names, its whole header, the record path, the parsed record and the state, for an Open record, a handoff of another name, an absolute handoff path, a Blocked record and one in a sibling repo', () => {
-  for (const [name, [files, recordPath, state, handoffPath = `${P}/${HANDOFF}`]] of rows(REACHES)) {
-    const r = follow(files)
+test('followKickoff returns the handoff path the kickoff names under the project dir it is given, the handoff header, the record path, the record parsed whole (its last state line, its own wrapper and every entry) and the state, for an Open record, a handoff of another name, an absolute handoff path, another project dir, a Blocked record, an Open line then a Blocked one, a record with an auto-cycle line and its own wrapper, and a record in a sibling repo', () => {
+  for (const [name, c] of rows(REACHES)) {
+    const { dir = P, handoffPath = `${dir}/${HANDOFF}`, line = 3, wrapper = 'doctrine-code', kinds = ['state'], record: ref = '.doctrine/records/r.md' } = c
+    const r = followKickoff({ projectDir: dir, ...fsOf(c.files) })
     assert.equal(r.why, undefined, `${name}: ${r.why}`)
     assert.equal(r.handoffPath, handoffPath, name)
-    assert.deepEqual(r.header, { phase: 'e8-fixture', record: handoffHeader(files[handoffPath]).record, wrapper: 'doctrine-code' }, name)
-    assert.equal(r.recordPath, recordPath, name)
-    assert.equal(r.state, state, name)
-    const text = files[recordPath]
-    assert.equal(r.record.state.line, 3, name)
-    assert.equal(r.record.state.raw, text.split('\n')[2], name)
-    assert.equal(r.record.wrapper, 'doctrine-code', name)
-    assert.ok(Array.isArray(r.record.entries) && r.record.entries.length > 0, `${name}: no entries`)
+    assert.deepEqual(r.header, { phase: 'e8-fixture', record: ref, wrapper: 'doctrine-code' }, name)
+    assert.equal(r.recordPath, c.recordPath, name)
+    assert.equal(r.state, c.state, name)
+    assert.equal(r.record.state.line, line, name)
+    assert.equal(r.record.state.raw, c.files[c.recordPath].split('\n')[line - 1], name)
+    assert.equal(r.record.wrapper, wrapper, name)
+    assert.deepEqual(r.record.entries.map((e) => e.kind), kinds, name)
   }
 })
 
@@ -145,6 +163,22 @@ test('followKickoff stops with a reason quoting the state, and still names the r
     assert.equal(r.recordPath, `${P}/.doctrine/records/r.md`, name)
     assert.equal(r.state, undefined, name)
   }
+})
+
+test('followKickoff stops on a record whose last state line reads Opening, quoting it, since Opening is not Open', () => {
+  const text = record('Opening')
+  assert.match(text, /^- State: Opening$/m)
+  const r = follow(chain({ [`${P}/.doctrine/records/r.md`]: text }))
+  assert.equal(r.why, `the record ${P}/.doctrine/records/r.md last state line reads "Opening", not Open or Blocked`)
+  assert.equal(r.recordPath, `${P}/.doctrine/records/r.md`)
+})
+
+test('followKickoff stops on an Exited record in a sibling repo, its reason and its record path both naming the sibling path', () => {
+  const files = { [`${P}/SESSION_MEMORY.md`]: memory(), [`${P}/${HANDOFF}`]: handoff('track/rec.md'), '/w/track/rec.md': record('Exited') }
+  assert.ok(!(`${P}/track/rec.md` in files))
+  const r = follow(files)
+  assert.equal(r.why, 'the record /w/track/rec.md last state line reads "Exited", not Open or Blocked')
+  assert.equal(r.recordPath, '/w/track/rec.md')
 })
 
 // Each chain broken before its record is read: [files, the phrase the reason holds].
@@ -172,7 +206,7 @@ test('followKickoff returns only a reason naming where it stopped, for no memory
 const MEM = `${P}/SESSION_MEMORY.md`, HO = `${P}/${HANDOFF}`, REC = `${P}/.doctrine/records/r.md`
 const CARRIES = {
   'no memory file': (f) => !(MEM in f) && HO in f && REC in f,
-  'a kickoff naming handoff: none': (f) => /^handoff: none \| state:/m.test(f[MEM]),
+  'a kickoff naming handoff: none': (f) => /^## Next Session Kickoff\nhandoff: none \| state:/m.test(f[MEM]),
   'a memory file with no kickoff': (f) => !/Next Session Kickoff/.test(f[MEM]) && !/handoff:/.test(f[MEM]),
   'a named handoff that is missing': (f) => /^handoff: docs\/handoffs\/h\.md \|/m.test(f[MEM]) && !(HO in f),
   'a handoff with no record line': (f) => !/^record:/m.test(f[HO]) && /^phase:/m.test(f[HO]),
@@ -184,7 +218,7 @@ const STATES = {
   'an Exited record': (t) => /^- State: Exited\.$/m.test(t) && (t.match(/State:/g) || []).length === 1,
   'a Shipped record': (t) => /^- State: Shipped at an escalation$/m.test(t) && (t.match(/State:/g) || []).length === 1,
   'a record with no state line': (t) => !/State:/i.test(t),
-  'a record whose last state line is Exited after an Open one': (t) => /- State: Open\n[\s\S]*- State: Exited\n$/.test(t),
+  'a record whose last state line is Exited after an Open one': (t) => /^- State: Open$[\s\S]*^- State: Exited\n$(?![\s\S])/m.test(t),
 }
 
 test('each BROKEN row carries the break its name says and each NOT_OPEN record the state lines its name says, read as text without followKickoff', () => {
@@ -231,11 +265,13 @@ const VARIANTS = {
   'a Blocked state': [{ state: 'Blocked', stateLine: '- State: Blocked. Q1 open' }, {
     0: 'doctrine restore: this session was cleared while doctrine phase e8-fixture was Blocked.',
     1: 'The phase record is /w/proj/.doctrine/records/r.md; its last state line reads: "- State: Blocked. Q1 open".' }],
+  'another phase and wrapper': [{ phase: 'e21', wrapper: 'doctrine-debug' }, {
+    0: 'doctrine restore: this session was cleared while doctrine phase e21 was Open.', 2: 'The phase runs under wrapper doctrine:doctrine-debug.' }],
   'another record and handoff': [{ recordPath: '/x/rec.md', handoffPath: '/real/h.md' }, {
     1: 'The phase record is /x/rec.md; its last state line reads: "- State: Open".', 3: 'The current handoff is /real/h.md.' }],
 }
 
-test('restoreContext is exactly the five sentences, saying no wrapper for wrapper none, NONE or None, naming none for a missing wrapper, marking a missing phase unnamed, and quoting a Blocked state line, another record and another handoff', () => {
+test('restoreContext is exactly the five sentences, saying no wrapper for wrapper none, NONE or None, naming none for a missing wrapper, marking a missing phase unnamed, and naming a Blocked state line, another phase and wrapper, another record and another handoff', () => {
   for (const [name, [over, at]] of rows(VARIANTS)) {
     const want = SENTENCES.map((s, i) => at[i] ?? s).join(' ')
     assert.equal(restoreContext({ ...FACTS, ...over }), want, name)
@@ -254,22 +290,30 @@ test('restoreContext cuts a 5,000-character state line with an ellipsis to under
   assert.ok(t.endsWith(` ${SENTENCES[4]}`), 'the closing sentence was cut')
 })
 
-test('restoreContext cuts a long state line from its end, so the quote keeps the line\'s start, with the cut text exactly the head of the line', () => {
+test('restoreContext cuts a long state line from its end to a text of exactly RESTORE_MAX - 1 characters, the quote being the head of the line', () => {
   const long = `- State: Open ${'0123456789'.repeat(500)}`
   const t = restoreContext({ ...FACTS, stateLine: long })
+  assert.equal(t.length, RESTORE_MAX - 1)
   const q = /its last state line reads: "([^"]*)…"\./.exec(t)
   assert.ok(q, `no cut quote in: ${t.slice(0, 200)}`)
   assert.ok(q[1].length > 0 && long.startsWith(q[1]), `the quote is not the head of the line: ${q[1].slice(0, 40)}`)
 })
 
-test('restoreContext keeps a text one character under RESTORE_MAX whole, and cuts one at RESTORE_MAX', () => {
-  const base = restoreContext({ ...FACTS, stateLine: '' }).length
+// The text for FACTS with the quoted state line q in place of "- State: Open".
+const withQuote = (q, over = {}) => SENTENCES.map((s, i) => (i === 1 ? `The phase record is ${over.recordPath ?? FACTS.recordPath}; its last state line reads: "${q}".` : i === 3 ? `The current handoff is ${over.handoffPath ?? FACTS.handoffPath}.` : s)).join(' ')
+
+test('restoreContext returns a text one character under RESTORE_MAX whole and exactly, and one at RESTORE_MAX with the last two characters of the state line replaced by an ellipsis', () => {
+  const base = withQuote('').length
   const under = 'y'.repeat(RESTORE_MAX - 1 - base)
-  assert.equal(restoreContext({ ...FACTS, stateLine: under }).length, RESTORE_MAX - 1)
-  assert.ok(restoreContext({ ...FACTS, stateLine: under }).includes(`"${under}"`))
-  const at = restoreContext({ ...FACTS, stateLine: `${under}y` })
-  assert.ok(at.length < RESTORE_MAX, `length ${at.length}`)
-  assert.ok(at.includes('…"'))
+  assert.equal(restoreContext({ ...FACTS, stateLine: under }), withQuote(under))
+  assert.equal(withQuote(under).length, RESTORE_MAX - 1)
+  assert.equal(restoreContext({ ...FACTS, stateLine: `${under}y` }), withQuote(`${under.slice(0, -1)}…`))
+})
+
+test('restoreContext empties the state quote to an ellipsis before it cuts the other facts, when a long handoff path alone is over the limit', () => {
+  const handoffPath = `/h/${'q'.repeat(2200)}`
+  const t = restoreContext({ ...FACTS, handoffPath, stateLine: '- State: Open' })
+  assert.equal(t, withQuote('…', { handoffPath }).slice(0, RESTORE_MAX - 1))
 })
 
 test('restoreContext cuts the whole text to RESTORE_MAX - 1 characters when the other facts alone are over the limit', () => {
@@ -280,10 +324,8 @@ test('restoreContext cuts the whole text to RESTORE_MAX - 1 characters when the 
 
 // ---------------------------------------------------------------- re-exports
 
-test('the module exports kickoffHandoff, handoffHeader and restoreState, which read a kickoff\'s handoff, a header\'s record, Open and Blocked as states and Exited as none', () => {
+test('the module exports kickoffHandoff, handoffHeader and restoreState, each answering as that reader on one input', () => {
   assert.equal(kickoffHandoff(memory()), HANDOFF)
   assert.equal(handoffHeader(handoff()).record, '.doctrine/records/r.md')
   assert.equal(restoreState('Open'), 'Open')
-  assert.equal(restoreState('Blocked. Q1 open'), 'Blocked')
-  assert.equal(restoreState('Exited.'), null)
 })
