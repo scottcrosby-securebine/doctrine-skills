@@ -136,6 +136,10 @@ test('1h: guardReal on the real filesystem throws for a path holding a NUL byte'
 
 // ---------------------------------------------------------------- guardRun on the injected volume
 
+// The fixture tree's root, a temp directory this file makes and removes; GRUN's missing run lies under it.
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-writeguard-')))
+after(() => fs.rmSync(TMP, { recursive: true, force: true }))
+const GONE = path.join(TMP, 'gone/orchestrate')
 const RUN = { '/r': 'dir', '/r/orchestrate': 'dir', '/r/misnamed': 'dir', '/v': 'dir', '/v/orchestrate': 'dir' }
 const runAt = (named, io) => out(() => guardRun({ DCTR_RUN: named }, '/', io))
 // Each row: [name, DCTR_RUN, volume, expected run], guardRun called from /. The missing path is held neither by its
@@ -143,7 +147,7 @@ const runAt = (named, io) => out(() => guardRun({ DCTR_RUN: named }, '/', io))
 const GRUN = [
   ['a folder named orchestrate', '/r/orchestrate', vol({ tree: RUN }), '/r/orchestrate'],
   ['a folder named misnamed', '/r/misnamed', vol({ tree: RUN }), null],
-  ['a missing folder named orchestrate', '/r/gone-e20wg/orchestrate', vol({ tree: RUN }), '/r/gone-e20wg/orchestrate'],
+  ['a missing folder named orchestrate', GONE, vol({ tree: RUN }), GONE],
   ['a folder named orchestrate, EIO on its lstat', '/r/orchestrate', vol({ tree: RUN, fault: { lstat: { '/r/orchestrate': 'EIO' } } }), '/r/orchestrate'],
   ['a folder named orchestrate, EIO on its realpath', '/r/orchestrate', vol({ tree: RUN, fault: { realpath: { '/r/orchestrate': 'EIO' } } }), '/r/orchestrate'],
   ['a link named orchestrate to misnamed', '/r/orchestrate', vol({ tree: { ...RUN, '/r/orchestrate': '->/r/misnamed' } }), null],
@@ -164,8 +168,6 @@ test('2b: guardRun with no DCTR_RUN and no DCTR_ROLE throws naming that there is
 
 // ---------------------------------------------------------------- guardRun and guardContext on a fixture tree
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-writeguard-')))
-after(() => fs.rmSync(TMP, { recursive: true, force: true }))
 const put = (rel, text) => { const f = path.join(TMP, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
 const dir = (rel) => { const d = path.join(TMP, rel); fs.mkdirSync(d, { recursive: true }); return d }
 const loop = (rel) => { const f = path.join(TMP, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.symlinkSync(path.basename(f), f); return f }
@@ -190,12 +192,16 @@ const MEMDIR = checkout('MemDir', { memory: false }); dir('MemDir/SESSION_MEMORY
 const RECLOOP = checkout('RecLoop', { rec: 'rec-loop.md' }); loop('RecLoop/rec-loop.md')
 const GITLOOP = checkout('GitLoop'); loop('GitLoop/.doctrine/records/.git')
 const UPPER = checkout('Upper'); fs.renameSync(path.join(UPPER, '.doctrine/records/orchestrate'), path.join(UPPER, '.doctrine/records/Orchestrate'))
-// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: FOLD finds each name in
-// either case, EXACT only as stored, and each spells what it finds as stored.
+// Two volumes emulated over the fixture tree on any host, for lstat, readlink and realpath: below TMP's parent FOLD
+// finds each name in either case, EXACT only as stored, and each spells what it finds as stored; at and above TMP's
+// parent every path is the host's own, so no folder above the tree is listed.
+const BASE = path.dirname(TMP)
 const emulated = (fold) => {
-  const find = (d, c) => { const hit = fs.readdirSync(d).find((n) => fold ? n.toLowerCase() === c.toLowerCase() : n === c); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
-  const realpath = (p) => p.split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), '/')
-  const entry = (p) => p === '/' ? '/' : find(realpath(path.dirname(p)), path.basename(p))
+  const same = (a, b) => fold ? a.toLowerCase() === b.toLowerCase() : a === b
+  const find = (d, c) => { const hit = fs.readdirSync(d).find((n) => same(n, c)); if (hit === undefined) throw err('ENOENT'); return path.join(d, hit) }
+  const below = (p) => same(p.slice(0, BASE.length + 1), BASE + '/')
+  const realpath = (p) => below(p) ? p.slice(BASE.length + 1).split('/').filter(Boolean).reduce((d, c) => fs.realpathSync.native(find(d, c)), BASE) : fs.realpathSync.native(p)
+  const entry = (p) => below(p) ? find(realpath(path.dirname(p)), path.basename(p)) : p
   return { realpath, lstat: (p) => fs.lstatSync(entry(p)), readlink: (p) => fs.readlinkSync(entry(p)) }
 }
 const FOLD = emulated(true), EXACT = emulated(false)
@@ -272,13 +278,13 @@ test('3a: without the unit: vol finds /C/DOCS/PROJECT.MD on CI and realpaths it 
     ['throws EIO', 1, 'throws EIO', '/gone/t.md', 'throws EIO', '/c/Docs/Project.md'])
 })
 
-test('3b: without the unit: RUN stores /r/orchestrate and /v/orchestrate as folders, which lstat as no links, its link variants realpath to /r/misnamed and /v/orchestrate, no real /r/gone-e20wg exists, and Orchestrate on the case-insensitive volume shares an ino with orchestrate while the exact one has no orchestrate', () => {
+test('3b: without the unit: RUN stores /r/orchestrate and /v/orchestrate as folders, which lstat as no links, its link variants realpath to /r/misnamed and /v/orchestrate, no real TMP/gone exists, and Orchestrate on the case-insensitive volume shares an ino with orchestrate while the exact one has no orchestrate', () => {
   const v = vol({ tree: RUN })
   assert.deepEqual([RUN['/r/orchestrate'], RUN['/v/orchestrate']], ['dir', 'dir'])
   assert.deepEqual([v.lstat('/r/orchestrate').isSymbolicLink(), v.lstat('/v/orchestrate').isSymbolicLink()], [false, false])
   assert.equal(vol({ tree: { ...RUN, '/r/orchestrate': '->/r/misnamed' } }).realpath('/r/orchestrate'), '/r/misnamed')
   assert.equal(vol({ tree: { ...RUN, '/r/orchestrate': '->/v/orchestrate' } }).realpath('/r/orchestrate'), '/v/orchestrate')
-  assert.equal(fs.existsSync('/r/gone-e20wg'), false)
+  assert.equal(fs.existsSync(path.dirname(GONE)), false)
   const ci = vol({ tree: { '/r': 'dir', '/r/Orchestrate': 'dir' }, ci: true }), cs = vol({ tree: { '/r': 'dir', '/r/Orchestrate': 'dir' } })
   assert.equal(ci.lstat('/r/orchestrate').ino, ci.lstat('/r/Orchestrate').ino)
   assert.equal(out(() => cs.lstat('/r/orchestrate')), 'throws ENOENT')
