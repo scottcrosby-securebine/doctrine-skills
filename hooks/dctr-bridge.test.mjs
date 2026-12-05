@@ -75,15 +75,17 @@ test('readBridge returns null for a session with no bridge file and for a file h
 
 test("without readBridge: the file at sess-B's path, under dctr-sess-B, names sess-A, and the sess-C file is not JSON", () => {
   for (const [id, text] of rows(STORED)) store(id, text)
-  assert.ok(bridgeFile('sess-B').includes('dctr-sess-B'))
-  assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-B'), 'utf8')).session_id, 'sess-A')
-  assert.throws(() => JSON.parse(fs.readFileSync(bridgeFile('sess-C'), 'utf8')), SyntaxError)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'dctr-sess-B', 'bridge.json'), 'utf8')).session_id, 'sess-A')
+  assert.throws(() => JSON.parse(fs.readFileSync(path.join(tmp, 'dctr-sess-C', 'bridge.json'), 'utf8')), SyntaxError)
 })
 
 test('bridgeRecord of a JSON string with window 200000, total_input_tokens 15500 and used_percentage 8 returns those, its session id and an ISO time t', () => {
   const r = bridgeRecord(stdinFor('r1'))
   assert.deepEqual(noT(r), { session_id: 'r1', window: 200000, used: 15500, pct: 8 })
   assert.match(r.t, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+  const d = new Date(r.t)
+  assert.ok(!Number.isNaN(d.getTime()), r.t)
+  assert.equal(d.toISOString(), r.t)
 })
 
 test('bridgeRecord with no total_input_tokens gives used 115 for input 5, cache creation 10, cache read 100 and output 7, used 110 when input is the string "5", and used null for current_usage null or the number 7', () => {
@@ -123,10 +125,14 @@ test('installStatusLine with a copy path holding $X, a double quote, a backtick,
   assert.equal(installStatusLine({}, HOSTILE_COPY).statusLine.command, `node '/h/host $X "q" \`b\` it'\\''s/doctrine/dctr-bridge.mjs' --`)
 })
 
-test("installStatusLine returns the very settings object it was given when the command already starts node '/c/doctrine/dctr-bridge.mjs'", () => {
+test("installStatusLine returns the very settings object it was given for the commands node '/c/doctrine/dctr-bridge.mjs', node '/c/doctrine/dctr-bridge.mjs' -- and node '/c/doctrine/dctr-bridge.mjs' -- 'x', the last its own wrap of x", () => {
   const once = installStatusLine({ statusLine: { type: 'command', command: 'x' } }, COPY)
-  assert.equal(installStatusLine(once, COPY), once)
   assert.equal(once.statusLine.command, "node '/c/doctrine/dctr-bridge.mjs' -- 'x'")
+  assert.equal(installStatusLine(once, COPY), once)
+  for (const command of ["node '/c/doctrine/dctr-bridge.mjs'", "node '/c/doctrine/dctr-bridge.mjs' --"]) {
+    const s = { statusLine: { type: 'command', command } }
+    assert.equal(installStatusLine(s, COPY), s, command)
+  }
 })
 
 test("installStatusLine wraps a command that runs another copy, node '/other/dctr-bridge.mjs' -- 'x'", () => {
