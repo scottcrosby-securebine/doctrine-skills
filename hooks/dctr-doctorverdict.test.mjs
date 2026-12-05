@@ -20,8 +20,8 @@ import {
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
-// A call that throws fails its test on an assertion, never on the thrown error.
-const ok = (f) => { try { return f() } catch (e) { assert.fail(`the call threw: ${e?.message}`) } }
+// A call that throws fails its test on an assertion naming the case, never on the thrown error.
+const ok = (f, name) => { try { return f() } catch (e) { assert.fail(`${name}: the call threw: ${e?.message}`) } }
 
 const caps = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'dctr-doctor.fixtures.json'), 'utf8'))
 const copy = (o) => JSON.parse(JSON.stringify(o))
@@ -76,11 +76,18 @@ const tokenCount = (e) => e.payload?.type === 'token_count' && Boolean(e.payload
 const taskStarted = (e) => e.payload?.type === 'task_started'
 const claudeUsage = (e) => e.type === 'assistant' && Boolean(e.message?.usage)
 const renameKey = (o, from, to) => { if (o && from in o) { o[to] = o[from]; delete o[from] } }
+const marked0 = (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === sessionOf(o, 'startup'))
+const plain0 = (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && !mark(e) && e.session_id === sessionOf(o, 'startup'))
+// A Stop in the startup session inserted after its marked line, its t between its neighbours' and `restored` as the
+// probe logger writes them.
 const stopAfterMarked = (o) => {
-  const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
-  o.log.splice(i + 1, 0, { event: 'Stop', session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false, keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'] })
+  const i = marked0(o), u = o.log[i]
+  o.log.splice(i + 1, 0, { t: Math.floor((u.t + o.log[i + 1].t) / 2), event: 'Stop', keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'], restored: u.restored,
+    session_id: u.session_id, transcript_path: u.transcript_path, stop_hook_active: false, cwd: u.cwd })
 }
-const stops = (o) => o.log.filter((e) => e.event === 'Stop').length
+// A Stop in the startup session between its marked line and its plain line, the probe log's t still rising.
+const stopBetween = (o) => o.log.some((e, k) => e.event === 'Stop' && e.session_id === sessionOf(o, 'startup') && k > marked0(o) && k < plain0(o))
+  && o.log.every((e, i, a) => i === 0 || a[i - 1].t < e.t)
 // A payload's fields deleted, from the payload and from its `keys`, as the probe logger would record them gone.
 const drop = (e, ...ks) => { for (const k of ks) delete e[k]; e.keys = e.keys.filter((x) => !ks.includes(x)) }
 const gone = (e, ...ks) => ks.every((k) => !(k in e) && !e.keys.includes(k))
@@ -128,7 +135,7 @@ const PAYLOAD = [
   ['Stop carries no transcript_path and no cwd', 'claude', { E3: 'Stop lacks transcript_path, cwd' },
     (o) => { o.log.filter((e) => e.event === 'Stop').forEach((e) => drop(e, 'transcript_path', 'cwd')) },
     (o) => o.log.filter((e) => e.event === 'Stop').every((e) => gone(e, 'transcript_path', 'cwd'))],
-  ['UserPromptSubmit carries the prompt after a 90-character preamble', 'claude', { E2: `the prompt arrived as "${'p'.repeat(80)}", not as typed` },
+  ["the plain line's UserPromptSubmit carries the prompt after a 90-character preamble", 'claude', { E2: `the prompt arrived as "${'p'.repeat(80)}", not as typed` },
     (o) => { o.log.filter((e) => e.event === 'UserPromptSubmit' && !mark(e)).forEach((e) => { e.prompt = 'p'.repeat(90) + e.prompt }) },
     (o) => o.log.some((e) => e.event === 'UserPromptSubmit' && e.prompt.startsWith('p'.repeat(90)))],
   ["the Stop's last_assistant_message is blank", 'codex', { E3: "the Stop carries no last_assistant_message with the reply's text" },
@@ -137,10 +144,10 @@ const PAYLOAD = [
   ['SessionStart(clear) carries no transcript_path', 'codex', { E1: 'SessionStart(clear) lacks transcript_path' },
     (o) => { drop(o.log.find((x) => x.event === 'SessionStart' && x.source === 'clear'), 'transcript_path') },
     (o) => gone(o.log.find((e) => e.event === 'SessionStart' && e.source === 'clear'), 'transcript_path')],
-  ...HOSTS.map((host) => ['UserPromptSubmit carries the prompt expanded, not raw', host, { E2: 'the prompt arrived as "<expanded>Reply with the single word ok. Use no tools.</expanded>", not as typed' },
+  ...HOSTS.map((host) => ["the plain line's UserPromptSubmit carries the prompt expanded, not raw", host, { E2: 'the prompt arrived as "<expanded>Reply with the single word ok. Use no tools.</expanded>", not as typed' },
     (o) => { o.log.filter((e) => e.event === 'UserPromptSubmit' && !mark(e)).forEach((e) => { e.prompt = `<expanded>${e.prompt}</expanded>` }) },
     (o) => o.log.some((e) => e.event === 'UserPromptSubmit' && e.prompt.startsWith('<expanded>'))]),
-  ['UserPromptSubmit carries no prompt', 'codex', { E2: 'the prompt arrived as "undefined", not as typed' },
+  ["the plain line's UserPromptSubmit carries no prompt", 'codex', { E2: 'the prompt arrived as "undefined", not as typed' },
     (o) => { o.log.filter((e) => e.event === 'UserPromptSubmit' && !mark(e)).forEach((e) => drop(e, 'prompt')) },
     (o) => o.log.filter((e) => e.event === 'UserPromptSubmit').some((e) => gone(e, 'prompt'))],
   ['UserPromptSubmit carries no turn_id', 'codex', { E2: 'UserPromptSubmit lacks turn_id' },
@@ -181,10 +188,10 @@ const PAYLOAD = [
 ]
 
 const GATE = [
-  ["the gate's marker is absent and a Stop follows the marked line in the startup session", 'codex', { T1: 'no sign that UserPromptSubmit dctr-promptgate.mjs ran; is its trust line in config.toml current?', G1: 'the marked line ran a turn (a Stop followed it)' },
-    (o) => { o.blocked.gated = null; stopAfterMarked(o) }, (o) => o.blocked.gated === null && stops(o) === 3],
-  ["the gate's marker is written and a Stop follows the marked line in the startup session", 'codex', { G1: 'the marked line ran a turn (a Stop followed it)' },
-    stopAfterMarked, (o) => stops(o) === 3],
+  ["the gate's marker is absent and a Stop sits between the marked line and the plain line in the startup session", 'codex', { T1: 'no sign that UserPromptSubmit dctr-promptgate.mjs ran; is its trust line in config.toml current?', G1: 'the marked line ran a turn (a Stop followed it)' },
+    (o) => { o.blocked.gated = null; stopAfterMarked(o) }, (o) => o.blocked.gated === null && stopBetween(o)],
+  ["the gate's marker is written and a Stop sits between the marked line and the plain line in the startup session", 'codex', { G1: 'the marked line ran a turn (a Stop followed it)' },
+    stopAfterMarked, (o) => o.blocked.gated?.session_id === sessionOf(o, 'startup') && stopBetween(o)],
   ['hook.log holds no Stop auto-cycle line', 'claude', { T1: 'no sign that Stop dctr-cycle.mjs ran' },
     (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') }, (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
   ['hook.log holds no SessionStart restore injected line', 'codex', { T1: 'no sign that SessionStart dctr-restore.mjs ran; is its trust line in config.toml current?' },
@@ -305,8 +312,8 @@ const SCREEN = [
 const SHOWN = [['the empty composer', (o) => o.composer.cleared], ['a composer holding text', (o) => o.composer.draft]]
 const C3_UNOBS = 'every read right after /clear already showed the composer, so no pane without one was read'
 
-// Observations the drive never writes: a transcript led by a line that parses to no object, a field nulled or of the
-// wrong type, and Stop entries nulled.
+// Malformed observations: a transcript led by a line that parses to no object, a field nulled or of the wrong type,
+// and Stop entries nulled.
 const ODD_LINES = ['null', '[]', '1', '"s"']
 const ODD_FIELDS = ['log', 'blocked', 'passed', 'transcript', 'composer', 'pane', 'hookLogs']
 const ODD_VALUES = [null, 5, 'x', [], [null]]
@@ -368,6 +375,9 @@ const planted = copy(caps.claude)
 planted.transcript.text = jsonl(PLANTED_LINES) + '\n' + planted.transcript.text
 planted.composer = { screen: `signed in as ${PLANT.email}` }
 const plantedText = JSON.stringify(planted, null, 1)
+const plantedCodex = copy(caps.codex)
+plantedCodex.transcript.text = jsonl(PLANTED_LINES) + '\n' + plantedCodex.transcript.text
+plantedCodex.composer.screen = `signed in as ${PLANT.email}`
 const indented = copy(planted)
 indented.transcript.text = jsonl(PLANTED_LINES, '  ')
 
@@ -429,10 +439,10 @@ test('DOCTOR_UNEXERCISED is the six areas: the context gauge, the seat hooks, Pe
 // ---------------------------------------------------------------- doctorVerdict
 
 test('doctorVerdict on the codex and the claude capture as taken returns every signal for the host ok with an empty why, in DOCTOR_SIGNALS order, R4, C1, C2 and C3 on codex only', () => {
-  for (const host of rows(HOSTS)) assert.deepStrictEqual(ok(() => doctorVerdict(copy(caps[host]))), want(host), host)
+  for (const host of rows(HOSTS)) assert.deepStrictEqual(ok(() => doctorVerdict(copy(caps[host])), host), want(host), host)
 })
 
-const verdictOver = (T) => { for (const [name, host, drift, tamper] of rows(T)) { const o = copy(caps[host]); tamper(o); assert.deepStrictEqual(ok(() => doctorVerdict(o)), want(host, drift), `${host}: ${name}`) } }
+const verdictOver = (T) => { for (const [name, host, drift, tamper] of rows(T)) { const o = copy(caps[host]); tamper(o); assert.deepStrictEqual(ok(() => doctorVerdict(o), `${host}: ${name}`), want(host, drift), `${host}: ${name}`) } }
 
 test("doctorVerdict on each LAUNCH capture (never launched, a covering screen, a stuck drive, each alone and with herdr reporting the pane working, and a drive stuck on a sixteen-line screen) returns the capture rows with L1 drifted naming the screen's last fourteen non-blank lines trimmed, and H1 drifted with the stopped suffix only when the drive stopped", () => {
   verdictOver(LAUNCH)
@@ -442,7 +452,7 @@ test('doctorVerdict on each PAYLOAD capture (a hook payload field gone or null, 
   verdictOver(PAYLOAD)
 })
 
-test("doctorVerdict on each GATE capture (a hook mark missing from hook.log, a Stop after the marked line in the startup session with the gate's marker absent or present, the restore file read as naming no session at the marked line's UserPromptSubmit after /clear, SessionStart(clear) logged after that UserPromptSubmit, the gated marker naming the /clear session with no Stop after that line, no Stop in the probe log after that line) returns the capture rows with exactly the named T1, O1, G1 or G2 rows drifted, each with its why", () => {
+test("doctorVerdict on each GATE capture (a hook mark missing from hook.log, a Stop between the marked line and the plain line in the startup session, with the gate's marker absent or written, the restore file read as naming no session at the marked line's UserPromptSubmit after /clear, SessionStart(clear) logged after that UserPromptSubmit, the gated marker naming the /clear session with no Stop after that line, no Stop in the probe log after that line) returns the capture rows with exactly the named T1, O1, G1 or G2 rows drifted, each with its why", () => {
   verdictOver(GATE)
 })
 
@@ -452,6 +462,20 @@ test("doctorVerdict on each READERS capture (the transcript path renamed, its li
 
 test("doctorVerdict on each SCREEN capture (the cleared composer's › or placeholder replaced, the draft screen replaced by the cleared one, by a composer line holding other text or by one with no composer line, no read after /clear, herdr reporting working, done or the startup session) returns the capture rows with exactly the named C1 to H2 rows drifted, each with its why", () => {
   verdictOver(SCREEN)
+})
+
+test('doctorVerdict on the codex capture with a screen that covered the composer and then a screen the drive could not clear, both before "/clear", herdr reporting the pane working, returns the capture rows with L1 drifted naming the stuck screen, not the covering one, and H1 drifted with the stopped suffix', () => {
+  const o = copy(caps.codex)
+  o.covered = { before: '/clear', screen: 'Hooks need review' }; o.stuck = { before: '/clear', screen: 'a dialog' }; o.pane.agent_status = 'working'
+  assert.ok(o.covered && o.stuck && !('covered' in caps.codex) && !('stuck' in caps.codex) && caps.codex.pane.agent_status !== 'working')
+  assert.deepStrictEqual(ok(() => doctorVerdict(o), 'covered and stuck'), want('codex', {
+    L1: 'the composer did not come back empty before "/clear", so nothing after it was observed; the pane showed: a dialog', H1: `herdr agent_status is working${STOPPED}` }))
+})
+
+test('doctorVerdict on the codex capture whose transcript is its rollout path with text null, as a failed read leaves it, returns the capture rows with R1 ok and R2, R3 and R4 drifted, each with its why', () => {
+  const o = copy(caps.codex); o.transcript = { path: caps.codex.transcript.path, text: null }
+  assert.ok(path.basename(o.transcript.path).startsWith('rollout-') && typeof caps.codex.transcript.text === 'string')
+  assert.deepStrictEqual(ok(() => doctorVerdict(o), 'text null'), want('codex', { R2: 'the transcript was not read or did not parse', R3: 'readUsage: missing', R4: 'the rollout was not read' }))
 })
 
 test('PAYLOAD holds a row named for each PAYLOAD_FIELDS event with each PAYLOAD_KEYS field (cwd, transcript_path) gone, on each host, read as data without the unit', () => {
@@ -466,16 +490,16 @@ test('READERS holds a claude row named for each USAGE_COUNTS count (input_tokens
 
 test('each LAUNCH, PAYLOAD, GATE, READERS and SCREEN tamper makes its proof true of the tampered capture and false of the capture as taken, read without doctorVerdict', () => {
   for (const [name, host, , tamper, proof] of [...rows(LAUNCH), ...rows(PAYLOAD), ...rows(GATE), ...rows(READERS), ...rows(SCREEN)]) {
-    const o = copy(caps[host]); tamper(o)
-    assert.equal(proof(o), true, `${host}: ${name}: tampered`)
-    assert.equal(proof(copy(caps[host])), false, `${host}: ${name}: as taken`)
+    const o = copy(caps[host]); ok(() => tamper(o), `${host}: ${name}: tamper`)
+    assert.equal(ok(() => proof(o), `${host}: ${name}: tampered`), true, `${host}: ${name}: tampered`)
+    assert.equal(ok(() => proof(copy(caps[host])), `${host}: ${name}: as taken`), false, `${host}: ${name}: as taken`)
   }
 })
 
 test('doctorVerdict on the codex capture whose read right after /clear shows each SHOWN composer (the empty one, one holding text) returns the capture rows with C3 unobserved (ok null) and its why', () => {
   for (const [name, pick] of rows(SHOWN)) {
     const o = copy(caps.codex); o.composer.afterClear = pick(o)
-    assert.deepStrictEqual(ok(() => doctorVerdict(o)), want('codex', {}, { C3: C3_UNOBS }), name)
+    assert.deepStrictEqual(ok(() => doctorVerdict(o), name), want('codex', {}, { C3: C3_UNOBS }), name)
   }
 })
 
@@ -486,13 +510,13 @@ test('the codex capture read right after /clear shows no › line, and each SHOW
 })
 
 test('doctorVerdict on { host: "codex" }, on {} and on null returns every codex signal drifted, each why but L1 ending with the stopped suffix', () => {
-  for (const o of [{ host: 'codex' }, {}, null]) assert.deepStrictEqual(ok(() => doctorVerdict(o)), want('codex', EMPTY_CODEX), JSON.stringify(o))
+  for (const o of [{ host: 'codex' }, {}, null]) assert.deepStrictEqual(ok(() => doctorVerdict(o), JSON.stringify(o)), want('codex', EMPTY_CODEX), JSON.stringify(o))
 })
 
 test('doctorVerdict on each capture led by an ODD_LINES transcript line (null, [], 1, "s") returns, without throwing, the capture rows all ok', () => {
   for (const host of HOSTS) for (const l of rows(ODD_LINES)) {
     const o = copy(caps[host]); o.transcript.text = `${l}\n${o.transcript.text}`
-    assert.deepStrictEqual(ok(() => doctorVerdict(o)), want(host), `${host} ${l}`)
+    assert.deepStrictEqual(ok(() => doctorVerdict(o), `${host} ${l}`), want(host), `${host} ${l}`)
   }
 })
 
@@ -500,18 +524,19 @@ test('doctorVerdict on each capture whose ODD_FIELDS field (log, blocked, passed
   for (const host of HOSTS) for (const k of rows(ODD_FIELDS)) for (const v of rows(ODD_VALUES)) {
     const o = copy(caps[host]); o[k] = v
     const gone = copy(caps[host]); delete gone[k]
-    assert.deepStrictEqual(ok(() => doctorVerdict(o)), ok(() => doctorVerdict(gone)), `${host} ${k} ${JSON.stringify(v)}`)
+    const name = `${host} ${k} ${JSON.stringify(v)}`
+    assert.deepStrictEqual(ok(() => doctorVerdict(o), name), ok(() => doctorVerdict(gone), `${host} ${k} deleted`), name)
   }
 })
 
 test('doctorVerdict on each capture with covered or stuck null returns the capture rows all ok; with each ODD_TRUTHY value (5, "x", [], [null]) it returns L1 drifted, naming a covering screen before undefined or a composer that did not come back before "the first line", the pane showing nothing read', () => {
   for (const host of HOSTS) {
-    for (const k of ['covered', 'stuck']) { const o = copy(caps[host]); o[k] = null; assert.deepStrictEqual(ok(() => doctorVerdict(o)), want(host), `${host} ${k} null`) }
+    for (const k of ['covered', 'stuck']) { const o = copy(caps[host]); o[k] = null; assert.deepStrictEqual(ok(() => doctorVerdict(o), `${host} ${k} null`), want(host), `${host} ${k} null`) }
     for (const v of rows(ODD_TRUTHY)) {
       const c = copy(caps[host]); c.covered = v
-      assert.deepStrictEqual(ok(() => doctorVerdict(c)), want(host, { L1: 'a screen covered the composer before undefined and was dismissed with esc: nothing read' }), `${host} covered ${JSON.stringify(v)}`)
+      assert.deepStrictEqual(ok(() => doctorVerdict(c), `${host} covered ${JSON.stringify(v)}`), want(host, { L1: 'a screen covered the composer before undefined and was dismissed with esc: nothing read' }), `${host} covered ${JSON.stringify(v)}`)
       const s = copy(caps[host]); s.stuck = v
-      assert.deepStrictEqual(ok(() => doctorVerdict(s)), want(host, { L1: `the composer did not come back empty before "the first line", so nothing after it was observed; ${SHOWED}` }), `${host} stuck ${JSON.stringify(v)}`)
+      assert.deepStrictEqual(ok(() => doctorVerdict(s), `${host} stuck ${JSON.stringify(v)}`), want(host, { L1: `the composer did not come back empty before "the first line", so nothing after it was observed; ${SHOWED}` }), `${host} stuck ${JSON.stringify(v)}`)
     }
   }
 })
@@ -519,7 +544,7 @@ test('doctorVerdict on each capture with covered or stuck null returns the captu
 test('doctorVerdict on each capture with its Stop entries replaced by null returns, without throwing, the capture rows with E3 (no Stop after the plain turn) and G2 (no turn after /clear) drifted', () => {
   for (const host of HOSTS) {
     const o = copy(caps[host]); o.log = o.log.map((e) => (e.event === 'Stop' ? null : e))
-    assert.deepStrictEqual(ok(() => doctorVerdict(o)), want(host, { E3: 'no Stop after the plain turn seen', G2: 'no turn (Stop) followed the marked line after /clear' }), host)
+    assert.deepStrictEqual(ok(() => doctorVerdict(o), host), want(host, { E3: 'no Stop after the plain turn seen', G2: 'no turn (Stop) followed the marked line after /clear' }), host)
   }
 })
 
@@ -546,7 +571,7 @@ const EXIT = {
 }
 
 test('doctorExit on each EXIT row list returns 0 for no rows, rows all ok, ok and unobserved rows and only unobserved rows, and 1 for a drifted row, alone, last among ok and unobserved ones, or between ok rows', () => {
-  for (const [name, [r, code]] of rows(EXIT)) assert.equal(doctorExit(r), code, name)
+  for (const [name, [r, code]] of rows(EXIT)) assert.equal(ok(() => doctorExit(r), name), code, name)
 })
 
 test("doctorExit on doctorVerdict's rows for the codex then the claude capture in one flat list, as dctr-doctor.mjs passes them, returns 0 as taken, and 1 with claude's T1 drifted mid-list (no Stop cycle-hook line in hook.log)", () => {
@@ -600,7 +625,7 @@ test('doctorSummary on { claude } as dctr-doctor.mjs passes it under --host clau
 // ---------------------------------------------------------------- doctorRedact
 
 test('doctorRedact on the codex and the claude capture as taken returns each unchanged', () => {
-  for (const host of HOSTS) assert.deepStrictEqual(doctorRedact(copy(caps[host])), caps[host], host)
+  for (const host of HOSTS) assert.deepStrictEqual(ok(() => doctorRedact(copy(caps[host])), host), caps[host], host)
 })
 
 test('doctorRedact on the claude capture with PLANTED_LINES ahead of its transcript and an e-mail on its screen returns the capture with those lines as REDACTED_LINES and the screen "signed in as [redacted]"', () => {
@@ -635,16 +660,28 @@ test('doctorRedact on { codex } as dctr-doctor.mjs passes it under --host codex,
   assert.deepStrictEqual(doctorRedact({ codex: copy(caps.codex) }), { codex: caps.codex })
 })
 
+test('doctorRedact on { codex } as dctr-doctor.mjs passes it under --host codex, the codex capture planted, returns { codex } with PLANTED_LINES as REDACTED_LINES and the screen "signed in as [redacted]"', () => {
+  const out = copy(caps.codex)
+  out.transcript.text = jsonl(REDACTED_LINES) + '\n' + caps.codex.transcript.text
+  out.composer.screen = 'signed in as [redacted]'
+  assert.deepStrictEqual(doctorRedact({ codex: copy(plantedCodex) }), { codex: out })
+})
+
+test('the planted codex capture carries every PLANT identifier and the capture as taken none, read without the unit', () => {
+  const text = JSON.stringify(plantedCodex), taken = JSON.stringify(caps.codex)
+  for (const v of Object.values(PLANT)) { assert.ok(text.includes(v), v); assert.ok(!taken.includes(v), v) }
+})
+
 test('doctorVerdict on the redacted planted capture returns the same rows as on the planted capture', () => {
   assert.deepStrictEqual(doctorVerdict(doctorRedact(copy(planted))), doctorVerdict(copy(planted)))
 })
 
 test('doctorRedact on each REDACT value (a string, private keys holding an object, a number and null, other keys, mcp and other typed entries, an array, JSON lines, two e-mails, a { mid-line, scalars) returns the value written beside it', () => {
-  for (const [name, [input, out]] of rows(REDACT)) assert.deepStrictEqual(doctorRedact(input), out, name)
+  for (const [name, [input, out]] of rows(REDACT)) assert.deepStrictEqual(ok(() => doctorRedact(input), name), out, name)
 })
 
 test('doctorRedact on an object holding a string under each PRIVATE_KEYS spelling (email, accountId, account_id, accountUuid, account_uuid, organizationId, organization_id, organizationUuid, organization_uuid, userId, user_id, orgId, org_id, USER_ID) returns each value [redacted], and on one object holding accountId, accountUuid and email beside another key returns the three [redacted] and the other kept', () => {
-  for (const k of rows(PRIVATE_KEYS)) assert.deepStrictEqual(doctorRedact({ [k]: 'v', other: 'w' }), { [k]: RX, other: 'w' }, k)
+  for (const k of rows(PRIVATE_KEYS)) assert.deepStrictEqual(ok(() => doctorRedact({ [k]: 'v', other: 'w' }), k), { [k]: RX, other: 'w' }, k)
   assert.deepStrictEqual(doctorRedact({ accountId: 'a', accountUuid: 'b', email: 'c', other: 'w' }), { accountId: RX, accountUuid: RX, email: RX, other: 'w' })
 })
 
@@ -669,9 +706,9 @@ test('privateFindings on the planted capture as JSON returns its two e-mails, th
 test('privateFindings on the redacted planted capture and on each capture as taken, as JSON, returns []', () => {
   assert.deepStrictEqual(privateFindings(JSON.stringify(doctorRedact(copy(planted)), null, 1)), [])
   assert.deepStrictEqual(privateFindings(JSON.stringify(doctorRedact(copy(indented)), null, 1)), [])
-  for (const host of HOSTS) assert.deepStrictEqual(privateFindings(JSON.stringify(caps[host], null, 1)), [], host)
+  for (const host of HOSTS) assert.deepStrictEqual(ok(() => privateFindings(JSON.stringify(caps[host], null, 1)), host), [], host)
 })
 
 test('privateFindings on each FINDINGS text (an e-mail, a tool, a private key quoted and JSON-escaped, one holding [redacted], another key, all three in reverse order, an e-mail with subdomains, a tool with hyphens, a tool joined to a word, a key quoted with a space, null, undefined) returns the findings written beside it', () => {
-  for (const [name, [text, out]] of rows(FINDINGS)) assert.deepStrictEqual(privateFindings(text), out, name)
+  for (const [name, [text, out]] of rows(FINDINGS)) assert.deepStrictEqual(ok(() => privateFindings(text), name), out, name)
 })
