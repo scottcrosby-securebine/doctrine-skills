@@ -1,7 +1,5 @@
 // node:test suite over hooks/dctr-run.mjs's launch line run by a real shell: launchCommand with launchFlags's fragment,
-// written to a launch file as lane create and the watcher's start write it, and orchestrate start with no request
-// text, and run as `sh <file>`
-// under `env -i`, so the line carries everything claude gets. claude is a sh stub on the PATH the line was built with,
+// written to a launch file as lane create and the watcher's start write it, and run as `sh <file>` under `env -i`, so the line carries everything claude gets. claude is a sh stub on the PATH the line was built with,
 // logging its working directory, environment and arguments, and appending a line to the launch file that would touch
 // a marker if the shell read on past it. Needs node and sh. Files go under one temp directory this file makes and
 // removes. Then the stub and the tail probe proved without the unit. Each title names the inputs its test hands the
@@ -21,13 +19,15 @@ const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return n
 
 // The claude stub: one log line per field, then the launch file named in TARGET gets a line that touches <file>.tail.
 const bin = path.join(tmp, 'bin'), log = path.join(tmp, 'claude.log'), target = path.join(tmp, 'target')
+// The line the stub appends: it reads the launch file's path from TARGET when it runs, so no path is spelled in it.
+const TAIL_LINE = `/usr/bin/touch "$(cat ${sq(target)}).tail"`
 fs.mkdirSync(bin)
 fs.writeFileSync(path.join(bin, 'claude'), [
   '#!/bin/sh',
   `{ printf 'cwd=%s\\n' "$(pwd -P)"`,
   `  for v in DCTR_ROLE DCTR_CALLER DCTR_RUN CLAUDE_CONFIG_DIR PATH TMPDIR; do eval "printf '%s=%s\\n' $v \\"\\$$v\\""; done`,
   `  for a in "$@"; do printf 'arg=%s\\n' "$a"; done; } > ${sq(log)}`,
-  `f=$(cat ${sq(target)}); printf "/usr/bin/touch '%s.tail'\\n" "$f" >> "$f"`,
+  `f=$(cat ${sq(target)}); printf '%s\\n' ${sq(TAIL_LINE)} >> "$f"`,
   ''].join('\n'), { mode: 0o755 })
 // The stub's log as { cwd, env, args }.
 const logged = () => {
@@ -97,7 +97,7 @@ test('the launch file for role d run as sh <file> --resume S1 passes --resume S1
 test('the launch file for role e, appended to by the claude it starts with a line touching <file>.tail, exits 0 and runs nothing after claude exits: the line is in the file and the marker is absent', () => {
   fs.writeFileSync(path.join(run, 'model', 'e'), 'claude-opus-5-5\n')
   const file = writeLaunch('e', null), r = runLaunch(file)
-  assert.deepEqual([r.code, r.tail, r.grew.split('\n').filter(Boolean).at(-1)], [0, false, `/usr/bin/touch '${file}.tail'`])
+  assert.deepEqual([r.code, r.tail, r.grew.split('\n').filter(Boolean).at(-1)], [0, false, TAIL_LINE])
 })
 
 // ---------------------------------------------------------------- the stub and the tail probe, without the unit

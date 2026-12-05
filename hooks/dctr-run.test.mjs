@@ -1,10 +1,11 @@
 // node:test suite over hooks/dctr-run.mjs: each export tested at its own seam, in process. No child process, no
 // herdr, no git: runRoot's repositories are directories this file makes under one temp directory and removes, each
 // `.git` a plain directory or file. Every return is compared whole. Then the fixtures proved without the unit: the
-// repositories carry the layout their names say, and every reset time the tables want is the first instant after its
-// clock at which the zone's wall clock reads the stated time, found by walking quarter hours through Intl, the one row
-// whose time a spring-forward gap skips excepted. Every module-scope table, emptied, trips a test. Each title names the inputs its test hands the export and the answer it
-// asserts, and nothing else.
+// repositories carry the layout their names say, and every reset time the tables want reads the stated wall time (and
+// date, where stated) in its zone through Intl: for an undated row it is the first quarter-hour instant after the clock
+// that does, found by walking quarter hours, and for a dated row it falls in the first year from the clock's whose date
+// is not past; the one row whose time a spring-forward gap skips reads an hour later. Every module-scope table, emptied,
+// trips a test. Each title names the inputs its test hands the export and the answer it asserts, and nothing else.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -53,8 +54,8 @@ test("launchFlags quotes a mode file path holding a single quote and a space, /c
     ` $([ "$(cat '/c/it'\\''s here.mode' 2>/dev/null)" = bypassPermissions ] && echo --permission-mode bypassPermissions)`)
 })
 
-// What lane create, the watcher's start and orchestrate start pass: a model given as shell text that cats the run's
-// model file, and the flags launchFlags gives for a mode file or for null.
+// What lane create and the watcher's start pass: a model given as shell text that cats the run's model file, and the
+// flags launchFlags gives for a mode file or for null. orchestrate start's quoted model id is the second test's.
 const LAUNCH_ENV = { CLAUDE_CONFIG_DIR: '/x/config', PATH: '/p/bin:/usr/bin', TMPDIR: '/t/tmp/' }
 const MODEL_TEXT = `"$(cat '/r/run/model/a')"`
 
@@ -76,11 +77,12 @@ test("launchCommand for the orchestrator in /w/my repo with the quoted model 'cl
 
 // ---------------------------------------------------------------- runRoot (E15-D94), over directories under tmp
 
-// The fixture root sits under the first of os.tmpdir() and /tmp with no .git at or above it, so the repositories below
-// are the only ones runRoot can find, whatever TMPDIR the run inherits.
+// The fixture root sits under the first of os.tmpdir() and /tmp that resolves and has no .git at or above it, so the
+// repositories below are the only ones runRoot can find; where neither qualifies, the fixture proof below fails.
 const ups = (d) => { const out = []; for (let x = d; ; x = path.dirname(x)) { out.push(x); if (path.dirname(x) === x) return out } }
 const has = (d) => fs.existsSync(path.join(d, '.git'))
-const base = [os.tmpdir(), '/tmp'].map((d) => fs.realpathSync(path.resolve(d))).find((d) => !ups(d).some(has))
+const real = (d) => { try { return fs.realpathSync(path.resolve(d)) } catch { return null } }
+const base = [os.tmpdir(), '/tmp'].map(real).find((d) => d && !ups(d).some(has))
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(base ?? fs.realpathSync('/tmp'), 'dctr-run-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const put = (rel, text) => { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
@@ -200,12 +202,13 @@ test('laneRoles on the lane.log fixture gives a, b and merge in first-seen order
   assert.deepEqual([laneRoles(LANE_LOG), laneRoles(''), laneRoles(null)], [['a', 'b', 'merge'], [], []])
 })
 
-test('LANE_LINE matches a create, reset, archive and remove line with a whole-second or fractional time, capturing time, caller, subcommand and args, and matches none of a space in the time, a time with no Z, a recreate subcommand, no args and a double space', () => {
+test('LANE_LINE matches a create, reset, archive and remove line with a whole-second or fractional time, the whole line from index 0, capturing time, caller, subcommand and args, and matches none of a space in the time, a time with no Z, a recreate subcommand, no args and a double space', () => {
   const yes = ['2026-11-08T01:00:00Z o create a p w l', '2026-11-08T01:00:00.5Z o reset a abc', '2026-11-08T01:00:00Z o archive a', '2026-11-08T01:00:00Z o remove a']
   const no = ['2026-11-08 01:00:00Z o create a p w l', '2026-11-08T01:00:00 o create a p w l', '2026-11-08T01:00:00Z o recreate a p w l', '2026-11-08T01:00:00Z o remove', '2026-11-08T01:00:00Z  o create a p w l']
-  assert.deepEqual(yes.map((l) => LANE_LINE.exec(l)?.slice(1)), [
+  const whole = (l) => { const m = LANE_LINE.exec(l); return m && { all: [...m], index: m.index } }
+  assert.deepEqual(yes.map(whole), [
     ['2026-11-08T01:00:00Z', 'o', 'create', 'a p w l'], ['2026-11-08T01:00:00.5Z', 'o', 'reset', 'a abc'],
-    ['2026-11-08T01:00:00Z', 'o', 'archive', 'a'], ['2026-11-08T01:00:00Z', 'o', 'remove', 'a']])
+    ['2026-11-08T01:00:00Z', 'o', 'archive', 'a'], ['2026-11-08T01:00:00Z', 'o', 'remove', 'a']].map((c, i) => ({ all: [yes[i], ...c], index: 0 })))
   assert.deepEqual(no.map((l) => LANE_LINE.test(l)), [false, false, false, false, false])
 })
 
@@ -274,9 +277,9 @@ test(`resetTime gives unknown at 2026-11-09T04:00:00Z for ${UNKNOWN_RESETS.map((
     Array(UNKNOWN_RESETS.length + 2).fill('unknown'))
 })
 
-// WB26's table (hooks/dctr-cycle.selftest.mjs clause 2y9): twelve zones with DST, both hemispheres, 30- and 45-minute
-// offsets among them; for every transition in the two years from 2026-11-10, a stated time at each quarter hour around
-// it and a clock before, at and after it, the wanted reset time found by walking quarter hours through Intl. A stated
+// WB26's table (hooks/dctr-cycle.selftest.mjs clause 2y9): twelve zones, both hemispheres, 30- and 45-minute offsets
+// among them, eleven with DST; for every transition in the two years from 2026-11-10, a stated time at each quarter hour
+// around it and clocks just before and after it, the wanted reset time found by walking quarter hours through Intl. A stated
 // time a spring-forward gap skips is left to the gap row of RESETS above.
 const ZONES = ['America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Australia/Sydney', 'Australia/Adelaide',
   'Pacific/Auckland', 'America/Santiago', 'Australia/Lord_Howe', 'Pacific/Chatham', 'America/St_Johns', 'Asia/Kathmandu']
