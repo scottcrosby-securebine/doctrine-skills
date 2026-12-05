@@ -31,6 +31,7 @@ const READS = {
   'an API-error entry with zero usage after a real one': [lines(entry(70000, 'real-z'), user('q'), entry(0, 'err-z', { apiError: true })), 70000, 'real-z'],
   'a zero-total entry after a real one': [lines(entry(70000, 'real0'), entry(0, 'zero')), 70000, 'real0'],
   'a sidechain entry after a main one': [lines(entry(30000, 'main'), entry(90000, 'side', { side: true })), 30000, 'main'],
+  'two turns, 99000 then 30000, read as the later': [lines(entry(99000, 'peak'), user('q'), entry(30000, 'later')), 30000, 'later'],
   'a truncated last line after a good entry': [lines(entry(40000, 'good'), entry(60000, 't2').slice(0, 80)), 40000, 'good'],
 }
 // Transcripts readUsage reads as unknown: [text, reason].
@@ -72,7 +73,7 @@ test('gaugeSkip stands down with its exact reason for no payload, a Stop, a Clau
 
 // ---------------------------------------------------------------- readUsage
 
-test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
+test('readUsage reads the last main-thread entry with nonzero usage: repeated entries once as the last, the later of two turns (30000 after 99000), past an API-error entry (nonzero or zero), a zero-total entry, a sidechain entry and a truncated last line', () => {
   for (const [name, [text, used, uuid]] of rows(READS)) {
     const r = readUsage(text, null)
     assert.deepEqual({ used: r.used, uuid: r.uuid, at: r.at }, { used, uuid, at: '2026-09-23T12:00:00.000Z' }, name)
@@ -106,10 +107,10 @@ test('readUsage on host codex reads the later of two token_count events (T2, 432
 // rest cache creation, cache reads explicitly zero.
 const creationOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: '2026-11-08T10:00:00.000Z', message: { role: 'assistant', usage: { input_tokens: 4, cache_creation_input_tokens: n - 4, cache_read_input_tokens: 0, output_tokens: 10 } } })
 
-// The orchestrate selftest's lead ahead of each first reading: a user line, a 30000-token sidechain entry in its shape
+// The orchestrate selftest's lead ahead of each first reading, line for line: its user line (no isSidechain field), a 30000-token sidechain entry in its shape
 // (4 input tokens, the rest cache creation, zero cache reads), an assistant entry whose usage is `{ input_tokens: 0 }`
 // alone, and a truncated line.
-const LEAD = [user('q'), JSON.stringify({ ...JSON.parse(creationOnly(30000, 's')), isSidechain: true }), JSON.stringify({ type: 'assistant', uuid: 'z', message: { usage: { input_tokens: 0 } } }), '{"type":"assis']
+const LEAD = [JSON.stringify({ type: 'user', uuid: 'u0', message: { role: 'user', content: 'resume' } }), JSON.stringify({ ...JSON.parse(creationOnly(30000, 's')), isSidechain: true }), JSON.stringify({ type: 'assistant', uuid: 'z', message: { usage: { input_tokens: 0 } } }), '{"type":"assis']
 const inputOnly = (n, uuid) => JSON.stringify({ type: 'assistant', uuid, isSidechain: false, timestamp: 'T', message: { usage: { input_tokens: n } } })
 
 test('firstUsage reads the first main-thread reading, 94999 before 100000 and 100000 before 94999, with no lead and after the four-line orchestrate lead (a user line, a zero-cache-read sidechain entry, an input_tokens: 0 entry, a truncated line), for entries with cache reads and a message id, in the shape of the orchestrate fixture (role assistant, no message id, 4 input tokens, the rest cache creation), and with input_tokens alone; the lead alone is unparseable', () => {
