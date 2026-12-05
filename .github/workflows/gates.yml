@@ -223,6 +223,11 @@ jobs:
         # orchestrator's session refuses. Pure node.
         run: node --test hooks/dctr-guard.test.mjs hooks/dctr-guard.integration.test.mjs
 
+      - name: orchestrator write guard module tests
+        # node --test over hooks/dctr-writeguard.mjs, no process: GUARD_TOOLS and GUARD_NAMES whole, guardAllowed, guardReal and
+        # guardRun on an injected volume, and guardRun and guardContext on a fixture tree under a temp dir. Pure node.
+        run: node --test hooks/dctr-writeguard.test.mjs
+
       - name: auto-cycle hook tamper test
         # Drives hooks/dctr-cycle.mjs end to end over git fixture repos with a logging herdr shim on PATH: one
         # fixture per Stop precondition, every pause reason verbatim, each paused line alerted once, the
