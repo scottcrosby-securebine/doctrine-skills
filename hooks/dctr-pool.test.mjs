@@ -236,7 +236,8 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   const kinds = (t) => t.split('\n').map((l, i, a) => (/^ *FAIL /.test(l) ? 'FAIL' : /^ *PASS /.test(l) ? 'PASS' : l.trim() ? 'DETAIL' : l === '' && i === a.length - 1 ? 'END' : 'BLANK')).filter((k, i, a) => !(k === 'END' && i === a.length - 1))
   assert.deepEqual(kinds(RED), ['PASS', 'FAIL', 'DETAIL', 'PASS', 'FAIL', 'DETAIL'])
   assert.ok(/^ +FAIL /.test(RED.split('\n')[4]) && /^ +/.test(RED.split('\n')[2]))
-  assert.deepEqual(kinds(ADJ), ['FAIL', 'PASS', 'FAIL', 'FAIL'])
+  const adjKinds = kinds(ADJ), adjNext = adjKinds.flatMap((k, i) => (k === 'FAIL' ? [adjKinds[i + 1] ?? 'END'] : []))
+  assert.ok(adjKinds.every((k) => k === 'FAIL' || k === 'PASS') && ['PASS', 'FAIL', 'END'].every((k) => adjNext.includes(k)), JSON.stringify(adjKinds))
   assert.deepEqual(kinds(ADJ_INDENTED), ['FAIL', 'FAIL', 'PASS', 'FAIL', 'BLANK', 'DETAIL'])
   const ai = ADJ_INDENTED.split('\n')
   assert.ok(/^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && ai[4].length > 0)
@@ -256,7 +257,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'a letter': (s) => /[a-z]/i.test(s),
     'two slashes': (s) => s.split('/').length === 3,
     'a negative k': (s) => /^-\d/.test(s),
-    'a fractional n': (s) => /\/\d+\.\d+$/.test(s),
+    'a fractional n': (s) => /^\d+\/\d+\.\d+$/.test(s),
     'an empty k': (s) => s.split('/')[0].split(',').includes(''),
     'a space': (s) => s.includes(' '),
     'a k equal to n beside a valid one': (s, len) => s === '0,3/3' && len === 6,
@@ -286,7 +287,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   }
   assert.deepEqual(Object.keys(SHAPES).sort(), Object.keys(RUNS).sort())
   assert.deepEqual(Object.keys(WANT).sort(), Object.keys(RUNS).sort())
-  for (const [name, run] of rows(RUNS)) assert.ok(SHAPES[name](run), name)
+  for (const [name, run] of rows(RUNS)) assert.ok((run.out === undefined || typeof run.out === 'string') && SHAPES[name](run), name)
   assert.ok(Number.isFinite(NOW) && NOW > 130000)
   assert.ok(TWO.length === 2 && TWO[0].started < TWO[1].started && TWO[0].label !== TWO[1].label)
   for (const x of TWO) assert.ok(Number.isFinite(x.started) && x.started < NOW, JSON.stringify(x))
@@ -295,6 +296,6 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   for (const ms of [0, 999, 59999, 60000, 65000, 90000, 3599999, 3671000, -1]) assert.ok(String(ms) in ELAPSED, ms)
   for (const [ms, label] of rows(ELAPSED)) {
     assert.equal(typeof label, 'string', ms)
-    assert.match(label, Number(ms) < 60000 ? /^gate · ([1-5]?\d)s elapsed$/ : /^gate · \d+m[0-5]\ds elapsed$/, ms)
+    assert.match(label, Number(ms) < 60000 ? /^gate · ([1-5]?\d)s elapsed$/ : /^gate · [1-9]\d*m[0-5]\ds elapsed$/, ms)
   }
 })

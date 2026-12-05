@@ -42,6 +42,7 @@ test('suiteOutcome of a node process exiting 0 is clean, exiting 1 after a FAIL 
 test('the seven processes, read without suiteOutcome, give the result shapes the titles claim: code 0, code 1 with FAIL on stdout, code 1 with FAIL on stderr, code 1 without, a null code with SIGKILL and no output, a null code with SIGKILL and a FAIL line, and an errno string with no signal', async () => {
   const r = Object.fromEntries(await Promise.all(Object.keys(PROCS).map(async (n) => [n, await run(n)])))
   assert.ok(Object.keys(PROCS).length === 7)
+  for (const n of ['passed', 'failed', 'failedOnStderr', 'died', 'killedSilent', 'killed']) assert.equal(PROCS[n].file, 'node', n)
   assert.ok(r.passed.code === 0 && !/FAIL /.test(r.passed.out), JSON.stringify(r.passed))
   assert.ok(r.failed.code === 1 && /^FAIL /m.test(r.failed.stdout) && r.failed.stderr === '', JSON.stringify(r.failed))
   assert.ok(r.died.code === 1 && r.died.out === '', JSON.stringify(r.died))
