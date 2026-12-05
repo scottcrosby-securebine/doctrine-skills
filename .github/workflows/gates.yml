@@ -166,6 +166,13 @@ jobs:
         # environment, the herdr argv builders, placement, the codex job match and the gate sweep. Pure node.
         run: node --test hooks/dctr-naming.test.mjs
 
+      - name: Codex install plan tests
+        # node --test over hooks/dctr-codexinstall.mjs: each export at its own seam: the hook rows, the event labels, the
+        # trust hash against hashes Codex 0.156.1 wrote, the config.toml line reader, the install plan's whole config.toml
+        # and messages on herdr's home, a fresh home, an earlier install and each seat-limit and network shape, which
+        # groups it takes for its own, and its refusals. Pure node.
+        run: node --test hooks/dctr-codexinstall.test.mjs
+
       - name: restore hook tamper test
         # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
         # injects the four facts, every other source and every missing input injects nothing, herdr is
