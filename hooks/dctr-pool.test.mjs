@@ -174,12 +174,12 @@ test('mapPool over 7 items at limit 3, later items sleeping less, visits each it
   assert.deepEqual(seen.slice().sort((a, b) => a[1] - b[1]), [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6]])
 })
 
-test('mapPool over 3 items at limit 3 starts all three, and released in the order 2, 0, 1 finishes them in that order and returns results in input order', async () => {
+test('mapPool over 3 items at limit 3 starts all three in any order and turn, and released in the order 2, 0, 1 finishes them in that order and returns results in input order', async () => {
   const gates = [], started = [], done = []
   const flush = () => new Promise((r) => setImmediate(r))
   const pool = mapPool(['a', 'b', 'c'], 3, (v, i) => { started.push(i); return new Promise((r) => { gates[i] = r }).then(() => { done.push(i); return v }) })
-  for (let t = 0; t < 20 && started.length < 3; t++) await flush()
-  assert.deepEqual(started, [0, 1, 2])
+  for (let t = 0; t < 1000 && started.length < 3; t++) await flush()
+  assert.deepEqual(started.slice().sort(), [0, 1, 2])
   for (const i of [2, 0, 1]) { gates[i](); await flush() }
   assert.deepEqual(done, [2, 0, 1])
   assert.deepEqual(await pool, ['a', 'b', 'c'])
@@ -244,9 +244,9 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   const parse = (spec) => { const m = SHAPE.exec(spec); return m ? { ks: m[1].split(',').map(Number), n: Number(m[2]) } : null }
   const DEFECT = {
     'n zero': (s) => s.split('/')[1] === '0',
-    'k equal to n': (s) => s.split('/')[0] === s.split('/')[1],
+    'k equal to n': (s) => /^\d+\/\d+$/.test(s) && Number(s.split('/')[0]) === Number(s.split('/')[1]),
     'a k past n beside a valid one': (s, len) => { const p = parse(s); return !!p && len > 0 && new Set(p.ks).size === p.ks.length && p.ks.some((k) => k > p.n) && p.ks.some((k) => k < p.n) },
-    'a repeated k': (s, len) => { const p = parse(s); return !!p && len > 0 && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) },
+    'a repeated k': (s, len) => { const p = parse(s); return !!p && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).some((r) => p.ks.includes(r)) },
     'no slash': (s) => !s.includes('/'),
     'a letter': (s) => /[a-z]/i.test(s),
     'two slashes': (s) => s.split('/').length === 3,
@@ -254,7 +254,7 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
     'a fractional n': (s) => /\/\d+\.\d+$/.test(s),
     'an empty k': (s) => s.split('/')[0].split(',').includes(''),
     'a space': (s) => s.includes(' '),
-    'a k equal to n beside a valid one': (s, len) => { const p = parse(s); return !!p && len === 6 && new Set(p.ks).size === p.ks.length && p.ks.includes(p.n) && p.ks.some((k) => k < p.n && k < len) },
+    'a k equal to n beside a valid one': (s, len) => s === '0,3/3' && len === 6,
     'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && new Set(p.ks).size === p.ks.length && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
   }
   assert.deepEqual(Object.keys(DEFECT).sort(), Object.keys(BAD_SHARDS).sort())

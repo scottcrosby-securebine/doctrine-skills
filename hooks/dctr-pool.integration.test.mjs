@@ -11,8 +11,8 @@ import { suiteOutcome } from './dctr-pool.mjs'
 
 const execFileAsync = promisify(execFile)
 const runLike = async (file, args) => {
-  try { const { stdout } = await execFileAsync(file, args, { encoding: 'utf8' }); return { code: 0, out: String(stdout || '') } } catch (e) {
-    return { code: e.code, signal: e.signal, out: String(e.stdout || '') + String(e.stderr || '') }
+  try { const { stdout, stderr } = await execFileAsync(file, args, { encoding: 'utf8' }); return { code: 0, out: String(stdout || ''), stdout: String(stdout || ''), stderr: String(stderr || '') } } catch (e) {
+    return { code: e.code, signal: e.signal, out: String(e.stdout || '') + String(e.stderr || ''), stdout: String(e.stdout || ''), stderr: String(e.stderr || '') }
   }
 }
 // The processes, each with the outcome suiteOutcome must give it. NO_SUCH is a path nothing creates.
@@ -43,9 +43,9 @@ test('the seven processes, read without suiteOutcome, give the result shapes the
   const r = Object.fromEntries(await Promise.all(Object.keys(PROCS).map(async (n) => [n, await run(n)])))
   assert.ok(Object.keys(PROCS).length === 7)
   assert.ok(r.passed.code === 0 && !/FAIL /.test(r.passed.out), JSON.stringify(r.passed))
-  assert.ok(r.failed.code === 1 && /^FAIL /m.test(r.failed.out), JSON.stringify(r.failed))
+  assert.ok(r.failed.code === 1 && /^FAIL /m.test(r.failed.stdout) && r.failed.stderr === '', JSON.stringify(r.failed))
   assert.ok(r.died.code === 1 && r.died.out === '', JSON.stringify(r.died))
-  assert.ok(r.failedOnStderr.code === 1 && r.failedOnStderr.out === 'FAIL  b\n', JSON.stringify(r.failedOnStderr))
+  assert.ok(r.failedOnStderr.code === 1 && r.failedOnStderr.stdout === '' && r.failedOnStderr.stderr === 'FAIL  b\n', JSON.stringify(r.failedOnStderr))
   assert.ok(r.killed.code === null && r.killed.signal === 'SIGKILL' && /^FAIL /m.test(r.killed.out), JSON.stringify(r.killed))
   assert.ok(r.killedSilent.code === null && r.killedSilent.signal === 'SIGKILL' && r.killedSilent.out === '', JSON.stringify(r.killedSilent))
   assert.ok(r.unspawnable.code === 'ENOENT' && r.unspawnable.signal == null, JSON.stringify(r.unspawnable))
