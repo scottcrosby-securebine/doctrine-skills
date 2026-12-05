@@ -1,7 +1,9 @@
 // node:test suite over hooks/dctr-typerstep.mjs: each export tested at its own seam. Pure: values in, values out, no
 // tmp dir, no process, no herdr, no file read. Each title names the input its test hands the export and the answer it
-// asserts; a table test's title is built from the row's case name and the whole return the row expects, and every
-// return is compared whole. Every typerStep observation carries the full key set hooks/dctr-typer.mjs passes.
+// asserts; a table row's title is built from the row's case name and the whole return the row expects, compared whole.
+// One sweep over 192 resume and confirm observations checks only the properties its title names. Every typerStep
+// observation carries every key hooks/dctr-typer.mjs passes; some rows set a combination of values the typer's loop
+// does not reach, to pin which check comes first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { typedAfter, userTyped, entryText, transcriptEntries, TYPER_TIMES, typerStep } from './dctr-typerstep.mjs'
@@ -11,8 +13,6 @@ import { TUI_TURN } from './dctr-codex.fixtures.mjs'
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 // A module-scope case table: its own test fails when it is emptied, so an empty table trips a test, not the load.
 const table = (name, t) => { test(`the ${name} table holds at least one case`, () => rows(t)); return t }
-// A call that throws fails its test on an assertion, never on the thrown error.
-const ok = (f) => { try { return f() } catch (e) { assert.fail(`the call threw: ${e.message}`) } }
 
 // ---------------------------------------------------------------- typedAfter
 
@@ -28,7 +28,7 @@ const TYPED_AFTER = [
   ['a null entry', null, false],
 ]
 for (const [name, e, want] of table('TYPED_AFTER', TYPED_AFTER)) {
-  test(`typedAfter: ${name} is ${want}`, () => assert.equal(ok(() => typedAfter(e, STOP)), want))
+  test(`typedAfter: ${name} is ${want}`, () => assert.equal(typedAfter(e, STOP), want))
 }
 
 // ---------------------------------------------------------------- userTyped and entryText
@@ -63,7 +63,7 @@ const USER_TYPED = [
   ['a null entry', null, false],
 ]
 for (const [name, e, want] of table('USER_TYPED', USER_TYPED)) {
-  test(`userTyped: ${name} is ${want}`, () => assert.equal(ok(() => userTyped(e)), want))
+  test(`userTyped: ${name} is ${want}`, () => assert.equal(userTyped(e), want))
 }
 
 const ENTRY_TEXT = [
@@ -75,7 +75,7 @@ const ENTRY_TEXT = [
   ['a null entry', null, ''],
 ]
 for (const [name, e, want] of table('ENTRY_TEXT', ENTRY_TEXT)) {
-  test(`entryText: ${name} reads ${JSON.stringify(want)}`, () => assert.equal(ok(() => entryText(e)), want))
+  test(`entryText: ${name} reads ${JSON.stringify(want)}`, () => assert.equal(entryText(e), want))
 }
 
 // ---------------------------------------------------------------- transcriptEntries
@@ -92,8 +92,8 @@ const CLAUDE_READS = [
 ]
 for (const [name, text, want] of table('CLAUDE_READS', CLAUDE_READS)) {
   test(`transcriptEntries on a Claude Code transcript, ${name}: ${JSON.stringify(want)}`, () => {
-    assert.deepEqual(ok(() => transcriptEntries(text)), want)
-    assert.deepEqual(ok(() => transcriptEntries(text, 'claude')), want)
+    assert.deepEqual(transcriptEntries(text), want)
+    assert.deepEqual(transcriptEntries(text, 'claude'), want)
   })
 }
 
@@ -107,16 +107,16 @@ const ROLLOUT_ENTRIES = [
   { type: 'assistant', timestamp: '2026-09-28T18:52:52.585Z', message: { content: [{ type: 'text', text: 'alpha' }] }, isMeta: false },
 ]
 test('transcriptEntries on the TUI_TURN rollout with host codex: its four user and assistant message items as entries, the environment context meta, partial false', () => {
-  assert.deepEqual(ok(() => transcriptEntries(ROLLOUT, 'codex')), { entries: ROLLOUT_ENTRIES, partial: false })
+  assert.deepEqual(transcriptEntries(ROLLOUT, 'codex'), { entries: ROLLOUT_ENTRIES, partial: false })
 })
 test('transcriptEntries on the TUI_TURN rollout cut 40 characters short with host codex: the four entries, partial true', () => {
-  assert.deepEqual(ok(() => transcriptEntries(ROLLOUT.slice(0, -40), 'codex')), { entries: ROLLOUT_ENTRIES, partial: true })
+  assert.deepEqual(transcriptEntries(ROLLOUT.slice(0, -40), 'codex'), { entries: ROLLOUT_ENTRIES, partial: true })
 })
 test('transcriptEntries on a rollout with a damaged line before the last, host codex: null', () => {
-  assert.equal(ok(() => transcriptEntries([TUI_TURN[0], TUI_TURN[5].slice(0, 50), TUI_TURN[6]].join('\n') + '\n', 'codex')), null)
+  assert.equal(transcriptEntries([TUI_TURN[0], TUI_TURN[5].slice(0, 50), TUI_TURN[6]].join('\n') + '\n', 'codex'), null)
 })
 test('transcriptEntries on the TUI_TURN rollout with no host: its sixteen raw lines, partial false', () => {
-  assert.deepEqual(ok(() => transcriptEntries(ROLLOUT)), { entries: TUI_TURN.map((l) => JSON.parse(l)), partial: false })
+  assert.deepEqual(transcriptEntries(ROLLOUT), { entries: TUI_TURN.map((l) => JSON.parse(l)), partial: false })
 })
 
 // ---------------------------------------------------------------- TYPER_TIMES
@@ -141,8 +141,13 @@ const CLEAR = {
 // After the /clear: grew is false; with no restore file the new transcript is unread, so typedNew is null.
 const RESUME = { ...CLEAR, stage: 'resume' }
 const RESUMED = { ...RESUME, restore: NEW, pane: NEWP, typedNew: false }
-const CONFIRM = { ...CLEAR, stage: 'confirm', restore: NEW, pane: NEWP, typedNew: false, resumes: 1, cycled: true, aborted: false }
+// A Claude confirm poll reads a transcript with no aborted field, so the typer passes undefined there.
+const CONFIRM = { ...CLEAR, stage: 'confirm', restore: NEW, pane: NEWP, typedNew: false, resumes: 1, cycled: true, aborted: undefined }
 const CODEX = { host: 'codex', composer: true }
+// A Codex confirm poll beside a readable rollout: aborted is read from it.
+const CXCONFIRM = { ...CONFIRM, ...CODEX, aborted: false }
+// A Codex confirm poll with no restore file: nothing is read, so typedNew and aborted are null.
+const CXNORESTORE = { ...CXCONFIRM, restore: null, pane: IDLE, typedNew: null, aborted: null }
 
 const wait = (reason) => ({ act: 'wait', reason })
 const pause = (code, reason) => ({ act: 'pause', code, reason })
@@ -168,12 +173,11 @@ const label = (want) => [want.act, want.code, want.cycle ? 'with cycle' : null].
 const STEPS = [
   // Claude Code, before the /clear
   ['Claude, clear stage: idle, unfocused, the old session, nothing new', CLEAR, {}, CLEARS],
-  ['Claude, clear stage: auto-cycle no longer active, pane lookup failed', CLEAR, { active: false, pane: { error: 'x' } }, INACTIVE],
-  ['Claude, clear stage: auto-cycle no longer active and a stop file', CLEAR, { active: false, stopRepo: '/w/p' }, INACTIVE],
-  ['Claude, clear stage: a stop file in /w/p', CLEAR, { stopRepo: '/w/p' }, R1('/w/p')],
-  ['Claude, clear stage: a stop file and a failed pane lookup', CLEAR, { stopRepo: '/w/p', pane: { error: 'x' } }, R1('/w/p')],
-  ['Claude, clear stage: a paused line since the claim', CLEAR, { pausedSinceClaim: true }, PAUSED],
-  ['Claude, clear stage: a paused line since the claim and a stop file', CLEAR, { pausedSinceClaim: true, stopRepo: '/w/p' }, R1('/w/p')],
+  ['Claude, clear stage: auto-cycle no longer active, no pane read', CLEAR, { active: false, pane: null }, INACTIVE],
+  ['Claude, clear stage: auto-cycle no longer active and a stop file, no pane read', CLEAR, { active: false, stopRepo: '/w/p', pane: null }, INACTIVE],
+  ['Claude, clear stage: a stop file in /w/p, no pane read', CLEAR, { stopRepo: '/w/p', pane: null }, R1('/w/p')],
+  ['Claude, clear stage: a paused line since the claim, no pane read', CLEAR, { pausedSinceClaim: true, pane: null }, PAUSED],
+  ['Claude, clear stage: a paused line since the claim and a stop file, no pane read', CLEAR, { pausedSinceClaim: true, stopRepo: '/w/p', pane: null }, R1('/w/p')],
   ['Claude, clear stage: a line mid-write for 0 ms', CLEAR, { midWrite: 0 }, MIDWRITE],
   ['Claude, clear stage: a line mid-write for 149 ms of a 150 ms idle grace', CLEAR, { midWrite: 149 }, MIDWRITE],
   ['Claude, clear stage: a line mid-write for 150 ms', CLEAR, { midWrite: 150 }, UNREAD],
@@ -207,6 +211,7 @@ const STEPS = [
   ['Claude, resume stage: no restore file at 400 ms, herdr on another session', RESUME, { waited: 400, pane: NEWP }, cyc(R14)],
   ['Claude, resume stage: no restore file at 400 ms, herdr on another session, already cycled', RESUME, { waited: 400, pane: NEWP, cycled: true }, R14],
   ['Claude, resume stage: no restore file at 399 ms, herdr on another session', RESUME, { waited: 399, pane: NEWP }, cyc(wait('waiting for the restore file'))],
+  ['Claude, resume stage: no restore file at 399 ms, a failed lookup', RESUME, { waited: 399, pane: { error: true } }, wait('waiting for the restore file')],
   ['Claude, resume stage: no restore file at 400 ms, a failed lookup', RESUME, { waited: 400, pane: { error: true } }, LOOKUP],
   ['Claude, resume stage: no restore file at 400 ms, no pane reading', RESUME, { waited: 400, pane: null }, LOOKUP],
   ['Claude, resume stage: no restore file at 400 ms, a reading with no session', RESUME, { waited: 400, pane: { status: 'idle', focused: false } }, LOOKUP],
@@ -224,9 +229,9 @@ const STEPS = [
   ['Claude, resume stage: a focused pane on the new session', RESUMED, { pane: { ...NEWP, focused: true } }, cyc(FOCUSED)],
   ['Claude, resume stage: a failed lookup beside the restore file', RESUMED, { pane: { error: true } }, cyc(LOOKUP)],
   ['Claude, resume stage: a line mid-write for 40 ms', RESUMED, { midWrite: 40 }, cyc(MIDWRITE)],
-  ['Claude, resume stage: auto-cycle no longer active', RESUMED, { active: false }, INACTIVE],
-  ['Claude, resume stage: a paused line since the claim', RESUMED, { pausedSinceClaim: true }, PAUSED],
-  ['Claude, resume stage: a stop file', RESUMED, { stopRepo: '/w/p' }, cyc(R1('/w/p'))],
+  ['Claude, resume stage: auto-cycle no longer active, no pane read', RESUMED, { active: false, pane: null }, INACTIVE],
+  ['Claude, resume stage: a paused line since the claim, no pane read', RESUMED, { pausedSinceClaim: true, pane: null }, PAUSED],
+  ['Claude, resume stage: a stop file, no pane read', RESUMED, { stopRepo: '/w/p', pane: null }, cyc(R1('/w/p'))],
 
   // Claude Code, confirming after a resume
   ['Claude, confirm stage: a first turn', CONFIRM, { firstTurn: true }, CONFIRMS],
@@ -250,7 +255,7 @@ const STEPS = [
   ['Codex, clear stage: no composer line for 400 ms', CLEAR, { ...CODEX, composer: 'absent', absentFor: 400 }, NOCOMPOSER],
   ['Codex, clear stage: another claim held on the pane', CLEAR, { ...CODEX, otherClaim: true }, wait('another claim on the pane is held')],
   ['Codex, clear stage: new entries since the Stop on a pane working for 500 ms', CLEAR, { ...CODEX, grew: true, pane: { ...IDLE, status: 'working' }, notIdle: 500 }, wait('the session ran on after the Stop')],
-  ['Codex, clear stage: a stop file', CLEAR, { ...CODEX, stopRepo: '/w/p' }, R1('/w/p')],
+  ['Codex, clear stage: a stop file, no pane read', CLEAR, { ...CODEX, stopRepo: '/w/p', pane: null, composer: null }, R1('/w/p')],
 
   // Codex, after the /clear and before the first resume
   ['Codex, resume stage: 19 ms after the /clear, a 20 ms poll', RESUME, { ...CODEX, waited: 19 }, wait('one poll after the /clear before the next send')],
@@ -262,8 +267,8 @@ const STEPS = [
   ['Codex, resume stage: one poll after, a focused pane', RESUME, { ...CODEX, waited: 20, pane: { ...IDLE, focused: true } }, FOCUSED],
   ['Codex, resume stage: one poll after, a pane working for 150 ms', RESUME, { ...CODEX, waited: 20, pane: { ...IDLE, status: 'working' }, notIdle: 150 }, BUSY],
   ['Codex, resume stage: one poll after, waited out to 400 ms with no restore file', RESUME, { ...CODEX, waited: 400 }, { act: 'resume', reason: 'the pane is ready, unfocused and its composer empty after the /clear' }],
-  ['Codex, resume stage: 19 ms in, a stop file', RESUME, { ...CODEX, waited: 19, stopRepo: '/w/p' }, R1('/w/p')],
-  ['Codex, resume stage: auto-cycle no longer active', RESUME, { ...CODEX, waited: 20, active: false }, INACTIVE],
+  ['Codex, resume stage: 19 ms in, a stop file, no pane read', RESUME, { ...CODEX, waited: 19, stopRepo: '/w/p', pane: null, composer: null }, R1('/w/p')],
+  ['Codex, resume stage: auto-cycle no longer active, no pane read', RESUME, { ...CODEX, waited: 20, active: false, pane: null, composer: null }, INACTIVE],
   ['Codex, resume stage: a restore file seen 19 ms ago', RESUMED, { ...CODEX, waited: 20, sessionWait: 19 }, cyc(wait('one poll beside the restore file, for the new chat\'s rollout'))],
   ['Codex, resume stage: a restore file seen one poll ago, nothing typed, empty composer', RESUMED, { ...CODEX, waited: 20, sessionWait: 20 }, cyc(RESUMES)],
   ['Codex, resume stage: a restore file seen one poll ago, typing in the new chat', RESUMED, { ...CODEX, waited: 20, sessionWait: 20, typedNew: true }, cyc(R16)],
@@ -274,40 +279,48 @@ const STEPS = [
   ['Codex, resume stage: no restore file, herdr naming the new session, 400 ms in', RESUME, { ...CODEX, waited: 400, pane: NEWP }, cyc(R14)],
 
   // Codex, confirming after a resume
-  ['Codex, confirm stage: a gated marker naming the old session', CONFIRM, { ...CODEX, gated: 'old' }, R18('old')],
-  ['Codex, confirm stage: a gated marker naming another session', CONFIRM, { ...CODEX, gated: 'x' }, R14],
-  ['Codex, confirm stage: a gated marker naming the old session, not yet cycled', CONFIRM, { ...CODEX, gated: 'old', cycled: false }, cyc(R18('old'))],
-  ['Codex, confirm stage: no restore file at 399 ms of a 400 ms wait', CONFIRM, { ...CODEX, restore: null, pane: IDLE, waited: 399 }, wait('waiting for the restore file')],
-  ['Codex, confirm stage: no restore file at 400 ms', CONFIRM, { ...CODEX, restore: null, pane: IDLE, waited: 400 }, R14],
-  ['Codex, confirm stage: herdr on the old session at 399 ms of the session wait', CONFIRM, { ...CODEX, pane: IDLE, sessionWait: 399 }, wait('herdr does not report the new session yet')],
-  ['Codex, confirm stage: herdr on the old session at 400 ms', CONFIRM, { ...CODEX, pane: IDLE, sessionWait: 400 }, NOSESSION],
-  ['Codex, confirm stage: a failed lookup at 400 ms', CONFIRM, { ...CODEX, pane: { error: true }, sessionWait: 400 }, LOOKUP],
-  ['Codex, confirm stage: herdr on a third session', CONFIRM, { ...CODEX, pane: { ...IDLE, session: 'third' } }, R16],
-  ['Codex, confirm stage: typing in the new chat', CONFIRM, { ...CODEX, typedNew: true }, R16],
-  ['Codex, confirm stage: a first turn', CONFIRM, { ...CODEX, firstTurn: true }, CONFIRMS],
-  ['Codex, confirm stage: a resume turn interrupted before its first answer, inside the wait', CONFIRM, { ...CODEX, aborted: true, waited: 100 }, R16],
-  ['Codex, confirm stage: a resume turn interrupted before its first answer, past the wait', CONFIRM, { ...CODEX, aborted: true, waited: 300 }, R16],
-  ['Codex, confirm stage: no first turn at 299 ms', CONFIRM, { ...CODEX, waited: 299 }, wait('waiting for the first turn')],
-  ['Codex, confirm stage: no first turn at 300 ms, new rollout unread', CONFIRM, { ...CODEX, waited: 300, typedNew: null }, UNREAD],
-  ['Codex, confirm stage: no first turn at 300 ms after two resumes', CONFIRM, { ...CODEX, waited: 300, resumes: 2 }, R15],
-  ['Codex, confirm stage: no first turn at 300 ms, empty composer', CONFIRM, { ...CODEX, waited: 300 }, { act: 'resume', reason: 'no first turn yet, so the resume line once more' }],
-  ['Codex, confirm stage: no first turn at 300 ms, a draft in the composer', CONFIRM, { ...CODEX, waited: 300, composer: false }, R16],
-  ['Codex, confirm stage: no first turn at 300 ms, a draft in the composer of a focused pane', CONFIRM, { ...CODEX, waited: 300, composer: false, pane: { ...NEWP, focused: true } }, R16],
-  ['Codex, confirm stage: no first turn at 300 ms, a composer nobody read', CONFIRM, { ...CODEX, waited: 300, composer: null }, LOOKUP],
-  ['Codex, confirm stage: no first turn at 300 ms, a focused pane', CONFIRM, { ...CODEX, waited: 300, pane: { ...NEWP, focused: true } }, FOCUSED],
-  ['Codex, confirm stage: no first turn at 300 ms, no composer line for 0 ms', CONFIRM, { ...CODEX, waited: 300, composer: 'absent', absentFor: 0 }, wait('the pane shows no composer yet')],
-  ['Codex, confirm stage: no first turn at 300 ms, no composer line for 400 ms', CONFIRM, { ...CODEX, waited: 300, composer: 'absent', absentFor: 400 }, NOCOMPOSER],
-  ['Codex, confirm stage: a paused line since the claim', CONFIRM, { ...CODEX, pausedSinceClaim: true }, PAUSED],
-  ['Codex, confirm stage: a line mid-write for 150 ms', CONFIRM, { ...CODEX, midWrite: 150 }, UNREAD],
+  ['Codex, confirm stage: a gated marker naming the old session', CXCONFIRM, { gated: 'old' }, R18('old')],
+  ['Codex, confirm stage: a gated marker naming another session', CXCONFIRM, { gated: 'x' }, R14],
+  ['Codex, confirm stage: a gated marker naming the old session, not yet cycled', CXCONFIRM, { gated: 'old', cycled: false }, cyc(R18('old'))],
+  ['Codex, confirm stage: no restore file at 399 ms of a 400 ms wait', CXNORESTORE, { waited: 399 }, wait('waiting for the restore file')],
+  ['Codex, confirm stage: no restore file at 400 ms', CXNORESTORE, { waited: 400 }, R14],
+  ['Codex, confirm stage: herdr on the old session at 399 ms of the session wait', CXCONFIRM, { pane: IDLE, sessionWait: 399 }, wait('herdr does not report the new session yet')],
+  ['Codex, confirm stage: herdr on the old session at 400 ms', CXCONFIRM, { pane: IDLE, sessionWait: 400 }, NOSESSION],
+  ['Codex, confirm stage: a failed lookup at 400 ms', CXCONFIRM, { pane: { error: true }, sessionWait: 400 }, LOOKUP],
+  ['Codex, confirm stage: herdr on a third session', CXCONFIRM, { pane: { ...IDLE, session: 'third' } }, R16],
+  ['Codex, confirm stage: typing in the new chat', CXCONFIRM, { typedNew: true }, R16],
+  ['Codex, confirm stage: a first turn', CXCONFIRM, { firstTurn: true }, CONFIRMS],
+  ['Codex, confirm stage: a resume turn interrupted before its first answer, inside the wait', CXCONFIRM, { aborted: true, waited: 100 }, R16],
+  ['Codex, confirm stage: a resume turn interrupted before its first answer, past the wait', CXCONFIRM, { aborted: true, waited: 300 }, R16],
+  ['Codex, confirm stage: no first turn at 299 ms', CXCONFIRM, { waited: 299 }, wait('waiting for the first turn')],
+  ['Codex, confirm stage: no first turn at 300 ms, new rollout unread', CXCONFIRM, { waited: 300, typedNew: null }, UNREAD],
+  ['Codex, confirm stage: no first turn at 300 ms after two resumes', CXCONFIRM, { waited: 300, resumes: 2 }, R15],
+  ['Codex, confirm stage: no first turn at 300 ms, empty composer', CXCONFIRM, { waited: 300 }, { act: 'resume', reason: 'no first turn yet, so the resume line once more' }],
+  ['Codex, confirm stage: no first turn at 300 ms, a draft in the composer', CXCONFIRM, { waited: 300, composer: false }, R16],
+  ['Codex, confirm stage: no first turn at 300 ms, a draft in the composer of a focused pane', CXCONFIRM, { waited: 300, composer: false, pane: { ...NEWP, focused: true } }, R16],
+  ['Codex, confirm stage: no first turn at 300 ms, a composer nobody read', CXCONFIRM, { waited: 300, composer: null }, LOOKUP],
+  ['Codex, confirm stage: no first turn at 300 ms, a focused pane', CXCONFIRM, { waited: 300, pane: { ...NEWP, focused: true } }, FOCUSED],
+  ['Codex, confirm stage: no first turn at 300 ms, no composer line for 0 ms', CXCONFIRM, { waited: 300, composer: 'absent', absentFor: 0 }, wait('the pane shows no composer yet')],
+  ['Codex, confirm stage: no first turn at 300 ms, no composer line for 400 ms', CXCONFIRM, { waited: 300, composer: 'absent', absentFor: 400 }, NOCOMPOSER],
+  ['Codex, confirm stage: no first turn at 300 ms, no composer line for 400 ms on a focused pane', CXCONFIRM, { waited: 300, composer: 'absent', absentFor: 400, pane: { ...NEWP, focused: true } }, FOCUSED],
+  ['Codex, confirm stage: a paused line since the claim, no pane read', CXCONFIRM, { pausedSinceClaim: true, pane: null, composer: null }, PAUSED],
+  ['Codex, confirm stage: a line mid-write for 150 ms', CXCONFIRM, { midWrite: 150 }, UNREAD],
 ]
 for (const [name, base, o, want] of table('STEPS', STEPS)) {
-  test(`typerStep, ${name}: ${label(want)}`, () => assert.deepEqual(ok(() => typerStep({ ...base, ...o })), want))
+  test(`typerStep, ${name}: ${label(want)}`, () => assert.deepEqual(typerStep({ ...base, ...o }), want))
 }
 
-test('typerStep with the default timings TYPER_TIMES: herdr on the old session after the /clear waits at 29999 ms beside the restore file and pauses R17 at 30000 ms', () => {
+test('typerStep with TYPER_TIMES passed: no restore file and herdr on the old session waits at 59999 ms and pauses R18 at 60000 ms; beside the restore file it waits at 29999 ms and pauses R17 at 30000 ms', () => {
+  const r = { ...RESUME, times: TYPER_TIMES }, b = { ...RESUMED, times: TYPER_TIMES, pane: IDLE }
+  assert.deepEqual(typerStep({ ...r, waited: 59999 }), wait('waiting for the restore file'))
+  assert.deepEqual(typerStep({ ...r, waited: 60000 }), R18('old'))
+  assert.deepEqual(typerStep({ ...b, sessionWait: 29999 }), cyc(wait('herdr still reports the old session')))
+  assert.deepEqual(typerStep({ ...b, sessionWait: 30000 }), cyc(NOSESSION))
+})
+test('typerStep with times absent falls back to TYPER_TIMES: herdr on the old session after the /clear waits at 29999 ms beside the restore file and pauses R17 at 30000 ms', () => {
   const o = { ...RESUMED, times: undefined, pane: IDLE }
-  assert.deepEqual(ok(() => typerStep({ ...o, sessionWait: 29999 })), cyc(wait('herdr still reports the old session')))
-  assert.deepEqual(ok(() => typerStep({ ...o, sessionWait: 30000 })), cyc(NOSESSION))
+  assert.deepEqual(typerStep({ ...o, sessionWait: 29999 }), cyc(wait('herdr still reports the old session')))
+  assert.deepEqual(typerStep({ ...o, sessionWait: 30000 }), cyc(NOSESSION))
 })
 
 // Every resume and confirm observation on Claude Code, over the restore file seen or not, six pane readings, below and
@@ -316,13 +329,13 @@ test('typerStep with the default timings TYPER_TIMES: herdr on the old session a
 // the old one; a reading naming no session is never R16, and R17 as a failed lookup past the restore wait.
 const PANES = [['old', IDLE], ['another', NEWP], ['error', { error: true }], ['missing', null], ['no session', { status: 'idle', focused: false }], ['empty', { ...IDLE, session: '' }]]
 const NO_READING = ['error', 'missing', 'no session', 'empty']
-test('typerStep, all 192 Claude resume and confirm observations: the cycle flag exactly on the first sight of another session, R14 only on herdr reporting another session, R18 only on the old one, a reading with no session never R16 and R17 as a failed lookup past the restore wait', () => {
+test('typerStep, a sweep of 192 Claude resume and confirm observations, checking these properties and not the whole return: the cycle flag exactly on the first sight of another session, R14 only on herdr reporting another session, R18 only on the old one, a reading with no session never R16 and R17 as a failed lookup past the restore wait', () => {
   const bad = []
   let n = 0
   for (const stage of ['resume', 'confirm']) for (const restore of [null, NEW]) for (const [pname, pane] of rows(PANES))
     for (const waited of [100, 500]) for (const sessionWait of [100, 500]) for (const cycled of [false, true]) {
       n++
-      const r = ok(() => typerStep({ ...CLEAR, stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: restore ? false : null }))
+      const r = typerStep({ ...CLEAR, stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: restore ? false : null })
       const took = Boolean(restore) || pname === 'another'
       const tag = `${stage} restore=${Boolean(restore)} pane=${pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}: ${JSON.stringify(r)}`
       if (Boolean(r.cycle) !== (took && !cycled)) bad.push(`cycle ${tag}`)
