@@ -21,13 +21,13 @@ const RED_LINES = ['FAIL  clause 2w — the control typed nothing', '{"typed":[]
 // FAIL lines followed by an indented FAIL line, an indented PASS line and a whitespace-only line, none of them detail.
 const ADJ_INDENTED = 'FAIL  one\n  FAIL  two\n  PASS  next\nFAIL  three\n   \nafter blank\n'
 // A lone rerun's output, different from RED, so its lines can be told from the pool run's.
-const SOLO = 'FAIL  clause solo — rerun only\n        detail solo\n'
+const SOLO = 'FAIL  clause solo — rerun only\n        detail solo\nFAIL  clause solo2 — second\n        detail two\n'
 // Malformed DCTR_SHARD specs, each with the list length it is handed.
 const N = 1417
 const BAD_SHARDS = {
   'n zero': ['0/0', N], 'k equal to n': ['3/3', N], 'a k past n beside a valid one': ['0,7/6', N], 'a repeated k': ['0,0/2', N],
   'no slash': ['2', N], 'a letter': ['a/2', N], 'two slashes': ['0/2/3', N], 'a negative k': ['-1/2', N], 'a fractional n': ['0/1.5', N],
-  'an empty k': [',1/2', N], 'a space': ['0 /2', N], 'a shard that selects nothing': ['5/6', 5],
+  'an empty k': [',1/2', N], 'a space': ['0 /2', N], 'a k equal to n beside a valid one': ['0,3/3', 6], 'a shard that selects nothing': ['5/6', 5],
 }
 // Suite results as the mutation runner builds them: a numeric exit code, or a code that is no exit status.
 const RUNS = {
@@ -39,6 +39,7 @@ const RUNS = {
   silent: { code: 1, out: '' },
   silentMidLine: { code: 1, out: 'xFAIL  b\n' },
   silentNoOut: { code: 2 },
+  silentFailure: { code: 1, out: 'FAILURE loading fixture\n' },
   killed: { code: null, signal: 'SIGKILL', out: 'PASS  a\nFAIL  b\n' },
   killedSilent: { code: null, signal: 'SIGKILL', out: '' },
   unspawned: { code: 'ENOENT', out: '' },
@@ -46,7 +47,7 @@ const RUNS = {
 }
 const WANT = {
   clean: 'clean', cleanWithFail: 'clean', noticed: 'noticed', noticedExit2: 'noticed', noticedIndented: 'noticed', silent: 'silent',
-  silentMidLine: 'silent', silentNoOut: 'silent', killed: 'error', killedSilent: 'error', unspawned: 'error', eagain: 'error',
+  silentMidLine: 'silent', silentNoOut: 'silent', silentFailure: 'silent', killed: 'error', killedSilent: 'error', unspawned: 'error', eagain: 'error',
 }
 // In-flight items for progressLine, read at NOW: two of different ages, oldest first, and a torn set.
 const NOW = 1_000_000
@@ -59,21 +60,23 @@ const ELAPSED = {
   90000: 'gate · 1m30s elapsed', 3671000: 'gate · 61m11s elapsed', 3599999: 'gate · 59m59s elapsed',
 }
 
-test('poolShortfall counts undefined slots and missing tail slots: 3 of [], 2 of [\'ok\'], 1 of [1,undefined,3], 5 of new Array(5), 0 of [1,2,3] and of [0,false,\'\'], 0 for a surplus', () => {
+test('poolShortfall counts undefined slots and missing tail slots: 3 of [], 2 of [\'ok\'], 1 of [1,undefined,3], 5 of new Array(5), 0 of [1,2,3], of [0,false,\'\'] and of [null], 0 for a surplus', () => {
   assert.equal(poolShortfall([], 3), 3)
   assert.equal(poolShortfall(['ok'], 3), 2)
   assert.equal(poolShortfall([1, undefined, 3], 3), 1)
   assert.equal(poolShortfall(new Array(5), 5), 5)
   assert.equal(poolShortfall([1, 2, 3], 3), 0)
   assert.equal(poolShortfall([0, false, ''], 3), 0)
+  assert.equal(poolShortfall([null], 1), 0)
   assert.equal(poolShortfall([1, 2, 3, 4], 3), 0)
 })
 
-test('anchorCount returns the occurrence count: 2 for a twice in "a b a", 1 for b, 0 for z, 1 for aa in "aaa"', () => {
+test('anchorCount returns the literal occurrence count: 2 for a twice in "a b a", 1 for b, 0 for z, 1 for aa in "aaa", 1 for . in "a.b"', () => {
   assert.equal(anchorCount('a b a', 'a'), 2)
   assert.equal(anchorCount('a b a', 'b'), 1)
   assert.equal(anchorCount('a b a', 'z'), 0)
   assert.equal(anchorCount('aaa', 'aa'), 1)
+  assert.equal(anchorCount('a.b', '.'), 1)
 })
 
 test('anchorVerdict is apply for 1 hit, missing for 0, ambiguous for 2 and for 7', () => {
@@ -83,7 +86,7 @@ test('anchorVerdict is apply for 1 hit, missing for 0, ambiguous for 2 and for 7
   assert.equal(anchorVerdict(7), 'ambiguous')
 })
 
-test('shardOf: shards k/6 of 1417 hold exactly k, k+6, k+12 and so on and cover every index once, 0,2/4 of 8 is [0,2,4,6], 0,1,2/4 of 8 is [0,1,2,4,5,6] in that order, 0,1,2/4 with 3/4 is the whole list, and an unset or empty spec keeps every index in order', () => {
+test('shardOf: shards k/6 of 1417 hold exactly k, k+6, k+12 and so on and cover every index once, 0,2/4 and 2,0/4 of 8 are [0,2,4,6], 0,1,2/4 of 8 is [0,1,2,4,5,6] in that order, 0,1,2/4 with 3/4 is the whole list, and an unset or empty spec keeps every index in order', () => {
   const seen = new Array(N).fill(0)
   for (let k = 0; k < 6; k++) {
     const got = shardOf(`${k}/6`, N)
@@ -93,6 +96,7 @@ test('shardOf: shards k/6 of 1417 hold exactly k, k+6, k+12 and so on and cover 
   }
   assert.ok(seen.every((c) => c === 1))
   assert.deepEqual(shardOf('0,2/4', 8), [0, 2, 4, 6])
+  assert.deepEqual(shardOf('2,0/4', 8), [0, 2, 4, 6])
   assert.deepEqual(shardOf('0,1,2/4', 8), [0, 1, 2, 4, 5, 6])
   const all = Array.from({ length: N }, (_, i) => i)
   assert.deepEqual([...shardOf('0,1,2/4', N), ...shardOf('3/4', N)].sort((a, b) => a - b), all)
@@ -100,30 +104,34 @@ test('shardOf: shards k/6 of 1417 hold exactly k, k+6, k+12 and so on and cover 
   assert.deepEqual(shardOf('', N), all)
 })
 
-test('shardOf throws on each malformed spec: n zero, k equal to n, a k past n beside a valid one, a repeated k, no slash, a letter, two slashes, a negative k, a fractional n, an empty k, a space, and a shard that selects no index of a 5-item list', () => {
+test('shardOf throws on each malformed spec: n zero, k equal to n, a k past n beside a valid one, a repeated k, no slash, a letter, two slashes, a negative k, a fractional n, an empty k, a space, a k equal to n beside a valid one (0,3/3 of 6), and a shard that selects no index of a 5-item list', () => {
   for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.throws(() => shardOf(spec, len), /DCTR_SHARD/, name)
 })
 
-test('suiteOutcome: exit 0 is clean even with a FAIL line, a non-zero exit (1 or 2) with a FAIL line at a line start (indented too) is noticed, a non-zero exit with no such line is silent, and a null code (signal, with or without output) or an errno string (ENOENT, EAGAIN) is error', () => {
+test('suiteOutcome: exit 0 is clean even with a FAIL line, a non-zero exit (1 or 2) with "FAIL " at a line start after any leading spaces is noticed, a non-zero exit with no such line (none, mid-line, or FAILURE) is silent, and a null code (signal, with or without output) or an errno string (ENOENT, EAGAIN) is error', () => {
   for (const [name, run] of rows(RUNS)) assert.equal(suiteOutcome(run), WANT[name], name)
 })
 
-test('failLines returns each FAIL line with the non-blank line under it as its detail, indented lines included, never a PASS or FAIL line (indented or not) or a whitespace-only line as detail, and nothing for output with no FAIL line or none at all', () => {
+test('failLines returns each line starting "FAIL " after any leading spaces, trimmed, with the non-blank line under it (indented or not) as its detail, never a PASS or FAIL line (with or without leading spaces) or a whitespace-only line as detail, a FAIL line ending the output with no newline, and nothing for FAILURE lines, output with no FAIL line or none at all', () => {
   assert.deepEqual(failLines(RED), RED_LINES)
   assert.deepEqual(failLines(ADJ), ['FAIL  clause 4 — first', 'FAIL  clause 6 — second', 'FAIL  clause 7 — third'])
   assert.deepEqual(failLines(ADJ_INDENTED), ['FAIL  one', 'FAIL  two', 'FAIL  three'])
+  assert.deepEqual(failLines('FAIL  one\nreason\n'), ['FAIL  one', 'reason'])
+  assert.deepEqual(failLines('PASS  a\nFAIL  last'), ['FAIL  last'])
+  assert.deepEqual(failLines('FAILURE loading fixture\n  FAILED twice\n'), [])
   assert.deepEqual(failLines('PASS  clause 1a — ok\nfailed to FAIL nothing\n'), [])
   assert.deepEqual(failLines(undefined), [])
 })
 
-test('baselineReport prints one FAIL line naming the suite and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun, never a green one, its own lines behind "· alone:"', () => {
+test('baselineReport prints one FAIL line naming the suite it is given and "green alone", "red again alone" or "not rerun alone (EAGAIN)" or the signal, then each FAIL and detail line of the pool run behind a dot, and of a red rerun, never a green one, every one of its own FAIL and detail lines behind "· alone:"', () => {
   const red = { code: 1, out: RED }
   const dotted = RED_LINES.map((l) => `      · ${l}`)
   const head = (end) => `  FAIL baseline s.mjs — every suite must pass before any mutation means anything; ${end}:`
   assert.deepEqual(baselineReport('s.mjs', red, { code: 0, out: 'PASS  x\n' }), [head('green alone'), ...dotted])
   assert.deepEqual(baselineReport('s.mjs', red, { code: 0, out: RED }), [head('green alone'), ...dotted])
-  assert.deepEqual(baselineReport('s.mjs', red, { code: 1, out: SOLO }),
-    [head('red again alone'), ...dotted, '      · alone: FAIL  clause solo — rerun only', '      · alone: detail solo'])
+  assert.deepEqual(baselineReport('s.mjs', red, { code: 1, out: SOLO }), [head('red again alone'), ...dotted,
+    '      · alone: FAIL  clause solo — rerun only', '      · alone: detail solo', '      · alone: FAIL  clause solo2 — second', '      · alone: detail two'])
+  assert.equal(baselineReport('seat.mjs', red, { code: 0, out: '' })[0], '  FAIL baseline seat.mjs — every suite must pass before any mutation means anything; green alone:')
   assert.deepEqual(baselineReport('s.mjs', red, { code: 'EAGAIN', out: '' }), [head('not rerun alone (EAGAIN)'), ...dotted])
   assert.deepEqual(baselineReport('s.mjs', red, { code: null, signal: 'SIGKILL', out: '' }), [head('not rerun alone (SIGKILL)'), ...dotted])
   for (const again of [{ code: 0, out: '' }, red, { code: 'EAGAIN', out: '' }]) {
@@ -139,27 +147,38 @@ test('elapsedLabel prints whole seconds under a minute, whole minutes and zero-p
   for (const [ms, want] of rows(ELAPSED)) assert.equal(elapsedLabel('gate', Number(ms)), want, ms)
 })
 
-test('progressLine names the oldest of two items in flight with its elapsed time, from an array or a Map\'s values in either order, "none running" for an empty set, and skips null, unstarted and NaN-started entries', () => {
+test('progressLine names the oldest of two items in flight with its elapsed time, from an array or a Map\'s values, each in either order, "none running" for an empty set, and skips null, unstarted and NaN-started entries', () => {
   const want = '  · 0/252 settled, 2 running, oldest 001 · 2m10s elapsed'
   assert.equal(progressLine(0, 252, TWO, NOW), want)
   assert.equal(progressLine(0, 252, [...TWO].reverse(), NOW), want)
   assert.equal(progressLine(0, 252, new Map(TWO.map((x, i) => [i, x])).values(), NOW), want)
+  assert.equal(progressLine(0, 252, new Map([...TWO].reverse().map((x, i) => [i, x])).values(), NOW), want)
   assert.equal(progressLine(47, 252, [], NOW), '  · 47/252 settled, none running')
   assert.equal(progressLine(1, 3, TORN, NOW), '  · 1/3 settled, 1 running, oldest x · 1s elapsed')
   assert.equal(progressLine(1, 3, [null, { label: 'y' }], NOW), '  · 1/3 settled, none running')
 })
 
-test('mapPool over 7 items at limit 3, later items finishing first, visits each item once with its own index, finishes them out of input order, and returns results in input order', async () => {
-  const seen = [], done = []
-  const out = await mapPool([1, 2, 3, 4, 5, 6, 7], 3, async (v, i) => { seen.push([v, i]); await sleep((7 - v) * 10); done.push(i); return v * 10 })
+test('mapPool over 7 items at limit 3, later items sleeping less, visits each item once with its own index and returns results in input order', async () => {
+  const seen = []
+  const out = await mapPool([1, 2, 3, 4, 5, 6, 7], 3, async (v, i) => { seen.push([v, i]); await sleep((7 - v) * 2); return v * 10 })
   assert.deepEqual(out, [10, 20, 30, 40, 50, 60, 70])
   assert.deepEqual(seen.slice().sort((a, b) => a[1] - b[1]), [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6]])
-  assert.notDeepEqual(done, [0, 1, 2, 3, 4, 5, 6])
-  assert.equal(done[0], 2)
 })
 
-test('mapPool returns results in input order when they do not ascend: [3,1,2] → [3,1,2]', async () => {
+test('mapPool over 3 items at limit 3 starts all three, and released in the order 2, 0, 1 finishes them in that order and returns results in input order', async () => {
+  const gates = [], started = [], done = []
+  const flush = () => new Promise((r) => setImmediate(r))
+  const pool = mapPool(['a', 'b', 'c'], 3, (v, i) => { started.push(i); return new Promise((r) => { gates[i] = r }).then(() => { done.push(i); return v }) })
+  await flush()
+  assert.deepEqual(started, [0, 1, 2])
+  for (const i of [2, 0, 1]) { gates[i](); await flush() }
+  assert.deepEqual(done, [2, 0, 1])
+  assert.deepEqual(await pool, ['a', 'b', 'c'])
+})
+
+test('mapPool returns results in input order when they do not ascend, and falsy results as fn returns them: [3,1,2] → [3,1,2], and fn mapping [\'x\',\'y\',\'z\'] to 0, false and \'\' → [0,false,\'\']', async () => {
   assert.deepEqual(await mapPool([3, 1, 2], 2, async (v) => v), [3, 1, 2])
+  assert.deepEqual(await mapPool(['x', 'y', 'z'], 2, async (v, i) => [0, false, ''][i]), [0, false, ''])
 })
 
 test('mapPool over 12 items runs at most 4 at once at limit 4 and more than 1, and exactly 1 at once at limit 1 and at limit NaN', async () => {
@@ -180,8 +199,9 @@ test('mapPool on an empty list returns [] and calls fn zero times', async () => 
   assert.equal(calls, 0)
 })
 
-test('mapPool rejects with the error fn rejects with: one item at limit 2 throwing "job failed"', async () => {
-  await assert.rejects(mapPool([1], 2, async () => { throw new Error('job failed') }), /job failed/)
+test('mapPool rejects with the very error object fn rejects with: one item at limit 2 throwing Error("job failed") with code EJOB', async () => {
+  const err = Object.assign(new Error('job failed'), { code: 'EJOB' })
+  await assert.rejects(mapPool([1], 2, async () => { throw err }), (e) => e === err)
 })
 
 test('mapPool at limit NaN, undefined, Infinity or 0 runs every item of [1,2,3] and returns [1,2,3]', async () => {
@@ -193,7 +213,7 @@ test('mapPool at limit NaN, undefined, Infinity or 0 runs every item of [1,2,3] 
   }
 })
 
-test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and ELAPSED fixtures, read without the unit, hold the shapes the tests above claim', () => {
+test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and ELAPSED fixtures, read without the unit, each hold the shape its name or the tests above claim', () => {
   const red = RED.split('\n'), at = red.flatMap((l, i) => (/^ *FAIL /.test(l) ? [i] : []))
   assert.equal(at.length, 2)
   for (const i of at) assert.ok(red[i + 1].trim() && !/^ *(PASS|FAIL) /.test(red[i + 1]), red[i + 1])
@@ -202,25 +222,53 @@ test('the RED, ADJ, ADJ_INDENTED, SOLO, BAD_SHARDS, N, RUNS, NOW, TWO, TORN and 
   assert.ok(next.some((n) => /^PASS /.test(n)) && next.some((n) => /^FAIL /.test(n)))
   const ai = ADJ_INDENTED.split('\n')
   assert.ok(/^FAIL /.test(ai[0]) && /^ +FAIL /.test(ai[1]) && /^ +PASS /.test(ai[2]) && /^FAIL /.test(ai[3]) && ai[4].length > 0 && ai[4].trim() === '')
-  assert.ok(/^FAIL /.test(SOLO) && !RED.includes(SOLO.split('\n')[0]) && !RED.includes(SOLO.split('\n')[1].trim()))
+  const solo = SOLO.split('\n')
+  assert.equal(solo.filter((l) => /^FAIL /.test(l)).length, 2)
+  for (const l of solo.filter(Boolean)) assert.ok(!RED.includes(l.trim()), l)
   assert.equal(N, 1417)
-  for (const [name, [spec, len]] of rows(BAD_SHARDS)) {
-    const parts = spec.split('/'), ks = (parts[0] ?? '').split(','), n = Number(parts[1])
-    const malformed = parts.length !== 2 || !/^[1-9]\d*$/.test(parts[1]) || ks.some((k) => !/^\d+$/.test(k) || Number(k) >= n) || new Set(ks).size !== ks.length
-    let none = true
-    for (let i = 0; i < len; i++) if (ks.map(Number).includes(i % n)) none = false
-    if (name === 'a shard that selects nothing') assert.ok(!malformed && none, name)
-    else assert.ok(malformed, name)
+  // Each malformed shard row carries the defect its name gives, read off its own text.
+  const SHAPE = /^(\d+(?:,\d+)*)\/([1-9]\d*)$/
+  const parse = (spec) => { const m = SHAPE.exec(spec); return m ? { ks: m[1].split(',').map(Number), n: Number(m[2]) } : null }
+  const DEFECT = {
+    'n zero': (s) => s.split('/')[1] === '0',
+    'k equal to n': (s) => s.split('/')[0] === s.split('/')[1],
+    'a k past n beside a valid one': (s) => { const p = parse(s); return !!p && p.ks.some((k) => k > p.n) && p.ks.some((k) => k < p.n) },
+    'a repeated k': (s) => { const p = parse(s); return !!p && new Set(p.ks).size < p.ks.length && p.ks.every((k) => k < p.n) },
+    'no slash': (s) => !s.includes('/'),
+    'a letter': (s) => /[a-z]/i.test(s),
+    'two slashes': (s) => s.split('/').length === 3,
+    'a negative k': (s) => /^-\d/.test(s),
+    'a fractional n': (s) => /\/\d+\.\d+$/.test(s),
+    'an empty k': (s) => s.split('/')[0].split(',').includes(''),
+    'a space': (s) => s.includes(' '),
+    'a k equal to n beside a valid one': (s) => { const p = parse(s); return !!p && p.ks.includes(p.n) && p.ks.some((k) => k < p.n) },
+    'a shard that selects nothing': (s, len) => { const p = parse(s); return !!p && len === 5 && p.ks.every((k) => k < p.n) && Array.from({ length: len }, (_, i) => i % p.n).every((r) => !p.ks.includes(r)) },
   }
-  for (const [name, run] of rows(RUNS)) {
-    const fail = /^ *FAIL /m.test(run.out ?? '')
-    const shape = typeof run.code !== 'number' ? 'error' : run.code === 0 ? 'clean' : fail ? 'noticed' : 'silent'
-    assert.equal(shape, WANT[name], name)
+  assert.deepEqual(Object.keys(DEFECT).sort(), Object.keys(BAD_SHARDS).sort())
+  for (const [name, [spec, len]] of rows(BAD_SHARDS)) assert.ok(DEFECT[name](spec, len), name)
+  // Each suite result carries the shape its name gives, read off its fields.
+  const atStart = (o) => /^ *FAIL /m.test(o ?? '')
+  const SHAPES = {
+    clean: (r) => r.code === 0 && !atStart(r.out),
+    cleanWithFail: (r) => r.code === 0 && /^FAIL /m.test(r.out),
+    noticed: (r) => r.code === 1 && /^FAIL /m.test(r.out),
+    noticedExit2: (r) => r.code === 2 && /^FAIL /m.test(r.out),
+    noticedIndented: (r) => r.code === 1 && /^ +FAIL /m.test(r.out) && !/^FAIL /m.test(r.out),
+    silent: (r) => r.code === 1 && r.out === '',
+    silentMidLine: (r) => r.code === 1 && r.out.includes('FAIL ') && !atStart(r.out),
+    silentNoOut: (r) => r.code === 2 && r.out === undefined,
+    silentFailure: (r) => r.code === 1 && /^FAILURE /m.test(r.out) && !atStart(r.out),
+    killed: (r) => r.code === null && r.signal === 'SIGKILL' && atStart(r.out),
+    killedSilent: (r) => r.code === null && r.signal === 'SIGKILL' && r.out === '',
+    unspawned: (r) => r.code === 'ENOENT' && r.signal === undefined,
+    eagain: (r) => r.code === 'EAGAIN' && r.signal === undefined,
   }
-  assert.ok(/^ +FAIL /.test(RUNS.noticedIndented.out) && /^FAIL /m.test(RUNS.cleanWithFail.out) && RUNS.noticedExit2.code === 2 && RUNS.killedSilent.out === '')
+  assert.deepEqual(Object.keys(SHAPES).sort(), Object.keys(RUNS).sort())
+  assert.deepEqual(Object.keys(WANT).sort(), Object.keys(RUNS).sort())
+  for (const [name, run] of rows(RUNS)) assert.ok(SHAPES[name](run), name)
   assert.ok(Number.isFinite(NOW) && NOW > 130000)
   assert.ok(TWO.length === 2 && TWO[0].started < TWO[1].started && TWO[0].label !== TWO[1].label)
   assert.equal(TORN.filter((x) => x && Number.isFinite(x.started)).length, 1)
   assert.ok(TORN.includes(null) && TORN.some((x) => x && !('started' in x)) && TORN.some((x) => x && Number.isNaN(x.started)))
-  for (const ms of [999, 59999, 60000, 65000, 90000, 3599999, 3671000, -1]) assert.ok(String(ms) in ELAPSED, ms)
+  for (const ms of [0, 999, 59999, 60000, 65000, 90000, 3599999, 3671000, -1]) assert.ok(String(ms) in ELAPSED, ms)
 })
