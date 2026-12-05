@@ -21,10 +21,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-watch-int-'))
 process.env.TMPDIR = tmp
 const roots = []
 after(async () => {
-  // Each root's children by pid, then the root: a root killed before its handler ran would otherwise orphan them.
-  // A pid is signalled only while its parent is still the root that started it, never a pid the system has reused.
-  const ppid = (pid) => { try { return Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim()) } catch { return null } }
-  for (const { root, kids } of roots) for (const pid of kids) if (ppid(pid) === root.pid) { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
+  // Only the roots, through their own handles; no pid is signalled, so none the system has reused. Each child exits on its
+  // own once its parent is no longer the one it started under.
   for (const { root } of roots) { try { root.kill('SIGKILL') } catch { /* already gone */ } }
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
 })
@@ -52,8 +50,8 @@ if (args[0] === 'pane' && args[1] === 'get') {
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const stub = path.join(tmp, 'cycle-stub.mjs')
 // Beside each payload, in <STUB_LOG>.gets: the herdr pane reads logged when it landed, the clock then, whether the file
-// STUB_WATCH_FILE names existed then, and whether the process STUB_WATCH_PID names was alive then (1 or 0).
-write(stub, "import fs from 'node:fs'\nconst reads = (() => { try { return fs.readFileSync(process.env.SHIM_LOG, 'utf8').split('\\n').filter((l) => l.startsWith('[\"pane\",\"get\"')).length } catch { return 0 } })()\nconst exists = process.env.STUB_WATCH_FILE && fs.existsSync(process.env.STUB_WATCH_FILE) ? 1 : 0\nconst alive = (() => { try { return process.env.STUB_WATCH_PID && process.kill(Number(process.env.STUB_WATCH_PID), 0) ? 1 : 0 } catch { return 0 } })()\nfs.appendFileSync(process.env.STUB_LOG + '.gets', [reads, Date.now(), exists, alive].join(' ') + '\\n')\nfs.appendFileSync(process.env.STUB_LOG, fs.readFileSync(0, 'utf8') + '\\n')\n")
+// STUB_WATCH_FILE names existed then, and whether the process STUB_WATCH_PID names was alive then, a zombie counting as gone (1 or 0).
+write(stub, "import fs from 'node:fs'\nimport { execFileSync } from 'node:child_process'\nconst reads = (() => { try { return fs.readFileSync(process.env.SHIM_LOG, 'utf8').split('\\n').filter((l) => l.startsWith('[\"pane\",\"get\"')).length } catch { return 0 } })()\nconst exists = process.env.STUB_WATCH_FILE && fs.existsSync(process.env.STUB_WATCH_FILE) ? 1 : 0\nconst alive = (() => { try { const st = process.env.STUB_WATCH_PID ? execFileSync('ps', ['-o', 'stat=', '-p', process.env.STUB_WATCH_PID], { encoding: 'utf8' }).trim() : ''; return st && st[0] !== 'Z' ? 1 : 0 } catch { return 0 } })()\nfs.appendFileSync(process.env.STUB_LOG + '.gets', [reads, Date.now(), exists, alive].join(' ') + '\\n')\nfs.appendFileSync(process.env.STUB_LOG, fs.readFileSync(0, 'utf8') + '\\n')\n")
 const baseEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', DCTR_CYCLE_SCRIPT: stub }
 // Inherited variables that would change the watcher's host, containment, timings, session or pane, taken out.
 const CLEARED = ['HC_TERMINAL_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_WATCH_TIMES', 'CODEX_SESSION_ID', 'HERDR_PANE_ID']
@@ -84,14 +82,16 @@ const calls = (f) => lines(f.shimLog)
 const gets = (f) => calls(f).filter((c) => c[0] === 'pane' && c[1] === 'get').length
 const hookLog = (session) => { try { return fs.readFileSync(path.join(stateDir(session), 'hook.log'), 'utf8') } catch { return '' } }
 
-/** A stand-in Codex process whose children each carry the environment entries given and exit once orphaned; SIGUSR2
- *  kills them all. Resolves
+/** A stand-in Codex process whose children each carry the environment entries given; SIGUSR2 kills them all, and the
+ *  root and each child exit once orphaned. Resolves
  *  once every child is running, with `pid` and `end()`, which resolves once no child is left in the process table. */
 function codexRoot(kids = [], rootEnv = {}) {
-  const src = "const { spawn } = require('child_process'); const ks = JSON.parse(process.argv[1]).map((e) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000); setInterval(() => { if (process.ppid === 1) process.exit() }, 200)'], { env: { ...process.env, ...e }, stdio: 'ignore' })); process.on('SIGUSR2', () => ks.forEach((k) => k.kill('SIGKILL'))); console.log(ks.map((k) => k.pid).join(' ')); setInterval(() => {}, 100000)"
+  // Each child and the root exit once their parent is no longer the one they started under (an orphan, whoever adopts
+  // it), and after 120 s at most.
+  const life = "const p = process.ppid; setInterval(() => { if (process.ppid !== p) process.exit() }, 200); setTimeout(() => process.exit(), 120000)"
+  const src = `const { spawn } = require('child_process'); const ks = JSON.parse(process.argv[1]).map((e) => spawn(process.execPath, ['-e', ${JSON.stringify(life)}], { env: { ...process.env, ...e }, stdio: 'ignore' })); process.on('SIGUSR2', () => ks.forEach((k) => k.kill('SIGKILL'))); console.log(ks.map((k) => k.pid).join(' ')); ${life}`
   const root = spawn(process.execPath, ['-e', src, JSON.stringify(kids)], { env: { ...baseEnv, ...rootEnv }, stdio: ['ignore', 'pipe', 'ignore'] })
-  const entry = { root, kids: [] }
-  roots.push(entry)
+  roots.push({ root })
   return new Promise((resolve, reject) => {
     let out = ''
     root.on('close', (code, sig) => { if (!out.includes('\n')) reject(new Error(`stand-in root exited (${code ?? sig}) before naming its children`)) })
@@ -99,10 +99,8 @@ function codexRoot(kids = [], rootEnv = {}) {
       out += d
       if (!out.includes('\n')) return
       const pids = out.trim().split(' ').filter(Boolean).map(Number)
-      entry.kids = pids
       const alive = () => pids.filter((p) => { try { return execFileSync('ps', ['-o', 'stat=', '-p', String(p)], { encoding: 'utf8' }).trim()[0] !== 'Z' } catch { return false } })
-      // end() empties the list once the children are gone, so teardown never signals a pid the system has reused.
-      resolve({ pid: root.pid, kids: pids, end: async () => { root.kill('SIGUSR2'); assert.ok(await until(() => alive().length === 0), `children ${alive()} still running`); entry.kids = [] } })
+      resolve({ pid: root.pid, kids: pids, end: async () => { root.kill('SIGUSR2'); assert.ok(await until(() => alive().length === 0), `children ${alive()} still running`) } })
     })
   })
 }
@@ -118,11 +116,11 @@ function watch(f, { session, transcript, from = 0, turn = null, codex = null, pa
 /** A held fact as the turn's Stop persists it. */
 const held = (session, turn, at = 1) => write(stopHeldFile(session), JSON.stringify({ turn, held: true, at }))
 
-test('no argument, a non-JSON argument, and arguments for session na1 with no session field, a session of "", no transcript or a transcript of "", no project or a project of "", no from, a from of "0", a from of null, or a from of 1e400: the watcher exits 0, calls herdr zero times, hands nothing on and makes no state dir for na1', async () => {
+test('no argument, a non-JSON argument, and arguments for session na1 with no session field, a session of "", no transcript or a transcript of "", no project or a project of "", no from, a from of "0", a from of null, a from of false, or a from of 1e400: the watcher exits 0, calls herdr zero times, hands nothing on and makes no state dir for na1', async () => {
   const f = project('no-args')
   const full = { session: 'na1', transcript: rollout(f, F.API_ERROR), project: f.proj, from: 0, pane: 'wX:p1' }
   const drop = (k) => { const o = { ...full }; delete o[k]; return [JSON.stringify(o)] }
-  for (const argv of [[], ['not json'], drop('session'), drop('transcript'), drop('project'), drop('from'), [JSON.stringify({ ...full, session: '' })], [JSON.stringify({ ...full, transcript: '' })], [JSON.stringify({ ...full, project: '' })], [JSON.stringify({ ...full, from: '0' })], [JSON.stringify({ ...full, from: null })], [JSON.stringify(full).replace('"from":0', '"from":1e400')]]) {
+  for (const argv of [[], ['not json'], drop('session'), drop('transcript'), drop('project'), drop('from'), [JSON.stringify({ ...full, session: '' })], [JSON.stringify({ ...full, transcript: '' })], [JSON.stringify({ ...full, project: '' })], [JSON.stringify({ ...full, from: '0' })], [JSON.stringify({ ...full, from: null })], [JSON.stringify({ ...full, from: false })], [JSON.stringify(full).replace('"from":0', '"from":1e400')]]) {
     const r = spawnSync(process.execPath, [watchScript, ...argv], { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, STUB_LOG: f.events }, timeout: 10000 })
     assert.equal(r.status, 0)
   }
