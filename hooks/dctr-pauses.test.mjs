@@ -1,7 +1,8 @@
 // node:test suite over hooks/dctr-pauses.mjs: each export tested at its own seam. Pure: values in, values out, no
-// tmp dir, no process, no herdr, no file read. Each title names the input its test hands the export and the answer it
-// asserts, except the three constants tests, whose titles name the constants and the keys they hold, their values
-// written out in the test; every return is compared whole. Record fixtures are record lines read through parseRecord, as the
+// tmp dir, no process, no herdr, no file read. Each title of a test that calls an export names the input it hands the
+// export and the answer it asserts; R17_WHY's and PAUSES' titles name the keys they hold, their values written out in
+// the test; each "table holds at least one case" title names the fixture table it checks. Every return is compared
+// whole. Record fixtures are record lines read through parseRecord, as the
 // hooks read a record, and every test over one first asserts that each of its lines parses as a record form. Every
 // call passes every argument and key its production caller passes: cycleDecision the facts hooks/dctr-cycle.mjs
 // builds, its three lazy facts as functions whose calls the test records, notifyDecision and seatLive their callers'
@@ -69,7 +70,7 @@ const turnEnd = (session, line) => ({ kind: 'turn-end', session, line })
 
 // ---------------------------------------------------------------- constants
 
-test('the constants: STOP_FILE, READY_LINE, RESUME_COMMAND, RESUME_ARGS, RESUME_LINE, LAUNCH_MESSAGE, AUTOCYCLE_SOURCE, AUTOCYCLE_TTL_MS, TOKEN_REASON_MAX, READY_STATUSES and EVENT_PAUSES hold their values', () => {
+test('the constants: STOP_FILE is .doctrine/auto-cycle.stop, READY_LINE "auto-cycle: ready", RESUME_COMMAND /doctrine:doctrine-resume, RESUME_ARGS the prompt gate\'s RESUME_MARK, RESUME_LINE the command then the mark, LAUNCH_MESSAGE the Stop hook\'s message on launching the typer, AUTOCYCLE_SOURCE custom:autocycle, AUTOCYCLE_TTL_MS 24 hours, TOKEN_REASON_MAX 40, READY_STATUSES idle and done, EVENT_PAUSES R7, R8 and R9', () => {
   assert.deepEqual(
     { STOP_FILE, READY_LINE, RESUME_COMMAND, RESUME_ARGS, RESUME_LINE, LAUNCH_MESSAGE, AUTOCYCLE_SOURCE, AUTOCYCLE_TTL_MS, TOKEN_REASON_MAX, READY_STATUSES, EVENT_PAUSES },
     {
@@ -229,7 +230,7 @@ test('pauseMessage: R1 with no action given takes its own; R1, R8 and an unknown
   assert.equal(pauseMessage('something else', 'do this'), 'doctrine auto-cycle paused: something else. do this')
 })
 
-test('pausedToken: a 45-character reason is cut to its first 40; a short one is whole', () => {
+test('pausedToken: a reason of 45 ASCII characters is cut to its first 40; a short one is whole', () => {
   assert.equal(pausedToken('a'.repeat(40) + 'bcdef'), `auto-cycle paused·${'a'.repeat(40)}`)
   assert.equal(pausedToken(R8), `auto-cycle paused·${R8}`)
 })
@@ -302,6 +303,7 @@ const PAUSE_RESOLVED = [
   ['R4 for q1, a later answer for q1', [L.opened('q1'), L.paused(R4), L.answered('q1')], 2, [], true],
   ['R4 for q1, a later answer for q2 only', [L.opened('q1'), L.paused(R4), L.answered('q2')], 2, [], false],
   ['R8 tagged s1, a turn end of s1 at its own line', [L.paused(R8, 's1')], 1, [turnEnd('s1', 1)], true],
+  ['R8 tagged s1 at line 1, a turn end of s1 at line 2', [L.paused(R8, 's1')], 1, [turnEnd('s1', 2)], true],
   ['R8 tagged s1, a turn end of s2', [L.paused(R8, 's1')], 1, [turnEnd('s2', 3)], false],
   ['R8 tagged s1, a turn end of s1 before it', [L.open, L.paused(R8, 's1')], 2, [turnEnd('s1', 1)], false],
   ['R8 untagged, a turn end of s1 after it', [L.paused(R8)], 1, [turnEnd('s1', 2)], false],
@@ -349,7 +351,7 @@ test('standingPauses: null entries stand nothing', () => assert.deepEqual(standi
 
 test('ownPauses: for session s1, R8 tagged s2 and R9 tagged s2 are dropped, R8 untagged, R8 tagged s1 and R1 tagged s2 kept; with no session all five are kept', () => {
   const es = rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')])
-  assert.deepEqual(ownPauses(es, 's1'), [at(es, 3), at(es, 4), at(es, 5)])
+  assert.deepEqual(ownPauses(es, 's1'), rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')]).slice(2))
   assert.deepEqual(ownPauses(es, null), rec([L.paused(R8, 's2'), L.paused(R9, 's2'), L.paused(R8), L.paused(R8, 's1'), L.paused(R1, 's2')]))
 })
 
@@ -580,7 +582,7 @@ const LIVE_OPTS = { resultExists: false, jobStatus: null, jobMissing: false, inF
 const GP = { role: 'general-purpose', agent_id: 'a1' }
 const CODEX = { role: 'codex:codex-rescue', agent_id: 'a1' }
 // A job record as codexJobMatch in dctr-naming.mjs selects one from the scan in dctr-state.mjs.
-const JOB = (status) => ({ status, workspaceRoot: '/w', createdAt: '2026-12-01T00:00:00.000Z', file: '/c/jobs/task-1.json' })
+const JOB = (status) => ({ status, workspaceRoot: '/w', createdAt: '2026-12-01T00:00:00.000Z', file: '/c/plugins/data/codex-openai-codex/state/w-0123456789abcdef/jobs/task-1.json' })
 // [case, seat, options over LIVE_OPTS, want]
 const SEAT_LIVE = [
   ['a gate with no result file', { role: 'gate', file: '/r/g.out' }, {}, true],
@@ -689,7 +691,8 @@ for (const [name, over, want, calls] of table('DECISION', DECISION)) {
 
 // ---------------------------------------------------------------- notifyDecision
 
-// Every key hooks/dctr-cycle.mjs passes; lastStop is the Stop facts file it wrote.
+// Every key hooks/dctr-cycle.mjs passes; lastStop is the Stop facts file as it reads it back: what its Stop writes,
+// null when no Stop has written one, or a file missing a field.
 const IDLE_STOP = { backgroundEmpty: true, cronsEmpty: true, ready: false, inFlight: [] }
 const NOTIFY_FACTS = { error: undefined, claimHeld: false, host: 'claude', why: undefined, liveWork: null, lastStop: IDLE_STOP }
 // [case, event, facts over NOTIFY_FACTS, want]
