@@ -12,7 +12,8 @@
 // error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
 // herdr was called zero times covers every run since the test that last cleared that tripwire, as its title says.
 // The CLI runs come in the selftest's order and number where a test reads them, and a file a run must write or keep is
-// asserted to be readable and a regular file before it is read, so a run that deleted or locked it fails an assertion.
+// asserted to be readable and a regular file before it is read, so a run that deleted or locked it fails an assertion;
+// a listing taken after a run fails an assertion on any error, and a fixture read before any run on its tree is plain.
 // Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -358,6 +359,14 @@ test('CLI status [3: that record sits two levels below Records and only the Memb
   const e1 = text(path.join(deepM, 'docs/epics/E1.md'))
   assert.ok(/^- phase p1: docs\/records\/a\/b\/p1\.md$/m.test(e1))
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
+  // The record is a regular file two directories below the Records the project names, and the stray record beside it,
+  // which the status test must not list, is there: a wrapped Open record no Members line names.
+  assert.ok(/^Records: docs\/records$/m.test(text(path.join(deepM, P))), 'the project does not name docs/records as its Records')
+  assert.ok(isFile(path.join(deepM, 'docs/records/a/b/p1.md')), 'the record path is not a regular file')
+  assert.ok(/^state: Open$/m.test(text(path.join(deepM, 'docs/records/a/b/p1.md'))))
+  const stray = text(path.join(deepM, 'docs/records/a/b/stray.md'))
+  assert.ok(/^wrapper: /m.test(stray) && /^state: Open$/m.test(stray), 'stray.md is not a wrapped Open record')
+  for (const f of [P, 'docs/epics/E1.md', 'docs/epics/E2.md', 'docs/epics/E3.md']) assert.ok(!/stray/.test(text(path.join(deepM, f))), `${f} names stray.md`)
 })
 
 test('CLI status [3: after the good-tree and deep-member runs the environment still has no codex state dir under HOME and HERDR_ENV is the empty string]', () => {
@@ -467,22 +476,19 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-/** Every path under a tree, sorted, each with its type, mode, size, mtime and, for a file, its text: what a run that
- *  writes nothing leaves unchanged. A path that cannot be read lists its error code, so a run that locked one changes
- *  the listing and fails the comparison instead of throwing. */
-const listing = (root) => {
-  let rels
-  try { rels = fs.readdirSync(root, { recursive: true }).map(String).sort() } catch (e) { return [['(root)', e.code ?? e.message]] }
-  return rels.map((rel) => {
-    const f = path.join(root, rel)
-    try {
-      const st = fs.lstatSync(f)
-      return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.size, st.mtimeMs, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
-    } catch (e) { return [rel, e.code ?? e.message] }
-  })
+/** The tree's root itself, then every path under it, sorted, each with its type, mode, size, mtime and, for a file, its
+ *  text: what a run that writes nothing leaves unchanged. Taken before a run it is a plain read, so a fixture that cannot
+ *  be read throws; taken after one, through `listingAfter`, any error fails an assertion. */
+const entry = (f, rel) => {
+  const st = fs.lstatSync(f)
+  return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.size, st.mtimeMs, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
 }
-/** Every board.md under a tree. */
-const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
+const listing = (root) => [entry(root, '.'), ...fs.readdirSync(root, { recursive: true }).map(String).sort().map((rel) => entry(path.join(root, rel), rel))]
+/** A read after a run: any error fails an assertion naming the tree, so a run that removed or locked a path fails a test, never crashes it. */
+const afterRun = (read, root) => { try { return read(root) } catch (e) { assert.fail(`${root} cannot be read after the run (${e.code ?? e.message})`) } }
+const listingAfter = (root) => afterRun(listing, root)
+/** Every board.md under a tree, read after a run. */
+const boards = (root) => afterRun((r) => fs.readdirSync(r, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md'), root)
 const refuseTree = (name, edits, prep) => { const d = path.join(tmp, `board-${name}`); writeTree(d, mutate(edits, BOARD)); prep?.(d); return d }
 
 const bt = path.join(tmp, 'board'); writeTree(bt, BOARD)
@@ -552,7 +558,7 @@ test('board E15-D16 control [1] and [1]: a third - phase added after the board w
 const noneDir = refuseTree('records-none', [[P, `Records: ${REC}`, 'Records: none']], (d) => fs.mkdirSync(path.join(d, 'none')))
 test('board B1 refusal: Records none [1]: board exits 1 naming Records and writes no board.md', () => {
   const before = listing(noneDir), r = cli('board', noneDir)
-  assert.deepStrictEqual(listing(noneDir), before)
+  assert.deepStrictEqual(listingAfter(noneDir), before)
   assert.equal(r.status, 1)
   assert.ok(/Records/.test(r.stderr))
   assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is none\n')
@@ -560,6 +566,7 @@ test('board B1 refusal: Records none [1]: board exits 1 naming Records and write
 })
 test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
   assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && isDir(path.join(noneDir, 'none')))
+  assert.doesNotThrow(() => fs.accessSync(path.join(noneDir, 'none'), fs.constants.W_OK), 'the directory named none is not writable')
 })
 
 // Records absent or empty: [name, the line replacing Records, a test the fixture's project text passes].
@@ -568,7 +575,7 @@ for (const [name, edit, shape] of rows(RECORDS_GONE)) {
   const d = refuseTree(`records-${name}`, [[P, `Records: ${REC}\n`, edit]])
   test(`board B1 refusal: Records ${name} [1]: board exits 1 naming Records and writes no board.md`, () => {
     const before = listing(d), r = cli('board', d)
-    assert.deepStrictEqual(listing(d), before)
+    assert.deepStrictEqual(listingAfter(d), before)
     assert.equal(r.status, 1)
     assert.ok(/Records/.test(r.stderr))
     assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is absent or empty\n')
@@ -587,7 +594,7 @@ for (const [name, edit, why] of rows(EPIC_REFUSALS)) {
   const d = refuseTree(name, [[P, 'Current epic: E5', edit]])
   test(`board B2 refusal: CLI ${edit} [1]: board exits 1 printing exactly the one refused line (${why}) and writes no board.md`, () => {
     const before = listing(d), r = cli('board', d)
-    assert.deepStrictEqual(listing(d), before)
+    assert.deepStrictEqual(listingAfter(d), before)
     assert.equal(r.status, 1)
     assert.equal(r.stderr, `dctr-project: board refused, nothing written: ${why}\n`)
     assert.deepStrictEqual(boards(d), [])
@@ -619,7 +626,7 @@ test('board B1: every board and status run since the board tests cleared it, HER
 const misTree = path.join(tmp, 'board-mishead'); writeTree(misTree, MISHEAD)
 test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: board exits 1 naming why (does not resolve) and writes no board.md', () => {
   const before = listing(misTree), r = cli('board', misTree)
-  assert.deepStrictEqual(listing(misTree), before)
+  assert.deepStrictEqual(listingAfter(misTree), before)
   assert.equal(r.status, 1)
   assert.equal(r.stderr, 'dctr-project: board refused, nothing written: current epic E5 does not resolve to a readable roster record headed Epic E5\n')
   assert.deepStrictEqual(boards(misTree), [])
@@ -628,7 +635,7 @@ test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: b
 const noDir = path.join(tmp, 'board-no-records-dir'); writeTree(noDir, mutate([[P, `Records: ${REC}`, 'Records: .doctrine/missing']], BOARD))
 test('board B1 [1]: a Records directory that does not exist exits 1 with exactly the one cannot-write line (ENOENT), never a stack trace, and writes nothing', () => {
   const before = listing(noDir), r = cli('board', noDir)
-  assert.deepStrictEqual(listing(noDir), before)
+  assert.deepStrictEqual(listingAfter(noDir), before)
   assert.equal(r.status, 1)
   assert.equal(r.stderr, `dctr-project: cannot write ${path.join(noDir, '.doctrine/missing/board.md')} (ENOENT)\n`)
   assert.deepStrictEqual(boards(noDir), [])
@@ -646,7 +653,7 @@ test('board B2 refusal: CLI [1]: on the Current epic: none tree the refusal is e
 const cwdTree = path.join(tmp, 'board-cwd'); writeTree(cwdTree, BOARD)
 test('board E15-D16 [1]: board with no root argument, run from the repo, exits 0 and writes the rows under that repo\'s Records', () => {
   assert.ok(fs.existsSync(path.join(cwdTree, P)))
-  assert.deepStrictEqual(boards(cwdTree), [])
+  assert.deepStrictEqual(fs.readdirSync(cwdTree, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md'), [])
   const r = spawn('node', [script, 'board'], { cwd: cwdTree })
   assert.ok(fs.existsSync(path.join(cwdTree, P)), 'the project file is still there after the run')
   assert.equal(r.status, 0, r.stderr)
@@ -679,8 +686,10 @@ test('board B1 [1]: inside herdr (HERDR_ENV=1, pane and workspace set, not conta
 // A refusal leaves an existing board byte-identical, and calls no herdr inside herdr.
 const keepTree = refuseTree('keep', [[P, 'Current epic: E5', 'Current epic: none']], (d) => fs.writeFileSync(path.join(d, REC, 'board.md'), 'KEEP THIS BOARD\n'))
 test('board B1 refusal: an existing board [3: before the run the tree holds that board and says Current epic: none]', () => {
-  assert.equal(text(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
-  assert.ok(/^Current epic: none$/m.test(text(path.join(keepTree, P))))
+  // Before any run on this tree: plain reads, so a fixture that cannot be read throws rather than failing an assertion.
+  assert.equal(fs.readFileSync(path.join(keepTree, REC, 'board.md'), 'utf8'), 'KEEP THIS BOARD\n')
+  assert.ok(fs.statSync(path.join(keepTree, REC, 'board.md')).isFile())
+  assert.ok(/^Current epic: none$/m.test(fs.readFileSync(path.join(keepTree, P), 'utf8')))
 })
 test('board B1 refusal: an existing board [1]: a refusal (Current epic: none) exits 1 and leaves the existing board.md byte-identical', () => {
   fs.rmSync(trip('herdr'), { force: true })
