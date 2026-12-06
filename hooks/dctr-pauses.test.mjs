@@ -698,7 +698,7 @@ for (const [name, over, want, calls] of table('DECISION', DECISION)) {
 // ---------------------------------------------------------------- notifyDecision
 
 // Every key hooks/dctr-cycle.mjs passes; lastStop is the Stop facts file as it reads it back: what its Stop writes,
-// null when no Stop has written one, or a file missing a field.
+// null when none can be read, or, read defensively, a file missing a field, which the Stop never writes.
 const IDLE_STOP = { backgroundEmpty: true, cronsEmpty: true, ready: false, inFlight: [] }
 const NOTIFY_FACTS = { error: undefined, claimHeld: false, host: 'claude', why: undefined, liveWork: null, lastStop: IDLE_STOP }
 // A Codex Stop writes no in-flight ids (hooks/dctr-cycle.mjs: inFlight null on Codex).
@@ -719,7 +719,7 @@ const NOTIFY = [
   ['an idle prompt after a Stop with session crons', 'idle_prompt', { lastStop: { ...IDLE_STOP, cronsEmpty: false } }, null],
   ['an idle prompt after a ready Stop', 'idle_prompt', { lastStop: { ...IDLE_STOP, ready: true } }, null],
   ['an idle prompt with no Stop facts', 'idle_prompt', { lastStop: null }, null],
-  ['an idle prompt after a Stop whose facts lack ready', 'idle_prompt', { lastStop: { backgroundEmpty: true, cronsEmpty: true } }, null],
+  ['an idle prompt after Stop facts missing ready', 'idle_prompt', { lastStop: { backgroundEmpty: true, cronsEmpty: true, inFlight: [] } }, null],
 ]
 for (const [name, event, over, want] of table('NOTIFY', NOTIFY)) {
   test(`notifyDecision: ${name}: ${show(want)}`, () => assert.equal(notifyDecision(event, { ...NOTIFY_FACTS, ...over }), want))
