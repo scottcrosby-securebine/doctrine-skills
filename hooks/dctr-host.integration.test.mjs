@@ -33,6 +33,10 @@ import { SIDE_CAP, shq } from './dctr-naming.mjs'
 
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const HERE = import.meta.dirname
+// The fake's bin goes first on PATH, which a ':' would split so the installed herdr, herdr-app or hc answered instead;
+// and clause 1o2 looks for the typed text's cat_x in every argument, which a path holding it would carry innocently.
+// Checked before anything is made.
+if (/[:\n]|cat_x/.test(os.tmpdir()) || /cat_x/.test(HERE)) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} or the checkout ${JSON.stringify(HERE)} holds a ':', a newline or cat_x, which would put the installed host CLIs on PATH or fail clause 1o2 on correct code`)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-host-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
@@ -65,10 +69,16 @@ const editModel = (fn) => {
   const until = Date.now() + 15000
   for (;;) {
     try { fs.mkdirSync(FAKE_LOCK); break } catch { /* held */ }
+    // A holder dead for 5s is stolen, as the fake's own lock() steals it.
+    try { if (Date.now() - fs.statSync(FAKE_LOCK).mtimeMs > 5000) fs.rmSync(FAKE_LOCK, { recursive: true, force: true }) } catch { /* gone */ }
     if (Date.now() > until) throw new Error('the fake host lock was held too long')
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
   }
-  try { const m = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : null; fs.writeFileSync(STATE, JSON.stringify(fn(m) ?? m)) } finally { fs.rmdirSync(FAKE_LOCK) }
+  // Written whole and renamed into place, as the fake writes, so its unlocked readers (hc wait) never see half a file.
+  try {
+    const m = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : null
+    fs.writeFileSync(`${STATE}.edit`, JSON.stringify(fn(m) ?? m)); fs.renameSync(`${STATE}.edit`, STATE)
+  } finally { fs.rmdirSync(FAKE_LOCK) }
 }
 const fresh = (extra = {}) => {
   // Ids never repeat across fresh models: a remover still waiting from an earlier run must not find this run's terminal.
@@ -313,6 +323,8 @@ for (const [h, host] of Object.entries(HOSTS)) {
     assert.equal(failedClose, 'threw')
     assert.ok(hasPane(model(), 'P1'))
     assert.ok(!hasPane(model(), 'P2'))
+    // The close's detached hc rm of t2 lands before the next test's fresh model, so clause 2i sees only closeTab's.
+    if (h === 'hc') waitFor(() => model().terminals?.t2 === 'removed')
   })
   test(`clause 2h/1h ${h}: closeTab of T2 is closed, again gone, and a failed close of T1 throws`, () => {
     fresh()
@@ -674,7 +686,9 @@ test('clause 3a: herdr-app answers `no pane "P404"` and `no tab "T404"` on exit 
 // ------------------------------------------------------------------ part B: the seat hook's SessionEnd sweep and the gate launcher, one table, both hosts
 const SEAT = path.join(HERE, 'dctr-seat.mjs'), GATE = path.join(HERE, 'dctr-gate.mjs')
 const SESSION = 'host-session'
-const hookEnv = (h, extra = {}) => ({ ...process.env, ...HOST_ENV[h], TMPDIR: tmp, DCTR_VIEW_REQUEST_DIR: '', CLAUDE_CONFIG_DIR: path.join(tmp, 'cfg'), CLAUDE_CODE_SESSION_ID: SESSION, ...extra })
+// A PID 1 that is no sandbox, so a gate with no pane runs detached wherever this file runs (dctr-gate.mjs reads it).
+const PID1 = path.join(tmp, 'pid1'); fs.writeFileSync(PID1, 'init\0')
+const hookEnv = (h, extra = {}) => ({ ...process.env, ...HOST_ENV[h], TMPDIR: tmp, DCTR_PID1_FILE: PID1, DCTR_VIEW_REQUEST_DIR: '', CLAUDE_CONFIG_DIR: path.join(tmp, 'cfg'), CLAUDE_CODE_SESSION_ID: SESSION, ...extra })
 const seatHook = (h, payload, extra) => spawnSync('node', [SEAT], { input: JSON.stringify({ session_id: SESSION, transcript_path: path.join(tmp, 'parent.jsonl'), cwd: tmp, ...payload }), encoding: 'utf8', env: hookEnv(h, extra), ...LIMIT })
 /** The gate launcher run to its return, as a value: { status, said }. The old suite ran it with execFileSync, which
  *  threw on a non-zero exit; each row asserts status 0 where that throw stood. */
@@ -754,18 +768,22 @@ const TABLE = [
       const go = path.join(tmp, `gatego-${h}`)
       const g = gate(h, ['g', out, '--', `until [ -f ${shq(go)} ]; do sleep 0.05; done; echo gated; exit 3`])
       waitFor(() => markers().some((x) => x.role === 'gate'))
-      const marker = markers().find((x) => x.role === 'gate'), pane = marker?.paneId
-      waitFor(() => pane && hasPane(model(), pane))
+      const placed = markers().find((x) => x.role === 'gate'), pane = placed?.paneId
+      const listed = waitFor(() => pane && hasPane(model(), pane))
       const terminal = model().spaces.flatMap((s) => s.tabs).flatMap((t) => t.panes).find((x) => x.pane === pane)?.terminal
       fs.writeFileSync(go, '')
       const done = waitFor(() => fs.existsSync(`${out}.result`))
+      // The marker as it stands once the result exists, read again as the old clause read it.
+      const marker = markers().find((x) => x.role === 'gate')
       waitFor(() => pane && !hasPane(model(), pane))
       const removed = h === 'hc' && waitFor(() => model().terminals?.[terminal] === 'removed')
-      return { status: g.status, done, out, pane, marker, terminal, removed }
+      return { status: g.status, done, out, pane, placed, listed, marker, terminal, removed }
     },
-    check({ status, done, out, pane, marker, terminal, removed }, h) {
+    check({ status, done, out, pane, placed, listed, marker, terminal, removed }, h) {
       assert.equal(status, 0)
+      assert.ok(listed)
       assert.ok(done)
+      assert.equal(marker?.paneId, pane)
       assert.ok(fs.readFileSync(`${out}.result`, 'utf8').startsWith('exit=3'))
       assert.equal(fs.readFileSync(out, 'utf8'), 'gated\n')
       assert.ok(Boolean(pane))
@@ -774,6 +792,7 @@ const TABLE = [
       // closed terminal is removed by a child that outlived the gate the close hung up.
       if (h === 'hc') {
         assert.equal(marker?.host, 'herdr-core')
+        assert.equal(placed?.terminal, terminal)
         assert.equal(marker?.terminal, terminal)
         assert.ok(removed)
       } else {
