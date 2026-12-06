@@ -333,12 +333,6 @@ test('CLI status on the good tree exits 0 listing p3 (last state Open) and not p
   assert.equal(rStatus.stdout, [...STATUS_HEAD, `${RECORDS_LABEL}:`, '  docs/records/p3.md: state: Open', 'obsolete returns:', OBS_Y0, 'live seats: unknown', 'codex jobs: unknown', ''].join('\n'))
 })
 
-test('CLI status [3: the environment has no codex state dir under HOME and HERDR_ENV is the empty string]', () => {
-  assert.ok(!fs.existsSync(path.join(home, '.claude', 'plugins', 'data', 'codex-openai-codex', 'state')))
-  assert.notEqual(env.HERDR_ENV, '1')
-  assert.equal(env.HERDR_ENV, '')
-})
-
 test('CLI status lists a record an epic Members line names two levels below Records, and not an unnamed wrapped record beside it', () => {
   const stDeep = cli('status', deepM).stdout.split('\n')
   assert.ok(stDeep.includes('  Phase p1 deep: state: Open'))
@@ -351,21 +345,29 @@ test('CLI status [3: that record sits two levels below Records and only the Memb
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
 })
 
+test('CLI status [3: after the good-tree and deep-member runs the environment still has no codex state dir under HOME and HERDR_ENV is the empty string]', () => {
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'plugins', 'data', 'codex-openai-codex', 'state')))
+  assert.notEqual(env.HERDR_ENV, '1')
+  assert.equal(env.HERDR_ENV, '')
+})
+
 test('CLI status: the runs since the file started, HERDR_ENV empty, called the tripwire herdr zero times', () => {
   assert.ok(!fs.existsSync(trip('herdr')))
 })
 
 // ---------------------------------------------------------------- statusFor (E5-R11, seam S-A)
 
-/** statusFor under the children's environment, process.env restored after. */
-const asCli = (root) => {
+/** fn's result with the children's environment installed in process.env, which is restored after. */
+const withEnv = (fn) => {
   const saved = { ...process.env }; Object.assign(process.env, env)
-  try { return statusFor(root) } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved) }
+  try { return fn() } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved) }
 }
+/** statusFor under the children's environment. */
+const asCli = (root) => withEnv(() => statusFor(root))
 const SAME_TREES = [['the good tree', good], ['the deep-member tree', deepM]]
 for (const [name, root] of rows(SAME_TREES)) {
   test(`statusFor S-A [2: on ${name} it returns exactly the lines the CLI prints, joined as the CLI joins them, not throwing]`, () => {
-    let lines; assert.doesNotThrow(() => { lines = asCli(root) })
+    let lines; withEnv(() => assert.doesNotThrow(() => { lines = statusFor(root) }))
     const printed = cli('status', root)
     assert.ok(Array.isArray(lines))
     assert.equal(printed.status, 0)
@@ -428,6 +430,7 @@ test('CLI status [3: the herdr-core env carries HC_TERMINAL_ID, a TERM_PROGRAM o
 })
 
 test('CLI status: inside herdr (HERDR_ENV=1), the tripwire herdr\'s empty reply prints live seats: unknown, and herdr was called', () => {
+  assert.ok(!fs.existsSync(trip('herdr')), 'herdr was already called before this run')
   const r = spawn('node', [script, 'status', good], { env: { ...env, HERDR_ENV: '1' } })
   assert.ok(r.stdout.split('\n').includes('live seats: unknown'), r.stdout)
   assert.ok(fs.existsSync(trip('herdr')))
@@ -446,12 +449,13 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-/** A file's text, or '' where it does not exist: for the board file, which a refusal must not create. */
-const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch (e) { if (e.code === 'ENOENT') return ''; throw e } }
 /** A fixture file's text for a proof: any failed read throws, so a proof never passes on a file it could not read. */
 const text = (f) => fs.readFileSync(f, 'utf8')
-/** Every path under a tree, sorted: what a run that writes nothing leaves unchanged. */
-const listing = (root) => fs.readdirSync(root, { recursive: true }).map(String).sort()
+/** Every path under a tree, sorted, each with its text (a directory as 'dir', anything else as 'other'): what a run that writes nothing leaves unchanged. */
+const listing = (root) => fs.readdirSync(root, { recursive: true }).map(String).sort().map((rel) => {
+  const f = path.join(root, rel), st = fs.lstatSync(f)
+  return [rel, st.isFile() ? fs.readFileSync(f, 'utf8') : st.isDirectory() ? 'dir' : 'other']
+})
 /** Every board.md under a tree. */
 const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
 const refuseTree = (name, edits, prep) => { const d = path.join(tmp, `board-${name}`); writeTree(d, mutate(edits, BOARD)); prep?.(d); return d }
@@ -464,7 +468,7 @@ const ci = (rel) => spawn('git', ['-C', bt, 'check-ignore', '-q', rel]).status
 
 test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire cleared first, exits 0, writes boardText of boardRows over the same tree, and prints the one wrote line naming the file and 2 rows', () => {
   fs.rmSync(trip('herdr'), { force: true })
-  const rB = cli('board', bt), bText = read(boardFile)
+  const rB = cli('board', bt), bText = text(boardFile)
   assert.equal(rB.status, 0, rB.stdout + rB.stderr)
   assert.equal(bText.split('\n').filter((l) => /^\| lane-/.test(l)).length, 2)
   assert.ok(/^\| lane-a \|/m.test(bText) && /^\| lane-b \|/m.test(bText))
@@ -476,7 +480,7 @@ test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire c
 })
 
 test('board E15-D17 [2]: no line of the written board.md matches the state-line grep, and status names no board.md while it lists the Open lane record', () => {
-  const bText = read(boardFile), stB = cli('status', bt).stdout
+  const bText = text(boardFile), stB = cli('status', bt).stdout
   assert.notEqual(bText, '')
   assert.ok(!bText.split('\n').some((l) => STATE_RE.test(l)))
   assert.ok(!stB.includes('board.md'))
@@ -492,27 +496,28 @@ test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names 
 })
 
 test('board E15-D18 control [1]: the same file written at the repo root, outside Records, is not ignored: git check-ignore exits 1', () => {
-  fs.writeFileSync(path.join(bt, 'board.md'), read(boardFile))
+  fs.writeFileSync(path.join(bt, 'board.md'), text(boardFile))
   try { assert.equal(ci('board.md'), 1) } finally { fs.rmSync(path.join(bt, 'board.md')) }
 })
 
 test('board E15-D17 control [1] and B1 [2]: a State: Open line planted in board.md makes status list it, and a board rerun overwrites the file whole, removing it', () => {
-  const bText = read(boardFile)
+  const bText = text(boardFile)
   fs.writeFileSync(boardFile, bText + 'State: Open\n')
   assert.ok(cli('status', bt).stdout.includes(`${REC}/board.md: State: Open`))
   const rB2 = cli('board', bt)
   assert.equal(rB2.status, 0)
-  assert.equal(read(boardFile), bText)
+  assert.equal(text(boardFile), bText)
 })
 
 test('board E15-D16 control [1] and [1]: a third - phase added after the board was written is missing from the stale file, and a rerun writes it with none in record, state and last round', () => {
   fs.appendFileSync(path.join(bt, EPIC), '- phase lane-c\n')
-  assert.ok(!/^\| lane-c \|/m.test(read(boardFile)))
-  assert.equal((read(path.join(bt, EPIC)).match(/^- phase /gm) ?? []).length, 3)
+  assert.ok(fs.statSync(boardFile).isFile(), 'there is no stale board.md')
+  assert.ok(!/^\| lane-c \|/m.test(text(boardFile)))
+  assert.equal((text(path.join(bt, EPIC)).match(/^- phase /gm) ?? []).length, 3)
   const rB3 = cli('board', bt)
   assert.equal(rB3.status, 0)
-  assert.ok(read(boardFile).split('\n').includes('| lane-c | none | none | none |'))
-  assert.equal(read(boardFile), BOARD_TEXT + '| lane-c | none | none | none |\n')
+  assert.ok(text(boardFile).split('\n').includes('| lane-c | none | none | none |'))
+  assert.equal(text(boardFile), BOARD_TEXT + '| lane-c | none | none | none |\n')
 })
 
 // Refusals: each writes nothing anywhere under the tree.
@@ -610,15 +615,20 @@ test('board E15-D16 [1]: board with no root argument, run from the repo, exits 0
   const r = spawn('node', [script, 'board'], { cwd: cwdTree })
   assert.ok(fs.existsSync(path.join(cwdTree, P)), 'the project file is still there after the run')
   assert.equal(r.status, 0, r.stderr)
-  const text = read(path.join(cwdTree, REC, 'board.md'))
-  assert.ok(/^\| lane-a \|/m.test(text) && /^\| lane-b \|/m.test(text))
-  assert.equal(text, BOARD_TEXT)
+  const written = text(path.join(cwdTree, REC, 'board.md'))
+  assert.ok(/^\| lane-a \|/m.test(written) && /^\| lane-b \|/m.test(written))
+  assert.equal(written, BOARD_TEXT)
+})
+
+test('board B1: the board runs since the last check (the mishead and missing-Records-directory refusals, the Current epic: none refusal and the run with no root argument), HERDR_ENV empty, called the tripwire herdr zero times', () => {
+  assert.ok(!fs.existsSync(trip('herdr')))
 })
 
 // Inside herdr: an env where status's seat reader does call herdr, so a board that called it would trip.
 const hEnv = { ...env, HERDR_ENV: '1', HERDR_PANE_ID: 'p1', HERDR_WORKSPACE_ID: 'w1', DCTR_VIEW_REQUEST_DIR: '' }
 const hTree = path.join(tmp, 'board-herdr'); writeTree(hTree, BOARD)
-test('board B1 [3: in the herdr env, status calls the tripwire herdr, so the env is one where a seat read would trip]', () => {
+test('board B1 [3: in the herdr env, status, run with no herdr marker before it, calls the tripwire herdr, so the env is one where a seat read would trip]', () => {
+  assert.ok(!fs.existsSync(trip('herdr')), 'herdr was already called before this run')
   spawn('node', [script, 'status', hTree], { env: hEnv })
   const called = fs.existsSync(trip('herdr'))
   fs.rmSync(trip('herdr'), { force: true })
@@ -641,7 +651,7 @@ test('board B1 refusal: an existing board [1]: a refusal (Current epic: none) ex
   fs.rmSync(trip('herdr'), { force: true })
   const r = cli('board', keepTree)
   assert.equal(r.status, 1)
-  assert.equal(read(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
+  assert.equal(text(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
 })
 test('board B1 refusal: an existing board [1]: after that refusal the project still says Current epic: none, and the run called the tripwire herdr zero times', () => {
   assert.ok(/^Current epic: none$/m.test(text(path.join(keepTree, P))))
