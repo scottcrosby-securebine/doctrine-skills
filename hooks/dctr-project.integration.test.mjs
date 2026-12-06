@@ -459,9 +459,11 @@ const UNREADABLE_TREES = [['no docs/PROJECT.md', empty, 'ENOENT'], ['a docs/PROJ
 for (const [name, root, code] of rows(UNREADABLE_TREES)) {
   const want = `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`
   test(`statusFor S-A [1: on ${name}, after the in-process calls above returned lines, statusFor throws an Error whose message is that one line, and CLI status exits 2, printing that line alone on stderr and nothing on stdout]`, () => {
-    // In process first, as the selftest called it after its successful calls on the good and deep-member trees.
-    withEnv(() => assert.throws(() => statusFor(root), (e) => e instanceof Error && e.message === want))
+    // In process first, as the selftest called it after its successful calls on the good and deep-member trees, the throw
+    // kept until the CLI run, which the selftest made before its clauses read either.
+    const r = attempt(() => withEnv(() => statusFor(root)))
     const printed = cli('status', root)
+    assert.throws(() => { if ('e' in r) throw r.e }, (e) => e instanceof Error && e.message === want)
     assert.equal(printed.status, 2)
     assert.equal(printed.stderr, `${want}\n`)
     assert.equal(printed.stdout, '')
@@ -603,9 +605,10 @@ test('board E15-D18 [2]: git check-ignore exits 0 on the written board.md, Recor
   assert.ok(fs.existsSync(boardFile))
   assert.equal(ci(`${REC}/board.md`), 0)
 })
-test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path, and outside .git it holds the four board files, each its declared text byte for byte, and the board.md the run wrote]', () => {
+test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path, and outside .git it holds the four board files, each its declared text byte for byte, and the board.md the run wrote, the two expected rows\' board text byte for byte]', () => {
   assert.deepStrictEqual(afterRun((r) => filesUnder(r).filter((f) => !f.startsWith('.git/')).sort(), bt), [...Object.keys(BOARD), `${REC}/board.md`].sort(), 'byte frame: the repo holds other files than the board and its board.md')
   for (const k of Object.keys(BOARD)) assert.ok(text(path.join(bt, k)) === BOARD[k], `byte frame: ${k} is not its declared text`)
+  assert.ok(text(boardFile) === BOARD_TEXT, 'byte frame: board.md is not the two expected rows\' board text')
   assert.ok(fs.existsSync(path.join(bt, '.git')) && text(path.join(bt, '.git/info/exclude')).split('\n').includes(`${REC}/`))
 })
 

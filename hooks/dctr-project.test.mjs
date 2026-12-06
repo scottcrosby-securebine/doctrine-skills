@@ -16,8 +16,8 @@
 // also held the step's edits and the model's build, so there all three sit inside one doesNotThrow.
 // The calls whose throw that selftest caught and ignored, and the second evaluations its clause messages made (boardRows
 // of each board fixture but the four-pipe one, boardText of the piped input, readCodex on the healthy and the three
-// broken state dirs, memberRecords on its two models, trackedRoot on the relative, absolute and no-Tracks models, and
-// formatFinding over each finding list it printed), are made as it made them: a throw it caught is caught and ignored,
+// broken state dirs, memberRecords on its two models, trackedRoot on the relative, absolute and no-Tracks models, statusLines
+// of the two T-status 8 projects, and formatFinding over each finding list it printed), are made as it made them: a throw it caught is caught and ignored,
 // and one it did not catch is not. Every other unit call is bare, so a crash stays a crash. A per-rule fixture whose
 // edits cannot apply fails the selftest's "<case> — fixture builds" assertion, which holds only applying the edits.
 // Where that selftest read into a unit's result (a list's members, a length, an index, a string's lines), the port first
@@ -72,11 +72,15 @@ const statAfter = (f) => afterRun(fs.statSync, f), lstatAfter = (f) => afterRun(
 /** Every regular file under root, relative and /-joined, a symlink neither listed nor followed. */
 const filesUnder = (root, rel = '') => fs.readdirSync(path.join(root, rel), { withFileTypes: true })
   .flatMap((d) => { const r = rel ? `${rel}/${d.name}` : d.name; return d.isDirectory() ? filesUnder(root, r) : d.isFile() ? [r] : [] })
-/** A tree proof's byte frame, read through afterRun: the tree holds exactly the declared regular files, each its declared
- *  text byte for byte, so a file substituted, added or left over fails the proof. */
+/** Whether a byte frame reads plainly, set only inside beforeRun, which a proof that runs before any unit call on its
+ *  tree wraps its frame in, so an error there throws rather than failing an assertion. */
+let plainReads = false
+const beforeRun = (fn) => { plainReads = true; try { return fn() } finally { plainReads = false } }
+/** A tree proof's byte frame, read through afterRun or, inside beforeRun, plainly: the tree holds exactly the declared
+ *  regular files, each its declared text byte for byte, so a file substituted, added or left over fails the proof. */
 const diskFrame = (root, want) => {
-  assert.deepStrictEqual(afterRun((r) => filesUnder(r).sort(), root), Object.keys(want).sort(), `byte frame: ${root} holds other files than its declaration`)
-  for (const [rel, body] of Object.entries(want)) assert.ok(textAfter(path.join(root, rel)) === body, `byte frame: ${rel} under ${root} is not its declared text`)
+  assert.deepStrictEqual(plainReads ? filesUnder(root).sort() : afterRun((r) => filesUnder(r).sort(), root), Object.keys(want).sort(), `byte frame: ${root} holds other files than its declaration`)
+  for (const [rel, body] of Object.entries(want)) assert.ok((plainReads ? fs.readFileSync(path.join(root, rel), 'utf8') : textAfter(path.join(root, rel))) === body, `byte frame: ${rel} under ${root} is not its declared text`)
 }
 /** A fixture proof test: the proof function run on its fixture, kept a function of the files so it can be run on others. */
 const proveTest = (title, files, fn) => test(title, () => fn(files))
@@ -633,6 +637,13 @@ const knownProof = ([, , shape, base, named, more, edits], files) => {
   assert.ok(shape(files))
   if (more) assert.ok(more(files), 'the fixture lacks the rest of that shape')
 }
+test('known good: the fixtures of the removed-item, reopened-chain-end and GFM-rows rows are the REMOVED, REOPENED_RULED and GFM_ROWS tables, byte for byte', () => {
+  for (const [edits, table] of [[REMOVED_EDITS, REMOVED], [REOPENED_EDITS, REOPENED_RULED], [GFM_EDITS, GFM_ROWS]]) {
+    const row = KNOWN_GOOD.find((r) => r[6] === edits)
+    assert.ok(row, 'no known-good row is built from those edits')
+    assert.deepStrictEqual(row[1], table)
+  }
+})
 for (const row of rows(KNOWN_GOOD)) {
   const [name, files] = row
   test(`known good: ${name} [3: the fixture has that shape, and each of its files is its base's with its declared edits applied, byte for byte]`, () => {
@@ -1521,9 +1532,17 @@ const X2_FAILED = laterX2(X2_FAILED_BODY)
 const X2_OMITTED = laterX2(X2_OMITTED_BODY)
 
 test('T-status 8: a later counting return failing ES3 prints ES3 project-level FAIL, and one with no ES3 result prints no result in the latest counting return', () => {
-  const failed = linesNoThrow(X2_FAILED, FAILING), omitted = linesNoThrow(X2_OMITTED, FAILING)
-  arr(failed, 'statusLines\'s lines'); arr(omitted, 'statusLines\'s lines')
+  // The selftest's clause built and printed the failed project, then, where that held FAIL, the omitted one; its message
+  // built and printed both again, each throw caught: all before the assertions, each throw kept until then.
+  const linesOf = (f) => { const m = build(f); return attempt(() => statusLines(m, FAILING)) }
+  const rF = linesOf(X2_FAILED)
+  const rO = Array.isArray(rF.v) && rF.v.includes('  ES3: project-level FAIL') ? linesOf(X2_OMITTED) : null
+  linesOf(X2_FAILED); linesOf(X2_OMITTED)
+  const failed = held(rF)
+  arr(failed, 'statusLines\'s lines')
   assert.ok(failed.includes('  ES3: project-level FAIL'))
+  const omitted = held(rO)
+  arr(omitted, 'statusLines\'s lines')
   assert.ok(omitted.includes('  ES3: project-level no result in the latest counting return'))
   assert.deepStrictEqual(failed, [...STATUS_HEAD({ es3: 'FAIL' }), ...ALL_UNKNOWN()])
   assert.deepStrictEqual(omitted, [...STATUS_HEAD({ es3: 'no result in the latest counting return' }), ...ALL_UNKNOWN()])
@@ -2211,7 +2230,7 @@ test('records [1/2]: after the second Members read, the first readRecords result
 })
 
 const cannot = (read) => { try { read(); return false } catch { return true } }
-test('records [3: the sealed record, a file, and the depth-1 directory and the directory two down, directories, are there and refuse their read with EACCES; the modes are then restored, and the sealed record is its declared text, byte for byte]', () => {
+test('records [3: the sealed record, a file, and the depth-1 directory and the directory two down, directories, are there and refuse their read with EACCES; the modes are then restored, and the sealed record is its declared text, and the tree holds exactly its declared regular files, byte for byte]', () => {
   assert.ok(cannot(() => fs.readFileSync(path.join(recRoot, 'recs/sealed.md'))))
   assert.ok(cannot(() => fs.readdirSync(path.join(recRoot, 'recs/locked1'))))
   assert.ok(cannot(() => fs.readdirSync(path.join(recRoot, 'recs/sub/locked'))))
@@ -2224,6 +2243,7 @@ test('records [3: the sealed record, a file, and the depth-1 directory and the d
   fs.chmodSync(path.join(recRoot, 'recs/sub/locked'), 0o755); fs.chmodSync(path.join(recRoot, 'recs/locked1'), 0o755); fs.chmodSync(path.join(recRoot, 'recs/sealed.md'), 0o644)
   // Its modes restored, the sealed record is its declared text, byte for byte.
   assert.ok(textAfter(path.join(recRoot, 'recs/sealed.md')) === SEALED, 'byte frame: recs/sealed.md is not its declared text')
+  diskFrame(recRoot, { ...REC_FILES, ...REC_ELSEWHERE, 'recs/sealed.md': SEALED })
 })
 
 test('records [3: the fixture carries both state-line forms, a closed record, the depth-1 and depth-2 cases, a result path that is a directory, and the linked, linked-directory and dangling symlinks, and its tree holds exactly its declared regular files, byte for byte]', () => {
@@ -2338,6 +2358,16 @@ const tracksCodex = (root, sd) => {
   assert.deepStrictEqual(none, [])
 }
 
+/** The selftest's missing-or-file clause on a tracking root: both calls, each model built just before its call and each
+ *  throw caught, then the selftest's predicate on both answers, then each throw's code or message. */
+const tracksBad = (root) => {
+  const nowhere = withTracks('../nowhere'), rn = attempt(() => trackedRoot(root, nowhere))
+  const file = withTracks(P), rf = attempt(() => trackedRoot(root, file))
+  assert.ok([rn, rf].map((r) => String(answerOf(r))).every((a) => a.startsWith('threw')))
+  assert.throws(() => { if ('e' in rn) throw rn.e }, { code: 'ENOENT' })
+  assert.throws(() => { if ('e' in rf) throw rf.e }, { message: `${P} is not a directory` })
+}
+
 test('tracks [1]: trackedRoot resolves a relative Tracks path against the tracking root, keeps an absolute one, and resolves a symlinked one to its real path', () => {
   tracksResolve(good)
 })
@@ -2347,15 +2377,12 @@ test('tracks [2]: with no Tracks line trackedRoot returns the tracking root\'s r
 })
 
 test('tracks [1]: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
-  // Each model is built just before its call, in the selftest's order.
-  const nowhere = withTracks('../nowhere')
-  assert.throws(() => trackedRoot(good, nowhere), { code: 'ENOENT' })
-  const file = withTracks(P)
-  assert.throws(() => trackedRoot(good, file), { message: `${P} is not a directory` })
+  tracksBad(good)
 })
 
-test('tracks [3: code is a directory, codelink a symlink, nowhere absent, the project file a file, GOOD has no Tracks line, and the tracking root good holds docs/records with p3.md, its regular files GOOD\'s and its records\' declared texts, byte for byte, and code none]', () => {
+test('tracks [3: code is a directory, codelink a symlink whose real path is code\'s, nowhere absent, the project file a file, GOOD has no Tracks line, and the tracking root good holds docs/records with p3.md, its regular files GOOD\'s and its records\' declared texts, byte for byte, and code none]', () => {
   assert.ok(statAfter(code).isDirectory() && lstatAfter(path.join(realTmp, 'codelink')).isSymbolicLink())
+  assert.equal(afterRun(fs.realpathSync, path.join(realTmp, 'codelink')), afterRun(fs.realpathSync, code))
   assert.ok(!fs.existsSync(path.join(tmp, 'nowhere')) && statAfter(path.join(good, P)).isFile() && !/^Tracks:/m.test(GOOD[P]))
   assert.equal(path.basename(good), 'good')
   assert.ok(statAfter(path.join(good, 'docs/records')).isDirectory() && statAfter(path.join(good, 'docs/records/p3.md')).isFile())
@@ -2383,11 +2410,7 @@ test('tracks [2] on a tracking root holding docs/records: with no Tracks line tr
 })
 
 test('tracks [1] on a tracking root holding docs/records: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
-  // Each model is built just before its call, in the selftest's order.
-  const nowhere = withTracks('../nowhere')
-  assert.throws(() => trackedRoot(goodRec, nowhere), { code: 'ENOENT' })
-  const file = withTracks(P)
-  assert.throws(() => trackedRoot(goodRec, file), { message: `${P} is not a directory` })
+  tracksBad(goodRec)
 })
 
 test('tracks [1] on a tracking root holding docs/records: readCodex lists the code-root job for the tracked root, and none for that tracking root', () => {
@@ -2594,24 +2617,47 @@ const PROPOSED = {
 // steps run from it. Check runs only inside the tests below. A step whose edits throw is kept with that error, which its
 // test rethrows inside the same doesNotThrow as the model build and check, and ends its walk as the selftest's did.
 const STEPS = []
-/** Where each files object a walk reached came from: the walk's declared start and the ops of every step applied to it. */
-const ORIGIN = new WeakMap()
-ORIGIN.set(PROPOSED, { root: PROPOSED, chain: [] })
+/** Each top-level walk's own step ops, in the order the walks are written: the non-branch steps', which take it to the
+ *  files it returns. Filled by walk from the steps it is given, never from the files it receives. */
+const WALKS = []
+/** Each top-level walk's declared start, in the order the walks are written: a root fixture by name, or the index in
+ *  WALKS of the walk whose returned files it starts from. A step's proof rebuilds its expected files from this, never
+ *  from the files the walk received. */
+const WALK_FROM = [
+  'PROPOSED', // 0 S1, returning S1_OPEN
+  0, // 1 S1, returning S1_DONE
+  1, // 2 S2
+  0, // 3 S3, returning S3_DONE
+  3, // 4 S4
+  0, // 5 S5, returning S5_BOTH_OPEN
+  5, // 6 S5
+  5, // 7 S6, returning S6_SUPERSEDED
+  7, // 8 S6
+  5, // 9 S6b
+  7, // 10 S7
+  1, // 11 S8
+  0, // 12 S9
+  'START', // 13 S10, returning S10_NOT_STARTED
+  13, // 14 S10
+  'ADOPT', // 15 S11
+  1, // 16 S12
+]
 const applyOps = (f, ops) => [ops].flat(2).reduce((g, op) => op(g), f)
 const at = (t, s) => t.indexOf(s)
 /** Where the file's last return heading starts, -1 with none. */
 const lastReturn = (t) => t.search(/^### \S+ return, [^\n]*(?![^]*^### \S+ return, )/m)
-function walk(prefix, files, steps) {
+function walk(prefix, files, steps, from) {
+  const top = !from, at = top ? { walk: WALKS.push([]) - 1, chain: [] } : from
+  let chain = at.chain
   for (const s of steps) {
     const name = `${prefix} ${s.name}`
-    const origin = ORIGIN.get(files)
     let next
-    try { next = [s.ops].flat(2).reduce((f, op) => op(f), files) } catch (applyErr) { STEPS.push({ name, before: files, step: s, applyErr }); return files }
-    ORIGIN.set(next, { root: origin.root, chain: [...origin.chain, s.ops] })
-    STEPS.push({ name, before: files, next, step: s, root: origin.root, chain: origin.chain })
-    if (s.then) walk(name + ' >', next, s.then)
-    if (!s.branch) files = next
+    try { next = [s.ops].flat(2).reduce((f, op) => op(f), files) } catch (applyErr) { STEPS.push({ name, before: files, step: s, applyErr }); break }
+    STEPS.push({ name, before: files, next, step: s, walk: at.walk, chain })
+    if (s.then) walk(name + ' >', next, s.then, { walk: at.walk, chain: [...chain, s.ops] })
+    if (!s.branch) { files = next; chain = [...chain, s.ops] }
   }
+  if (top) WALKS[at.walk] = chain
   return files
 }
 
@@ -2771,7 +2817,6 @@ const START = {
   [P]: `# Project: ledger\nState: Proposed\nCurrent epic: none\nCertification target: none\nRecords: .doctrine/records\n\n## End state\n${item('ES1', 'satisfy E1')}${item('ES2', 'project-level P-R2')}## Never becomes\n- a hosted service\n- a payment processor\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n| E1 | t | docs/epics/E1.md |\n\n## Rulings and returns\n`,
   [E1]: epic('E1', item('D1', 'p1: satisfy, p2: contribute') + item('D2', 'p2: satisfy')),
 }
-ORIGIN.set(START, { root: START, chain: [] })
 const S10_NOT_STARTED = walk('S10', START, [
   { name: 'start: the end state with a project-level item whose ruling is not yet written, never-becomes entries, and E1 with planned phases p1 and p2 proposed (DP3)', ops: [] },
   { name: 'illegal: the project ruled with its project-level ruling never written', branch: true, want: ['coverage', P, 'end-state item ES2 names P-R2, which is not a project-level ruling listing it'],
@@ -2807,7 +2852,6 @@ const ADOPT = {
   [P]: `# Project: ledger\nState: Proposed\nCurrent epic: none\nCertification target: none\nRecords: .doctrine/records\n\n## End state\n${item('ES1', 'satisfy E1')}## Epics\n| ID | Title | Record |\n|---|---|---|\n| E1 | t | docs/epics/E1.md |\n\n## Open issues\n| Issue | Destination |\n|---|---|\n| #10 | member E1 |\n| PROGRESS.md:10 | post-done backlog |\n\n## History\n- PROGRESS.md\n\n## Rulings and returns\n`,
   [E1]: epic('E1', item('D1', 'p1: satisfy')),
 }
-ORIGIN.set(ADOPT, { root: ADOPT, chain: [] })
 walk('S11', ADOPT, [
   { name: 'adopt: the end state, E1 for live work, and a row for an open issue and for an open markdown tracker item by its path:line (DP7)', ops: [] },
   { name: 'owner rules the end state, the coverage map and E1 (W1)',
@@ -2979,9 +3023,12 @@ walk('S12', S1_DONE, [
    *  with every earlier step's ops applied, and of the files after it against those with the step's own ops applied, so
    *  a file substituted or inherited from another history fails; then the defect, read as the port and as the history
    *  selftest read it. */
+  /** A walk's declared start rebuilt from WALK_FROM: its root fixture, or the walk it starts from rebuilt the same way
+   *  with that walk's own step ops applied. */
+  const declaredStart = (w) => { const f = WALK_FROM[w]; return typeof f === 'number' ? WALKS[f].reduce(applyOps, declaredStart(f)) : { PROPOSED, START, ADOPT }[f] }
   const stepProof = (st, next = st.next, before = st.before) => {
     const { step } = st
-    const wantBefore = st.chain.reduce(applyOps, st.root)
+    const wantBefore = st.chain.reduce(applyOps, declaredStart(st.walk))
     frame(before, wantBefore)
     frame(next, applyOps(wantBefore, step.ops))
     assert.ok(step.shape(next), 'the step text does not carry the defect')
@@ -3130,7 +3177,7 @@ const sweepRoot = path.join(tmp, 'sweep')
 const SWEEP_TREE = { 'none/a.md': '# A\nState: Open\n', 'recs/b.md': '## Lane two\nState: Open\n' }
 writeTree(sweepRoot, SWEEP_TREE)
 test('sweep [3: the sweep tree holds an open record in a directory named none, and a record headed ## Lane two, and exactly those two files, byte for byte]', () => {
-  diskFrame(sweepRoot, SWEEP_TREE)
+  beforeRun(() => diskFrame(sweepRoot, SWEEP_TREE))
   assert.ok(fs.readFileSync(path.join(sweepRoot, 'none/a.md'), 'utf8').includes('State: Open'))
   assert.equal(fs.readFileSync(path.join(sweepRoot, 'none/a.md'), 'utf8').split('\n').filter((l) => /^\s*-?\s*\**state:/i.test(l)).at(-1), 'State: Open', 'the last state line of none/a.md is not State: Open')
   assert.ok(fs.readFileSync(path.join(sweepRoot, 'recs/b.md'), 'utf8').startsWith('## Lane two\n'))
@@ -3158,7 +3205,7 @@ const codexMixed = stateDir('mixed', (sd) => {
   job(jobsDir(sd, 'goodx-1'), 'x.json', MIXED_JOBS['goodx-1/jobs/x.json'])
 })
 test('sweep [3: the mixed state dir holds a job with no id, one with no status, a .txt job and a goodx- directory whose job names this workspace, and exactly its declared job files, byte for byte]', () => {
-  diskFrame(codexMixed, Object.fromEntries(Object.entries(MIXED_JOBS).map(([k, v]) => [k, jobText(v)])))
+  beforeRun(() => diskFrame(codexMixed, Object.fromEntries(Object.entries(MIXED_JOBS).map(([k, v]) => [k, jobText(v)]))))
   const r = (d, f) => JSON.parse(fs.readFileSync(path.join(codexMixed, d, 'jobs', f), 'utf8'))
   assert.ok(!('id' in r('good-1', 'b.json')) && !('status' in r('good-1', 'c.json')))
   assert.equal(r('good-1', 'notes.txt').workspaceRoot, good)
