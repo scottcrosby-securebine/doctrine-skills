@@ -3,14 +3,17 @@
 // so one model of spaces, tabs and panes answers whichever CLI a host calls, in that CLI's measured reply shapes, and
 // logs every call; python3 is the real one behind a wrapper that writes down its arguments.
 //
-// Part A, the seam: each method in each host against the fake, clause 1 a not-found answer or a failed call and what
+// Part A, the seam: each seam method that calls a host CLI, in each host, against the fake (mine, sameHost and the
+// no-ops call none and are tested in hooks/dctr-host.test.mjs), clause 1 a not-found answer or a failed call and what
 // the method makes of it, clause 2 the known-good answer, clause 3 the fixture's own reply read straight from the fake
 // with no seam. Part B, the table: placement, the cap, overflow, focus and close for the seat hook and the gate
 // launcher, every row run once per host and asserted on the model the fake keeps, each host calling only its own CLIs.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
 // Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
-// clause started from. A unit call a mutation could make throw is captured as a value before it is asserted on. Every
+// clause started from, which an earlier test may have set, so a test selected alone by name is not a run of this
+// file. A unit call whose answer, against a throw, is the behaviour under test is captured as a value before it is
+// asserted on; any other unit call is made directly, so its throw fails the test as an error. Every
 // child this file spawns directly runs under a timeout that kills it with SIGKILL; the programs the fake runs in panes
 // die once this process is gone (DCTR_FAKE_OWNER). Files go under a temp dir this file makes and removes. Every
 // module-scope table, emptied, trips a test. Titles name the case each test's fixture belongs to and that fixture's
@@ -24,7 +27,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { SIDE_CAP } from './dctr-lib.mjs'
+import { SIDE_CAP, shq } from './dctr-naming.mjs'
 
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const HERE = import.meta.dirname
@@ -69,8 +72,11 @@ const allTabs = (m) => m.spaces.flatMap((s) => s.tabs)
 const hasPane = (m, p) => allTabs(m).some((t) => t.panes.some((x) => x.pane === p))
 const withFail = (fail, fn) => { process.env.DCTR_FAKE_FAIL = JSON.stringify(fail); try { return fn() } finally { delete process.env.DCTR_FAKE_FAIL } }
 const throws = (fn) => { try { fn(); return false } catch { return true } }
-/** A unit call as a value: what it returned, or { threw } with its message, so a mutation that makes it throw fails the
- *  assertion on it. */
+/** A unit call whose throw is the behaviour under test, as the value 'threw', as the old selftest's tryClose took it. */
+const threwOr = (fn) => { try { return fn() } catch { return 'threw' } }
+/** A unit call whose answer, against a throw, is the behaviour under test (a read that failed or found nothing, an
+ *  absent id, a partial listing, gateAnswer): what it returned, or { threw } with its message. A call whose throw is
+ *  not the subject is made directly, as the old selftest made it. */
 const v = (fn) => { try { return fn() } catch (e) { return { threw: e.message } } }
 /** The fake called directly, no seam: clause 3's witness. */
 const direct = (name, args, fail = {}) => spawnSync(path.join(bin, name), args, { encoding: 'utf8', env: { ...process.env, DCTR_FAKE_FAIL: JSON.stringify(fail) }, ...LIMIT })
@@ -98,7 +104,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
   let me, layout
   test(`clause 2a ${h}: self names pane P1, tab T1 and space S1`, () => {
     fresh()
-    me = v(() => host.self())
+    me = host.self()
     assert.equal(me?.pane, 'P1')
     assert.equal(me?.tab, 'T1')
     assert.equal(me?.space, 'S1')
@@ -119,7 +125,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     })
   }
   test(`clause 2b ${h}: layout lists the session tab's panes as [P1], by pane_id`, () => {
-    layout = v(() => host.layout(me))
+    layout = host.layout(me)
     assert.deepStrictEqual(layout?.map((p) => p.pane_id), ['P1'])
   })
   test(`clause 1b ${h}: a layout read that failed and one answered empty are each null`, () => {
@@ -132,7 +138,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
   let gone
   test(`clause 2c ${h}: paneInfo of the focused pane P1 exists and is focused, of P2 exists and is not focused`, () => {
     fresh({ focus: { tab: 'T1', pane: 'P1' } })
-    const info = v(() => host.paneInfo('P1')), other = v(() => host.paneInfo('P2'))
+    const info = host.paneInfo('P1'), other = host.paneInfo('P2')
     gone = v(() => host.paneInfo('P404'))
     assert.equal(info.exists, true)
     assert.equal(info.focused, true)
@@ -145,15 +151,15 @@ for (const [h, host] of Object.entries(HOSTS)) {
   })
   if (h === 'hc') {
     // A parked pane is in no listing and its program still runs.
-    const park = (extra = {}) => { fresh(extra); const x = v(() => host.splitRight('P1', '/', 'true', 'l')); const p = direct('herdr-app', ['do', 'terminal.park', '--terminal', x.terminal]); return { ...x, parked: p.status } }
-    const look = (x, terminal = x.terminal) => { try { return host.paneInfo(x.paneId, terminal) } catch { return 'threw' } }
-    test('clause 2c5/1c5 hc: paneInfo of a parked pane with its live terminal exists and is parked; with no terminal, a not-found terminal or a finished one it is gone; a failed, empty or starting hc get throws; hc get is asked twice; listed P2 with t2 exists, unparked, asking hc nothing', () => {
-      const a = park(), live = look(a), none = (() => { try { return host.paneInfo(a.paneId) } catch { return 'threw' } })(), lost = look(a, 't404')
+    const park = (extra = {}) => { fresh(extra); const x = host.splitRight('P1', '/', 'true', 'l'); const p = direct('herdr-app', ['do', 'terminal.park', '--terminal', x.terminal]); return { ...x, parked: p.status } }
+    const look = (x, terminal = x.terminal) => threwOr(() => host.paneInfo(x.paneId, terminal))
+    test('clause 2c5/1c5 hc: paneInfo of a parked pane with its live terminal exists and is parked; with no terminal, a not-found terminal or a finished one it is gone; a failed, empty or starting hc get throws; the live, unrecorded and unknown-terminal lookups ask hc get twice; listed P2 with t2 exists, unparked, asking hc nothing', () => {
+      const a = park(), live = look(a), none = threwOr(() => host.paneInfo(a.paneId)), lost = look(a, 't404')
       const gets = calls().filter((c) => c.bin === 'hc' && c.args[0] === 'get').length
       const failed = withFail({ 'hc get': 'transport' }, () => look(a)), empty = withFail({ 'hc get': 'empty' }, () => look(a))
       const odd = look(park({ hcGet: { state: 'starting' } }))
       const done = (() => { const x = park(); const m = model(); m.terminals[x.terminal] = 'finished'; fs.writeFileSync(STATE, JSON.stringify(m)); return look(x) })()
-      fresh(); const there = v(() => host.paneInfo('P2', 't2')), asked = calls().some((c) => c.bin === 'hc')
+      fresh(); const there = host.paneInfo('P2', 't2'), asked = calls().some((c) => c.bin === 'hc')
       assert.equal(live.exists, true)
       assert.equal(live.parked, true)
       assert.equal(lost.exists, false)
@@ -175,11 +181,11 @@ for (const [h, host] of Object.entries(HOSTS)) {
   }
   test(`clause 1c2 ${h}: paneInfo of P1 throws on a failed lookup and is not { exists: false } on an empty one`, () => {
     assert.ok(withFail({ [READ[h].pane]: 'transport' }, () => throws(() => host.paneInfo('P1'))))
-    assert.ok(withFail({ [READ[h].pane]: 'empty' }, () => { try { return host.paneInfo('P1').exists !== false } catch { return true } }))
+    assert.ok(withFail({ [READ[h].pane]: 'empty' }, () => { const r = threwOr(() => host.paneInfo('P1')); return r === 'threw' || r.exists !== false }))
   })
 
   test(`clause 2d ${h}: tabs lists T1 focused, T2 not focused and labelled two`, () => {
-    const tabs = v(() => host.tabs())
+    const tabs = host.tabs()
     assert.equal(tabs.find?.((t) => t.tab_id === 'T1')?.focused, true)
     assert.equal(tabs.find?.((t) => t.tab_id === 'T2')?.focused, false)
     assert.equal(tabs.find?.((t) => t.tab_id === 'T2')?.label, 'two')
@@ -229,9 +235,9 @@ for (const [h, host] of Object.entries(HOSTS)) {
   let m, r, d, t, tab
   test(`clause 2f ${h}: splitRight then splitDown add two panes after P1 in T1, newTab adds tab lbl in S1 holding its pane, and focus stays on P1`, () => {
     fresh()
-    r = v(() => host.splitRight('P1', '/w d', 'echo hi', 'lbl'))
-    d = v(() => host.splitDown(r.paneId, '/w d', 'echo hi', 'lbl'))
-    t = v(() => host.newTab(me, '/w d', 'echo hi', 'lbl'))
+    r = host.splitRight('P1', '/w d', 'echo hi', 'lbl')
+    d = host.splitDown(r.paneId, '/w d', 'echo hi', 'lbl')
+    t = host.newTab(me, '/w d', 'echo hi', 'lbl')
     m = model()
     tab = allTabs(m).find((x) => x.id === t.tabId)
     assert.deepStrictEqual(panesOf(m, 'T1').map((x) => [x.pane, x.split ?? null]), [['P1', null], [r.paneId, 'right'], [d.paneId, 'down']])
@@ -262,7 +268,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     })
     test('clause 1f hc: a split that takes the window\'s focus hands it back to P1, and the new pane is not P1', () => {
       fresh({ splitFocuses: true })
-      const stolen = v(() => host.splitRight('P1', '/', 'true', 'lbl'))
+      const stolen = host.splitRight('P1', '/', 'true', 'lbl')
       assert.equal(model().focus.pane, 'P1')
       assert.notEqual(stolen.paneId, 'P1')
     })
@@ -287,7 +293,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     fresh()
     const closed = tryClose(() => host.closePane('P2'))
     const again = tryClose(() => host.closePane('P2'))
-    const failedClose = withFail({ [CLOSE[h].pane]: 'transport' }, () => { try { return host.closePane('P1') } catch { return 'threw' } })
+    const failedClose = withFail({ [CLOSE[h].pane]: 'transport' }, () => threwOr(() => host.closePane('P1')))
     assert.equal(closed, 'closed')
     assert.equal(again, 'gone')
     assert.equal(failedClose, 'threw')
@@ -297,7 +303,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
   test(`clause 2h/1h ${h}: closeTab of T2 is closed, again gone, and a failed close of T1 throws`, () => {
     fresh()
     const tclosed = tryClose(() => host.closeTab('T2')), tagain = tryClose(() => host.closeTab('T2'))
-    const tfailed = withFail({ [CLOSE[h].tab]: 'transport' }, () => { try { return host.closeTab('T1') } catch { return 'threw' } })
+    const tfailed = withFail({ [CLOSE[h].tab]: 'transport' }, () => threwOr(() => host.closeTab('T1')))
     assert.equal(tclosed, 'closed')
     assert.equal(tagain, 'gone')
     assert.equal(tfailed, 'threw')
@@ -309,8 +315,8 @@ for (const [h, host] of Object.entries(HOSTS)) {
     // RT3: only the measured {"ok":true} is a close. An empty reply closed nothing anyone saw, and must not drop a record.
     test('clause 1g2 hc: a pane close and a tab close answered {} each throw', () => {
       fresh()
-      const emptyPane = withFail({ 'herdr-app do pane.close': 'empty' }, () => { try { return host.closePane('P2') } catch { return 'threw' } })
-      const emptyTab = withFail({ 'herdr-app do tab.close': 'empty' }, () => { try { return host.closeTab('T2') } catch { return 'threw' } })
+      const emptyPane = withFail({ 'herdr-app do pane.close': 'empty' }, () => threwOr(() => host.closePane('P2')))
+      const emptyTab = withFail({ 'herdr-app do tab.close': 'empty' }, () => threwOr(() => host.closeTab('T2')))
       assert.equal(emptyPane, 'threw')
       assert.equal(emptyTab, 'threw')
     })
@@ -324,13 +330,13 @@ for (const [h, host] of Object.entries(HOSTS)) {
     test('clause 1l hc: with a terminal listed with no pane, layout is null, paneInfo of P404 throws and of P2 exists; with a tab with no id, layout is null and paneInfo of P404, tabInfo of T404 and tabs each throw', () => {
       fresh({ lsJunk: [{ tab: 'T1' }] })
       const pl = v(() => host.layout({ pane: 'P1', tab: 'T1' }))
-      const pAbsent = (() => { try { return host.paneInfo('P404') } catch { return 'threw' } })()
+      const pAbsent = threwOr(() => host.paneInfo('P404'))
       const pPresent = v(() => host.paneInfo('P2'))
       fresh({ lsJunk: [{ tab: null }] })
       const plTab = v(() => host.layout({ pane: 'P1', tab: 'T1' }))
-      const pAbsentTab = (() => { try { return host.paneInfo('P404') } catch { return 'threw' } })()
-      const tAbsent = (() => { try { return host.tabInfo('T404') } catch { return 'threw' } })()
-      const tList = (() => { try { return host.tabs() } catch { return 'threw' } })()
+      const pAbsentTab = threwOr(() => host.paneInfo('P404'))
+      const tAbsent = threwOr(() => host.tabInfo('T404'))
+      const tList = threwOr(() => host.tabs())
       assert.equal(pl, null)
       assert.equal(plTab, null)
       assert.equal(pAbsent, 'threw')
@@ -373,10 +379,10 @@ for (const [h, host] of Object.entries(HOSTS)) {
     test(`READ_REC, TYPE and ENTER ${h} each hold a herdr row and an hc row`, () => {
       for (const x of [READ_REC, TYPE, ENTER]) assert.deepStrictEqual(rows(x).map(([k]) => k), ['herdr', 'hc'])
     })
-    test(`clause 2m/1m ${h}: recorderAlive of a split running 'script x' is true, false once a shell is in the foreground, and throws on a failed and on an empty lookup`, () => {
+    test(`clause 2m/1m ${h}: recorderAlive of a split whose foreground program is the recorder is true, false once a shell is in the foreground, and throws on a failed and on an empty lookup`, () => {
       fs.writeFileSync(SEEN.tee, 'banner\n'); process.env.DCTR_FAKE_TEE = SEEN.tee
       fresh()
-      s = v(() => host.splitRight('P1', '/w d', 'script x', 'lbl'))
+      s = host.splitRight('P1', '/w d', 'script x', 'lbl')
       const alive = tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder))
       const readFail = withFail({ [READ_REC[h]]: 'transport' }, () => tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder)))
       const readEmpty = withFail({ [READ_REC[h]]: 'empty' }, () => tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder)))
@@ -398,7 +404,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     let s2, typed, sent, gotText, entered, afterCalls
     const typeThenEnter = () => {
       fresh()
-      s2 = v(() => host.splitRight('P1', '/w d', 'script x', 'lbl'))
+      s2 = host.splitRight('P1', '/w d', 'script x', 'lbl')
       typed = tried(() => host.typeText(s2.paneId, s2.terminal, text, SEEN))
       sent = calls()
       gotText = typedOf(s2.terminal)
@@ -408,8 +414,8 @@ for (const [h, host] of Object.entries(HOSTS)) {
     if (h === 'herdr') {
       test('clause 2o herdr: typeText sends exactly [pane send-text, P, text], pressEnter exactly [pane send-keys, P, enter], and cannotType is null', () => {
         typeThenEnter()
-        assert.deepStrictEqual(sent.slice(1), [{ bin: 'herdr', args: ['pane', 'send-text', s2.paneId, text] }])
-        assert.deepStrictEqual(afterCalls, [{ bin: 'herdr', args: ['pane', 'send-keys', s2.paneId, 'enter'] }])
+        assert.equal(JSON.stringify(sent.slice(1)), JSON.stringify([{ bin: 'herdr', args: ['pane', 'send-text', s2.paneId, text] }]))
+        assert.equal(JSON.stringify(afterCalls), JSON.stringify([{ bin: 'herdr', args: ['pane', 'send-keys', s2.paneId, 'enter'] }]))
         assert.equal(host.cannotType(), null)
       })
     } else {
@@ -422,7 +428,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
         assert.equal(own('size'), '132x43')
         assert.equal(entered, undefined)
         assert.equal(typedOf(s2.terminal), `${text}\r`)
-        assert.deepStrictEqual(afterCalls, [{ bin: 'hc', args: ['get', s2.terminal] }, { bin: 'hc', args: ['attach', s2.terminal] }])
+        assert.equal(JSON.stringify(afterCalls), JSON.stringify([{ bin: 'hc', args: ['get', s2.terminal] }, { bin: 'hc', args: ['attach', s2.terminal] }]))
         assert.equal(host.cannotType(), null)
       })
       test('clause 1o2 hc: no hc call\'s argument carries the text, an attach was made, and python3\'s arguments name dctr-attach.py and not the text', () => {
@@ -433,7 +439,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
       })
       const fault = (f, extra = {}, write = (x) => host.typeText(x.paneId, x.terminal, text, SEEN)) => {
         fresh(extra)
-        const x = v(() => host.splitRight('P1', '/', 'script x', 'lbl'))
+        const x = host.splitRight('P1', '/', 'script x', 'lbl')
         const r = withFail(f ? { 'hc attach': f } : {}, () => tried(() => write(x)))
         const pid = (() => { try { return Number(fs.readFileSync(`${STATE}.${x.terminal}.pid`, 'utf8')) } catch { return null } })()
         const running = (() => { if (!pid) return false; try { process.kill(pid, 0); return true } catch { return false } })()
@@ -591,7 +597,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
       test('clause 1m2 hc: recorderAlive of a finished terminal, of a terminal hc does not know and of one running another command is false; of a reply naming no foreground program it throws', () => {
         // A terminal of its own: a remover still waiting from an earlier clause may name t1, and would remove it once finished.
         fresh()
-        const over = v(() => host.splitRight('P1', '/', 'script x', 'lbl'))
+        const over = host.splitRight('P1', '/', 'script x', 'lbl')
         { const m = model(); m.terminals[over.terminal] = 'finished'; fs.writeFileSync(STATE, JSON.stringify(m)) }
         const ended = tried(() => host.recorderAlive(over.paneId, over.terminal, over.recorder)); endedGet = JSON.parse(direct('hc', ['get', over.terminal]).stdout)
         fresh()
@@ -694,7 +700,7 @@ const ranOnce = (out, count) => {
 /** A gate whose check appends to a count file, launched with `extra` in its environment: what it printed, and ranOnce. */
 const countedGate = (h, tag, extra = {}) => {
   const out = path.join(tmp, `${tag}-${h}.out`), count = path.join(tmp, `${tag}-${h}.count`)
-  const g = gate(h, ['g', out, '--', `echo run >> ${count}`], extra)
+  const g = gate(h, ['g', out, '--', `echo run >> ${shq(count)}`], extra)
   return { status: g.status, said: g.said, out, ...ranOnce(out, count) }
 }
 /** Sets `lsJunk` on the model. */
@@ -730,9 +736,10 @@ const TABLE = [
       const g = gate(h, ['g', out, '--', 'echo gated; exit 3'])
       const done = waitFor(() => fs.existsSync(`${out}.result`))
       const marker = markers().find((x) => x.role === 'gate'), pane = marker?.paneId
-      const terminal = model().spaces.flatMap((s) => s.tabs).flatMap((t) => t.panes).find((x) => x.pane === pane)?.terminal
+      // From the marker: the gate writes its result before it closes its pane, so a listing read now may no longer hold it.
+      const terminal = marker?.terminal
       waitFor(() => pane && !hasPane(model(), pane))
-      const removed = waitFor(() => model().terminals?.[terminal] === 'removed')
+      const removed = h === 'hc' && waitFor(() => model().terminals?.[terminal] === 'removed')
       return { status: g.status, done, out, pane, marker, terminal, removed }
     },
     check({ status, done, out, pane, marker, removed }, h) {
@@ -774,7 +781,7 @@ const TABLE = [
     run(h) {
       setExec()
       const out = path.join(tmp, `gatestay-${h}.out`), go = path.join(tmp, `stay-${h}`)
-      const g = gate(h, ['g', out, '--', `until [ -f ${go} ]; do sleep 0.05; done; exit 4`])
+      const g = gate(h, ['g', out, '--', `until [ -f ${shq(go)} ]; do sleep 0.05; done; exit 4`])
       const pane = markers().find((x) => x.role === 'gate')?.paneId
       waitFor(() => pane && hasPane(model(), pane)); focusPane(pane)
       fs.writeFileSync(go, '')
@@ -818,7 +825,7 @@ const TABLE = [
       fs.mkdirSync(seatsDir, { recursive: true })
       const m = model(); m.chmodAfterCreate = seatsDir; fs.writeFileSync(STATE, JSON.stringify(m))
       const out = path.join(tmp, `gateonce-${h}.out`), count = path.join(tmp, `gateonce-${h}.count`)
-      const g = gate(h, ['g', out, '--', `echo run >> ${count}`])
+      const g = gate(h, ['g', out, '--', `echo run >> ${shq(count)}`])
       const r = ranOnce(out, count)
       fs.chmodSync(seatsDir, 0o700)
       return { status: g.status, ...r }
@@ -830,7 +837,7 @@ const TABLE = [
     } },
   // P1-3: an empty id names no pane or tab. A herdr-core split answering one already runs its program, so reading it as
   // no pane took the tab path and ran a second copy. And a self whose space or tab has no id cannot place anything.
-  { row: 'a gate whose herdr-core split answers an empty pane id runs its check exactly once, and in herdr-core makes no tab call, keeps no gate marker and logs the failed create',
+  { row: 'a gate whose split answers an empty pane id in herdr-core (the TUI runs the row with no fault) runs its check exactly once, and in herdr-core makes no tab call, keeps no gate marker and logs the failed create',
     run(h) { setExec(); return countedGate(h, 'gatenoidsplit', noid(h, 'split')) },
     check(r, h) {
       assert.equal(r.status, 0)
@@ -842,7 +849,7 @@ const TABLE = [
         assert.ok(loggedCreate())
       }
     } },
-  { row: 'a gate whose herdr-core tab answers an empty tab id runs its check exactly once, and in herdr-core keeps no gate marker and logs the failed create',
+  { row: 'a gate whose tab answers an empty tab id in herdr-core (the TUI runs the row with no fault) runs its check exactly once, and in herdr-core keeps no gate marker and logs the failed create',
     run(h) { fillColumn(h); setExec(); return countedGate(h, 'gatenoidtab', noid(h, 'tab')) },
     check(r, h) {
       assert.equal(r.status, 0)
@@ -853,7 +860,7 @@ const TABLE = [
         assert.ok(loggedCreate())
       }
     } },
-  { row: 'a gate whose own listing names its space, then its tab, with no id runs its check exactly once each, and in herdr-core says it runs detached',
+  { row: 'a gate whose herdr-app listing names its space, then its tab, with no id (the TUI reads its ids from its environment, not that listing) runs its check exactly once each, and in herdr-core says it runs detached',
     run(h) {
       setExec()
       junk([{ noid: 'S1' }]); const space = countedGate(h, 'gatenoidspace')
@@ -875,7 +882,7 @@ const TABLE = [
       setExec()
       const fail = { [CREATE[h].split]: 'after' }
       const out = path.join(tmp, `gatesplit-${h}.out`), count = path.join(tmp, `gatesplit-${h}.count`)
-      const g = gate(h, ['g', out, '--', `echo run >> ${count}`], { DCTR_FAKE_FAIL: JSON.stringify(fail) })
+      const g = gate(h, ['g', out, '--', `echo run >> ${shq(count)}`], { DCTR_FAKE_FAIL: JSON.stringify(fail) })
       return { status: g.status, said: g.said, out, ...ranOnce(out, count) }
     },
     check(r, h) {
@@ -895,7 +902,7 @@ const TABLE = [
       fillColumn(h)
       setExec()
       const out = path.join(tmp, `gatenewtab-${h}.out`), count = path.join(tmp, `gatenewtab-${h}.count`)
-      const g = gate(h, ['g', out, '--', `echo run >> ${count}`], { DCTR_FAKE_FAIL: JSON.stringify({ [CREATE[h].tab]: 'after' }) })
+      const g = gate(h, ['g', out, '--', `echo run >> ${shq(count)}`], { DCTR_FAKE_FAIL: JSON.stringify({ [CREATE[h].tab]: 'after' }) })
       return { status: g.status, said: g.said, out, ...ranOnce(out, count) }
     },
     check(r, h) {
@@ -930,7 +937,7 @@ const TABLE = [
       fillColumn(h)
       const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
       const out = path.join(tmp, `gatefocus-${h}.out`), go = path.join(tmp, `go-${h}`)
-      const g = gate(h, ['g', out, '--', `until [ -f ${go} ]; do sleep 0.05; done; exit 4`])
+      const g = gate(h, ['g', out, '--', `until [ -f ${shq(go)} ]; do sleep 0.05; done; exit 4`])
       const tab = markers().find((x) => x.role === 'gate')?.tabId
       const m2 = model(); m2.focus = { tab, pane: panesOf(m2, tab)[0]?.pane }; fs.writeFileSync(STATE, JSON.stringify(m2))
       fs.writeFileSync(go, '')
@@ -1001,7 +1008,7 @@ test('clause 3k: the in-pane fault makes ls exit 1 in the pane\'s program and 0 
   const probe = path.join(tmp, 'probe-exit'), lockd = path.join(tmp, 'lockd'); fs.mkdirSync(lockd)
   fresh({ exec: true, chmodAfterCreate: lockd, lsJunk: [{ tab: 'T1' }] })
   const env = { ...process.env, DCTR_FAKE_FAIL_IN_PANE: JSON.stringify({ 'herdr-app ls': 'transport' }) }
-  spawnSync(path.join(bin, 'herdr-app'), ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `herdr-app ls >/dev/null 2>&1; echo $? > ${probe}`])], { env, ...LIMIT })
+  spawnSync(path.join(bin, 'herdr-app'), ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `herdr-app ls >/dev/null 2>&1; echo $? > ${shq(probe)}`])], { env, ...LIMIT })
   waitFor(() => fs.existsSync(probe))
   const callerLs = spawnSync(path.join(bin, 'herdr-app'), ['ls'], { env, encoding: 'utf8', ...LIMIT }).status
   let refused = false; try { fs.writeFileSync(path.join(lockd, 'x'), '') } catch { refused = true }
@@ -1031,8 +1038,8 @@ test('clause 3n: under `noid` a herdr-app split and tab.new exit 0 with an empty
   fresh({ exec: true })
   const ran = (n) => path.join(tmp, `noid-${n}`)
   const fail = { 'herdr-app do pane.split': 'noid', 'herdr-app do tab.new': 'noid' }
-  const sp = direct('herdr-app', ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `touch ${ran('split')}; sleep 30`])], fail)
-  const tb = direct('herdr-app', ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', tmp, '--argv', JSON.stringify(['sh', '-c', `touch ${ran('tab')}; sleep 30`]), '--focus', 'false'], fail)
+  const sp = direct('herdr-app', ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `touch ${shq(ran('split'))}; sleep 30`])], fail)
+  const tb = direct('herdr-app', ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', tmp, '--argv', JSON.stringify(['sh', '-c', `touch ${shq(ran('tab'))}; sleep 30`]), '--focus', 'false'], fail)
   const started = waitFor(() => fs.existsSync(ran('split')) && fs.existsSync(ran('tab')))
   const m = model()
   junk([{ noid: 'S1' }, { noid: 'T1' }])
@@ -1059,8 +1066,8 @@ test('clause 3b1: under `after` a split and a tab create in both CLIs exit 1 wit
   fresh({ exec: true })
   const ran = (n) => path.join(tmp, `after-${n}`)
   const fail = Object.fromEntries(Object.values(CREATE).flatMap((c) => [[c.split, 'after'], [c.tab, 'after']]))
-  const sp = direct('herdr-app', ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `touch ${ran('split')}; sleep 30`])], fail)
-  const tb = direct('herdr-app', ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', tmp, '--argv', JSON.stringify(['sh', '-c', `touch ${ran('tab')}; sleep 30`]), '--focus', 'false'], fail)
+  const sp = direct('herdr-app', ['do', 'pane.split', '--pane', 'P1', '--direction', 'down', '--argv', JSON.stringify(['sh', '-c', `touch ${shq(ran('split'))}; sleep 30`])], fail)
+  const tb = direct('herdr-app', ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', tmp, '--argv', JSON.stringify(['sh', '-c', `touch ${shq(ran('tab'))}; sleep 30`]), '--focus', 'false'], fail)
   const hs = direct('herdr', ['pane', 'split', 'P1', '--direction', 'right'], fail)
   const ht = direct('herdr', ['tab', 'create', '--workspace', 'S1', '--label', 'y'], fail)
   const started = waitFor(() => fs.existsSync(ran('split')) && fs.existsSync(ran('tab')))

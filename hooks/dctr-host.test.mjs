@@ -58,6 +58,7 @@ test('hcArgv: a cwd with a space is cd\'d into quoted before the command, no cwd
 test('clause 2s: hostFor picks herdr-core for the HC_TERMINAL_ID terminal with leaked HERDR_*, the herdr TUI for a TUI pane and for an empty environment', () => {
   assert.equal(hostFor(HOST_ENV.hc).name, 'herdr-core')
   assert.equal(hostFor(HOST_ENV.herdr).name, 'herdr')
+  assert.equal(hostFor({ TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' }).name, 'herdr')
   assert.equal(hostFor({}).name, 'herdr')
 })
 
