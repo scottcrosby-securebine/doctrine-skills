@@ -63,7 +63,7 @@ export const LK = {
 }
 export const viaLink = (l) => ({ ...ENV, resolve: (p) => (p === l.from ? l.to : p) })
 
-// Round 2 (F-A to F-D): the forms seen in real seat captures and records, each beside its twin. G1 to G7 are those
+// Round 2 (F-A to F-D): the forms seen in real seat captures and records, most beside a twin. G1 to G7 are those
 // forms as written; the escapes are literal backslash-n and backslash-t in the command, as printf and echo -e read them.
 export const RT = '.doctrine/records/truncate.md'
 export const G = {
