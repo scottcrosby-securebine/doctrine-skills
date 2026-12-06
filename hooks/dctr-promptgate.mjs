@@ -39,7 +39,8 @@ const block = (reason) => JSON.stringify({ decision: 'block', reason })
 export async function gate(raw, env) {
   try {
     const payload = JSON.parse(raw)
-    const { promptGate, herdrPane } = await import('./dctr-lib.mjs')
+    const { promptGate } = await import('./dctr-pauses.mjs')
+    const { herdrPane } = await import('./dctr-naming.mjs')
     const { restoreFile, gatedFile, writeMarker } = await import('./dctr-state.mjs')
     const pane = herdrPane(env)
     let restored = null
