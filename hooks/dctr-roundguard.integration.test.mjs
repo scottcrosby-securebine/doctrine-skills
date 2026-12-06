@@ -8,7 +8,9 @@
 // record dirs go under one dir this file makes under the home dir (outside every tmp dir), the rest under one it
 // makes under os.tmpdir(), and it removes both; the fixture files and links outside any test are made when the file
 // loads, the rest in the test whose case reads them. hooks/dctr-roundguard.test.mjs tests the decisions in process.
-// Each title starts with the old selftest's clause id and names the fixtures its test runs (the case each belongs to)
+// 2p and 2q are new, the selftest having no case for either: the latch keys a refusal by its record, and a latch that
+// parses to something other than an array allows the call. Each title starts with the old selftest's clause id (2p and
+// 2q their own) and names the fixtures its test runs (the case each belongs to)
 // and the answer it asserts for them, nothing beyond those inputs. Every module-scope table, emptied, trips a test.
 // Needs bash.
 
@@ -40,7 +42,7 @@ fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const scratchTmp = path.join(tmp, 't'); fs.mkdirSync(scratchTmp)
 // Clause 2's fixtures, in two tables 3n checks every key of. C holds what the hook is handed: append(record, n) writes
 // round n's line into a record and appendToken also runs the publish; garbage, empty and nullInput are payloads it
-// cannot read; latchGarbage a latch it cannot parse. D holds each file, link and dir the hook reads, by path, assigned
+// cannot read; latchGarbage a latch it cannot parse, latchObject one that parses to an object, not an array. D holds each file, link and dir the hook reads, by path, assigned
 // where it is built below.
 const C = {
   append: (record, n) => `echo '${LINE(n)}' >> ${record}`,
@@ -49,6 +51,7 @@ const C = {
   empty: '',
   nullInput: { session_id: 's5', tool_name: 'Bash', tool_input: null },
   latchGarbage: '{not json',
+  latchObject: '{"round":3}',
 }
 // Every file, link and dir the cases below hand the hook is registered in D as it is built, and 3h and 3i prove each
 // one by reading the disk. The other literals in clause 2 are where a fixture is judged, not fixtures: the environment
@@ -254,7 +257,20 @@ test('2o: with CLAUDE_PLUGIN_ROOT longRoot, C.append of round 3 into rec prints 
   denied(longPipe, `node ${longRoot}/hooks/dctr-token.mjs`)
 })
 
-test('2h: across every run of 2a to 2o the tripwire herdr on PATH was called zero times', () => {
+test('2p: in session s10, C.append of round 3 into rec is denied, and then C.append of round 3 into recOther (another record, no gate) is denied too', () => {
+  const recOther = D.recOther = path.join(durable, 'ro.md'); fs.writeFileSync(recOther, '# r\n')
+  const first = run(pay('s10', C.append(rec, 3))), other = run(pay('s10', C.append(recOther, 3)))
+  denied(first, 'round 3')
+  denied(other, 'round 3')
+})
+
+test('2q: C.append of round 3 into rec in session s11, its latch objLatch holding C.latchObject, is allowed', () => {
+  D.objLatch = path.join(scratchTmp, 'dctr-s11', 'roundguard.json')
+  fs.mkdirSync(path.dirname(D.objLatch), { recursive: true }); fs.writeFileSync(D.objLatch, C.latchObject)
+  allowed(run(pay('s11', C.append(rec, 3))), 'latch an object')
+})
+
+test('2h: across every run of 2a to 2q the tripwire herdr on PATH was called zero times', () => {
   assert.ok(!fs.existsSync(tripwire), 'the tripwire herdr ran')
 })
 
@@ -276,7 +292,7 @@ test('3c: without the guard: D.rec names no gate-shaped path under a tmp dir', (
   assert.ok(!/(\/tmp|\/var\/tmpx)\/\S*\.(out|output)\b/.test(fs.readFileSync(prove('D', 'rec'), 'utf8')))
 })
 
-test('3h: without the guard: durable and the home dir lie outside every tmp dir, D.rec names ~/gates/g.out, D.recTmp a gate under TMPDIR (inside this file\'s tmp dir), D.notDir is a file, D.badLatch is C.latchGarbage and not JSON, D.roDir has mode 0500, C.garbage and C.latchGarbage do not parse, C.empty is empty and C.nullInput has a null tool_input', () => {
+test('3h: without the guard: durable and the home dir lie outside every tmp dir, D.rec names ~/gates/g.out, D.recTmp a gate under TMPDIR (inside this file\'s tmp dir), D.notDir is a file, D.badLatch is C.latchGarbage and not JSON, D.objLatch is C.latchObject and parses to a non-array, D.recOther names no gate, D.roDir has mode 0500, C.garbage and C.latchGarbage do not parse, C.empty is empty and C.nullInput has a null tool_input', () => {
   // Clause 2's disk fixtures (D), read here with lstat, readlink, readFileSync and the kernel's realpath, never through
   // the hook.
   const text = (k) => fs.readFileSync(prove('D', k), 'utf8')
@@ -291,6 +307,9 @@ test('3h: without the guard: durable and the home dir lie outside every tmp dir,
   assert.equal(fs.statSync(prove('D', 'roDir')).mode & 0o777, 0o500)
   for (const k of ['garbage', 'latchGarbage']) assert.throws(() => JSON.parse(prove('C', k)), k)
   assert.equal(text('badLatch'), C.latchGarbage)
+  assert.equal(text('objLatch'), prove('C', 'latchObject'))
+  assert.equal(Array.isArray(JSON.parse(C.latchObject)), false)
+  assert.equal(text('recOther'), '# r\n')
   assert.equal(prove('C', 'empty'), '')
   assert.equal(prove('C', 'nullInput').tool_input, null)
 })
