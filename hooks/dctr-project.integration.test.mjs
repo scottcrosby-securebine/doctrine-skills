@@ -2,9 +2,11 @@
 // fixture trees written under a temp directory this file makes and removes, run through a symlinked hooks directory,
 // with no arguments and with malformed ones; statusFor in process beside the status the CLI prints for the same tree;
 // status piped from a 30,000-epic roster; status contained, in herdr-core with leaked HERDR_* variables, and inside
-// herdr against an empty snapshot reply; board on a git repo (git check-ignore on the file it writes) with its
-// refusals; and status reading seats and codex jobs for the Tracks root through a herdr stub. herdr, gh and curl on
-// PATH are tripwires that record a call. The pure exports are tested in dctr-project.test.mjs.
+// herdr against an empty snapshot reply; board on a git repo (git check-ignore on the file it writes), and its
+// refusals on fixture trees beside that repo; and status reading seats and codex jobs for the Tracks root through a
+// herdr stub. herdr, gh and curl on PATH are tripwires that record a call; the Tracks run alone puts a herdr stub on
+// PATH in their place. The pure exports, and statusFor's throw on an unreadable project, are tested in
+// dctr-project.test.mjs.
 //
 // Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails to spawn throws its
 // error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
@@ -280,6 +282,7 @@ test('CLI via a symlink (ORC7-1): node on dctr-project.mjs through a symlinked h
   const projLink = path.join(tmp, 'linked-hooks'); fs.symlinkSync(import.meta.dirname, projLink)
   assert.ok(fs.lstatSync(projLink).isSymbolicLink())
   const rLink = spawn('node', [path.join(projLink, 'dctr-project.mjs')])
+  assert.ok(fs.lstatSync(projLink).isSymbolicLink(), 'the link is still a symlink after the run')
   assert.equal(rLink.status, 2, rLink.stderr)
   assert.ok(rLink.stderr.includes('usage: node dctr-project.mjs check|status|board'))
   assert.equal(rLink.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
@@ -289,6 +292,7 @@ test('CLI check: the good tree exits 0 and prints nothing on stdout', () => {
   const rGood = cli('check', good)
   assert.equal(rGood.status, 0, rGood.stdout + rGood.stderr)
   assert.equal(rGood.stdout.trim(), '')
+  assert.equal(rGood.stdout, '')
 })
 
 test('CLI check: a tree whose Current epic is E9 exits 1 printing the one finding as <path>:<line>: <rule>: <message>', () => {
@@ -324,14 +328,15 @@ test('CLI status on the good tree exits 0 listing p3 (last state Open) and not p
   assert.ok(st.includes('  docs/records/p3.md: state: Open'))
   assert.ok(!st.some((l) => l.includes('p1.md')))
   assert.ok(!st.some((l) => l.includes('gate1.out') || l.includes('gate2.out') || /^gates\b/.test(l)))
-  // HERDR_ENV unset prints live seats unknown; a HOME with no codex state dir prints codex jobs unknown.
+  // HERDR_ENV empty prints live seats unknown; a HOME with no codex state dir prints codex jobs unknown.
   assert.ok(st.includes('live seats: unknown') && st.includes('codex jobs: unknown'))
   assert.equal(rStatus.stdout, [...STATUS_HEAD, `${RECORDS_LABEL}:`, '  docs/records/p3.md: state: Open', 'obsolete returns:', OBS_Y0, 'live seats: unknown', 'codex jobs: unknown', ''].join('\n'))
 })
 
-test('CLI status [3: the environment has no codex state dir under HOME and HERDR_ENV is not 1]', () => {
+test('CLI status [3: the environment has no codex state dir under HOME and HERDR_ENV is the empty string]', () => {
   assert.ok(!fs.existsSync(path.join(home, '.claude', 'plugins', 'data', 'codex-openai-codex', 'state')))
   assert.notEqual(env.HERDR_ENV, '1')
+  assert.equal(env.HERDR_ENV, '')
 })
 
 test('CLI status lists a record an epic Members line names two levels below Records, and not an unnamed wrapped record beside it', () => {
@@ -346,7 +351,7 @@ test('CLI status [3: that record sits two levels below Records and only the Memb
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
 })
 
-test('CLI status: the runs since the file started, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+test('CLI status: the runs since the file started, HERDR_ENV empty, called the tripwire herdr zero times', () => {
   assert.ok(!fs.existsSync(trip('herdr')))
 })
 
@@ -375,9 +380,6 @@ test('statusFor S-A [3: the good tree prints an open record and live seats: unkn
 const UNREADABLE_TREES = [['no docs/PROJECT.md', empty, 'ENOENT'], ['a docs/PROJECT.md that is a directory', unreadable, 'EISDIR']]
 for (const [name, root, code] of rows(UNREADABLE_TREES)) {
   const want = `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`
-  test(`statusFor S-A [1: ${name} throws an Error whose message is the one line naming ${code}]`, () => {
-    assert.throws(() => asCli(root), (e) => e instanceof Error && e.message === want)
-  })
   test(`statusFor S-A [1: CLI status on ${name} exits 2, prints that line alone on stderr and nothing on stdout]`, () => {
     const printed = cli('status', root)
     assert.equal(printed.status, 2)
@@ -388,7 +390,7 @@ for (const [name, root, code] of rows(UNREADABLE_TREES)) {
 test('statusFor S-A [3: one tree has no docs/PROJECT.md and the other holds a directory there]', () => {
   assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && fs.statSync(path.join(unreadable, PROJECT_PATH)).isDirectory())
 })
-test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV empty, called the tripwire herdr zero times', () => {
   assert.ok(!fs.existsSync(trip('herdr')))
 })
 
@@ -396,10 +398,11 @@ test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV unset, call
 const big = path.join(tmp, 'big-roster'), ROWS = 30000
 writeTree(big, { [PROJECT_PATH]: `# Project: big\nState: Ruled\nCurrent epic: E1\nCertification target: none\nRecords: none\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n${Array.from({ length: ROWS }, (_, i) => `| E${i + 1} | T | docs/epics/E${i + 1}.md |`).join('\n')}\n` })
 test('statusFor S-A: CLI status piped from a 30,000-epic roster exits 0 and prints every byte statusFor returns, newline included', () => {
-  const want = Buffer.byteLength(`${asCli(big).join('\n')}\n`)
+  const wantText = Buffer.from(`${asCli(big).join('\n')}\n`)
   const piped = spawn('node', [script, 'status', big], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 })
   assert.equal(piped.status, 0)
-  assert.equal(piped.stdout.length, want)
+  assert.equal(piped.stdout.length, wantText.length)
+  assert.ok(piped.stdout.equals(wantText), 'the piped bytes differ from statusFor\'s lines joined with a final newline')
 })
 test('statusFor S-A [3: that roster has 30,000 rows, and the output it should print is several pipe buffers long]', () => {
   assert.equal((fs.readFileSync(path.join(big, PROJECT_PATH), 'utf8').match(/^\| E\d+ \| T \|/gm) ?? []).length, ROWS)
@@ -443,7 +446,12 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+/** A file's text, or '' where it does not exist: for the board file, which a refusal must not create. */
+const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch (e) { if (e.code === 'ENOENT') return ''; throw e } }
+/** A fixture file's text for a proof: any failed read throws, so a proof never passes on a file it could not read. */
+const text = (f) => fs.readFileSync(f, 'utf8')
+/** Every path under a tree, sorted: what a run that writes nothing leaves unchanged. */
+const listing = (root) => fs.readdirSync(root, { recursive: true }).map(String).sort()
 /** Every board.md under a tree. */
 const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
 const refuseTree = (name, edits, prep) => { const d = path.join(tmp, `board-${name}`); writeTree(d, mutate(edits, BOARD)); prep?.(d); return d }
@@ -480,7 +488,7 @@ test('board E15-D18 [2]: git check-ignore exits 0 on the written board.md, Recor
   assert.equal(ci(`${REC}/board.md`), 0)
 })
 test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path]', () => {
-  assert.ok(fs.existsSync(path.join(bt, '.git')) && read(path.join(bt, '.git/info/exclude')).split('\n').includes(`${REC}/`))
+  assert.ok(fs.existsSync(path.join(bt, '.git')) && text(path.join(bt, '.git/info/exclude')).split('\n').includes(`${REC}/`))
 })
 
 test('board E15-D18 control [1]: the same file written at the repo root, outside Records, is not ignored: git check-ignore exits 1', () => {
@@ -510,14 +518,15 @@ test('board E15-D16 control [1] and [1]: a third - phase added after the board w
 // Refusals: each writes nothing anywhere under the tree.
 const noneDir = refuseTree('records-none', [[P, `Records: ${REC}`, 'Records: none']], (d) => fs.mkdirSync(path.join(d, 'none')))
 test('board B1 refusal: Records none [1]: board exits 1 naming Records and writes no board.md', () => {
-  const r = cli('board', noneDir)
+  const before = listing(noneDir), r = cli('board', noneDir)
+  assert.deepStrictEqual(listing(noneDir), before)
   assert.equal(r.status, 1)
   assert.ok(/Records/.test(r.stderr))
   assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is none\n')
   assert.deepStrictEqual(boards(noneDir), [])
 })
 test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
-  assert.ok(/^Records: none$/m.test(read(path.join(noneDir, P))) && fs.statSync(path.join(noneDir, 'none')).isDirectory())
+  assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && fs.statSync(path.join(noneDir, 'none')).isDirectory())
 })
 
 // Records absent or empty: [name, the line replacing Records, a test the fixture's project text passes].
@@ -525,14 +534,15 @@ const RECORDS_GONE = [['absent', '', (t) => !/^Records:/m.test(t)], ['empty', 'R
 for (const [name, edit, shape] of rows(RECORDS_GONE)) {
   const d = refuseTree(`records-${name}`, [[P, `Records: ${REC}\n`, edit]])
   test(`board B1 refusal: Records ${name} [1]: board exits 1 naming Records and writes no board.md`, () => {
-    const r = cli('board', d)
+    const before = listing(d), r = cli('board', d)
+    assert.deepStrictEqual(listing(d), before)
     assert.equal(r.status, 1)
     assert.ok(/Records/.test(r.stderr))
     assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is absent or empty\n')
     assert.deepStrictEqual(boards(d), [])
   })
   test(`board B1 refusal: Records ${name} [3: the fixture project has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}]`, () => {
-    assert.ok(shape(read(path.join(d, P))))
+    assert.ok(shape(text(path.join(d, P))))
   })
 }
 
@@ -541,28 +551,35 @@ const EPIC_REFUSALS = [['no-epic', 'Current epic: none', 'no current epic: Curre
 for (const [name, edit, why] of rows(EPIC_REFUSALS)) {
   const d = refuseTree(name, [[P, 'Current epic: E5', edit]])
   test(`board B2 refusal: CLI ${edit} [1]: board exits 1 printing exactly the one refused line (${why}) and writes no board.md`, () => {
-    const r = cli('board', d)
+    const before = listing(d), r = cli('board', d)
+    assert.deepStrictEqual(listing(d), before)
     assert.equal(r.status, 1)
     assert.equal(r.stderr, `dctr-project: board refused, nothing written: ${why}\n`)
     assert.deepStrictEqual(boards(d), [])
   })
 }
 
-test('board B1: malformed arguments exit 2 with the usage line naming board: two roots, a flag, and a tree with no PROJECT.md', () => {
-  assert.equal(cli('board', bt, bt).status, 2)
+test('board B1: the malformed argument lists board with two roots and board --x exit 2 printing the usage line naming board, and board on a tree with no PROJECT.md exits 2 printing the cannot-read line', () => {
+  const two = cli('board', bt, bt)
+  assert.equal(two.status, 2)
+  assert.equal(two.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
   const flag = cli('board', '--x')
   assert.equal(flag.status, 2)
   assert.ok(flag.stderr.includes('check|status|board'))
-  assert.equal(cli('board', empty).status, 2)
+  assert.equal(flag.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
+  const none = cli('board', empty)
+  assert.equal(none.status, 2)
+  assert.equal(none.stderr, `dctr-project: cannot read docs/PROJECT.md under ${empty} (ENOENT)\n`)
 })
 
-test('board B1: every board and status run since the board tests cleared it, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+test('board B1: every board and status run since the board tests cleared it, HERDR_ENV empty, called the tripwire herdr zero times', () => {
   assert.ok(!fs.existsSync(trip('herdr')))
 })
 
 const misTree = path.join(tmp, 'board-mishead'); writeTree(misTree, MISHEAD)
 test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: board exits 1 naming why (does not resolve) and writes no board.md', () => {
-  const r = cli('board', misTree)
+  const before = listing(misTree), r = cli('board', misTree)
+  assert.deepStrictEqual(listing(misTree), before)
   assert.equal(r.status, 1)
   assert.equal(r.stderr, 'dctr-project: board refused, nothing written: current epic E5 does not resolve to a readable roster record headed Epic E5\n')
   assert.deepStrictEqual(boards(misTree), [])
@@ -570,13 +587,14 @@ test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: b
 
 const noDir = path.join(tmp, 'board-no-records-dir'); writeTree(noDir, mutate([[P, `Records: ${REC}`, 'Records: .doctrine/missing']], BOARD))
 test('board B1 [1]: a Records directory that does not exist exits 1 with exactly the one cannot-write line (ENOENT), never a stack trace, and writes nothing', () => {
-  const r = cli('board', noDir)
+  const before = listing(noDir), r = cli('board', noDir)
+  assert.deepStrictEqual(listing(noDir), before)
   assert.equal(r.status, 1)
   assert.equal(r.stderr, `dctr-project: cannot write ${path.join(noDir, '.doctrine/missing/board.md')} (ENOENT)\n`)
   assert.deepStrictEqual(boards(noDir), [])
 })
 test('board B1 [3: that tree names Records .doctrine/missing, which does not exist]', () => {
-  assert.ok(/^Records: \.doctrine\/missing$/m.test(read(path.join(noDir, P))) && !fs.existsSync(path.join(noDir, '.doctrine/missing')))
+  assert.ok(/^Records: \.doctrine\/missing$/m.test(text(path.join(noDir, P))) && !fs.existsSync(path.join(noDir, '.doctrine/missing')))
 })
 
 test('board B2 refusal: CLI [1]: on the Current epic: none tree the refusal is exactly the one refused line on stderr, never a stack trace', () => {
@@ -590,6 +608,7 @@ test('board E15-D16 [1]: board with no root argument, run from the repo, exits 0
   assert.ok(fs.existsSync(path.join(cwdTree, P)))
   assert.deepStrictEqual(boards(cwdTree), [])
   const r = spawn('node', [script, 'board'], { cwd: cwdTree })
+  assert.ok(fs.existsSync(path.join(cwdTree, P)), 'the project file is still there after the run')
   assert.equal(r.status, 0, r.stderr)
   const text = read(path.join(cwdTree, REC, 'board.md'))
   assert.ok(/^\| lane-a \|/m.test(text) && /^\| lane-b \|/m.test(text))
@@ -615,13 +634,18 @@ test('board B1 [1]: inside herdr (HERDR_ENV=1, pane and workspace set, not conta
 // A refusal leaves an existing board byte-identical, and calls no herdr inside herdr.
 const keepTree = refuseTree('keep', [[P, 'Current epic: E5', 'Current epic: none']], (d) => fs.writeFileSync(path.join(d, REC, 'board.md'), 'KEEP THIS BOARD\n'))
 test('board B1 refusal: an existing board [3: before the run the tree holds that board and says Current epic: none]', () => {
-  assert.equal(read(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
-  assert.ok(/^Current epic: none$/m.test(read(path.join(keepTree, P))))
+  assert.equal(text(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
+  assert.ok(/^Current epic: none$/m.test(text(path.join(keepTree, P))))
 })
 test('board B1 refusal: an existing board [1]: a refusal (Current epic: none) exits 1 and leaves the existing board.md byte-identical', () => {
+  fs.rmSync(trip('herdr'), { force: true })
   const r = cli('board', keepTree)
   assert.equal(r.status, 1)
   assert.equal(read(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
+})
+test('board B1 refusal: an existing board [1]: after that refusal the project still says Current epic: none, and the run called the tripwire herdr zero times', () => {
+  assert.ok(/^Current epic: none$/m.test(text(path.join(keepTree, P))))
+  assert.ok(!fs.existsSync(trip('herdr')))
 })
 const hRefuse = refuseTree('herdr-refuse', [[P, 'Current epic: E5', 'Current epic: none']])
 test('board B1 refusal: inside herdr [1]: a refusal in the herdr env exits 1 and calls the tripwire herdr zero times', () => {
@@ -646,4 +670,8 @@ test('tracks [1]: CLI status on a tracking tree whose Tracks names the code root
   assert.ok(out.includes('  w1:pC idle in-code'), r.stdout + r.stderr)
   assert.ok(!out.some((l) => l.includes('w1:pT')))
   assert.ok(out.includes('  job-code queued'))
+})
+
+test('every run in this file with the tripwires on PATH, check, status and board alike, called the tripwire gh and the tripwire curl zero times', () => {
+  for (const name of ['gh', 'curl']) assert.ok(!fs.existsSync(trip(name)), `${name} was called`)
 })

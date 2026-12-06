@@ -1,14 +1,15 @@
 // node:test suite over hooks/dctr-project.mjs's exports in process: parseDoc, modelFrom, check and formatFinding on
 // fixture projects held as strings (the known-good projects, the per-rule broken variants, the counting table and the
 // lifecycle histories ported from dctr-project.history.selftest.mjs), statusLines with injected readers, boardRows
-// and boardText, and the readers readCodex, readRecords, memberRecords and trackedRoot over a temp directory this file
-// makes and removes. It spawns no process: the CLI, statusFor, the git board runs and every tripwire herdr run are in
-// dctr-project.integration.test.mjs.
+// and boardText, the readers readCodex, readRecords, memberRecords and trackedRoot over a temp directory this file
+// makes and removes, and statusFor's throw on a tree whose docs/PROJECT.md is missing or a directory, which it raises
+// before any reader runs. It spawns no process: the CLI, statusFor's lines beside the CLI's, the git board runs and
+// every tripwire herdr run are in dctr-project.integration.test.mjs.
 //
 // A check result is compared whole, as the full finding list, wherever the selftest it replaces looked for one finding
 // in it. Where that selftest caught a throw from the unit and failed on it (its lines2, tryRows, answer and try
-// wrappers), the port asserts doesNotThrow at that call, because not throwing was part of that clause; every other
-// unit call is bare, so a crash stays a crash. Fixture proofs ("[3: ...]") read the fixture text or the disk and call
+// wrappers), the port asserts doesNotThrow at that call alone, the fixture's model built outside it, because not
+// throwing was part of that clause; every other unit call is bare, so a crash stays a crash. Fixture proofs ("[3: ...]") read the fixture text or the disk and call
 // no export. Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it
 // asserts.
 
@@ -20,7 +21,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  parseDoc, modelFrom, check, formatFinding, statusLines, boardRows, boardText, readCodex, readRecords, memberRecords,
+  parseDoc, modelFrom, check, formatFinding, statusLines, statusFor, boardRows, boardText, readCodex, readRecords, memberRecords,
   trackedRoot, PROJECT_PATH, RECORDS_LABEL,
 } from './dctr-project.mjs'
 
@@ -306,9 +307,10 @@ test('T-parse 4: parseDoc on the known-good project file returns entries R1 and 
   assert.deepStrictEqual(p.phases, [])
 })
 
-test('T-parse 4 [3: lines 53, 59 and 65 of the fixture are the R1, R2 and X1 headings and line 71 the ES3 result]', () => {
+test('T-parse 4 [3: lines 53, 59 and 65 of the fixture are the R1, R2 and X1 headings and lines 69 to 71 the ES1, ES2 and ES3 results, each exactly]', () => {
   const lines = GOOD['docs/PROJECT.md'].split('\n')
-  assert.deepStrictEqual([lines[52], lines[58], lines[64], lines[70]], ['### R1 ruling, 2026-09-01T10:00:00Z', '### R2 ruling, 2026-09-02T10:00:00Z', '### X1 return, 2026-09-10T10:00:00Z', '- ES3: PASS, evidence: docs/PROJECT.md:78'])
+  assert.deepStrictEqual([lines[52], lines[58], lines[64], lines[68], lines[69], lines[70]], ['### R1 ruling, 2026-09-01T10:00:00Z', '### R2 ruling, 2026-09-02T10:00:00Z', '### X1 return, 2026-09-10T10:00:00Z',
+    '- ES1: PASS, evidence: tests/export.test.mjs:12', '- ES2: PASS, evidence: tests/import.test.mjs:4', '- ES3: PASS, evidence: docs/PROJECT.md:78'])
 })
 
 test('T-parse 5: parseDoc on epic E1 returns its heading and phases p1 (with record path) and p2 (without), each with its line', () => {
@@ -458,7 +460,7 @@ const KNOWN_GOOD = [
     ['docs/epics/E2.md', '> replaced by v2\n', '> replaced by v2\n\n### R2 ruling, 2026-09-02T10:00:00Z\nKind: baseline\nItems: D2\nBy: owner\n> approved: the combined check is none.\n\n### Z9 return, 2026-09-03T10:00:00Z\nBaseline: R2\nSeat: reviewer-g\n- D2: PASS, evidence: tests/import.test.mjs:1\n']]),
     (f) => { const t = f['docs/epics/E2.md'], z9 = t.slice(t.indexOf('### Z9 return')); return !/^Certification target:/m.test(t) && /^Baseline: R2$/m.test(z9) && !/^Revision:/m.test(z9) && !/Combined check result:/.test(z9) && /### R2 ruling[^\n]*\nKind: baseline/.test(t) }],
   // All four of `counts`'s conditions have a fixture isolating them, so no implementation dropping any
-  // one of them passes this suite, and `T-counts` at the end of this file catches a narrowing of any
+  // one of them passes this suite, and `T-counts` below catches a narrowing of any
   // other shape. This one: the Revision is the current target and no
   // regression follows, and only the stale Baseline takes the return out of the rule's reach.
   ['a return obsolete by baseline alone, with no Combined check result line', mutate([[E1,
@@ -518,7 +520,10 @@ for (const [name, files, shape] of rows(KNOWN_GOOD)) {
 // Each case: the edits, the rule and a message fragment only that branch prints, the path the
 // finding must name, and a proof on the fixture TEXT (clause 3) that uses no checker code.
 const P = 'docs/PROJECT.md'
-const txt = (files, f) => files[f]
+/** A fixture file's text; a file the fixture lacks or cannot read throws, so a proof never passes on its absence. */
+const txt = (files, f) => { const t = files[f]; if (typeof t !== 'string') throw new Error(`the fixture has no readable ${f}`); return t }
+/** The text of one entry, from its heading to the next ### heading. */
+const entryOf = (t, heading) => { const i = t.indexOf(heading); if (i < 0) return ''; const j = t.indexOf('\n### ', i + heading.length); return t.slice(i, j < 0 ? undefined : j) }
 const LONG = 'R2' + 'a'.repeat(25)
 /** GOOD with one more ruling, R3, after the project return. */
 const addRuling = (body) => [[P, '- ES3: PASS, evidence: docs/PROJECT.md:78\n', `- ES3: PASS, evidence: docs/PROJECT.md:78\n\n### R3 ruling, 2026-09-11T10:00:00Z\n${body}By: owner\n> ruled\n`]]
@@ -531,25 +536,25 @@ const CASES = [
     defect: (f) => /^State: Unverified$/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Done with no baseline ruling', rule: 'evidence', frag: 'no baseline ruling', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', 'Kind: baseline', 'Kind: note']],
-    defect: (f) => !/^Kind: baseline$/m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^State: Done$/m.test(txt(f, 'docs/epics/E3.md')) && !/^Kind: baseline$/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Open or Done with no phase member', rule: 'evidence', frag: 'no phase member', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', '- phase p3: docs/records/p3.md', '- issue #40']],
-    defect: (f) => !/^- phase /m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^State: (Open|Done)$/m.test(txt(f, 'docs/epics/E3.md')) && /^## Members$/m.test(txt(f, 'docs/epics/E3.md')) && !/^- phase /m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Done with Combined check none (W1)', rule: 'evidence', frag: 'Combined check none', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', 'Combined check: node tests/import-all.mjs ; pass when it exits 0', 'Combined check: none']],
-    defect: (f) => /^Combined check: none$/m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^State: Done$/m.test(txt(f, 'docs/epics/E3.md')) && /^Combined check: none$/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Not started with Combined check absent (W1)', rule: 'evidence', frag: 'Combined check absent', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', 'State: Done', 'State: Not started'], ['docs/epics/E3.md', 'Combined check: node tests/import-all.mjs ; pass when it exits 0\n', '']],
-    defect: (f) => !/^Combined check:/m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^State: Not started$/m.test(txt(f, 'docs/epics/E3.md')) && !/^Combined check:/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Done whose only return is on a stale revision', rule: 'evidence', frag: 'counting return', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', 'Revision: 777bbb', 'Revision: 666ccc']],
     defect: (f) => /^Certification target: 777bbb$/m.test(txt(f, 'docs/epics/E3.md')) && /^Revision: 666ccc$/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Done whose return is on a superseded baseline', rule: 'evidence', frag: 'counting return', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', 'Baseline: R2', 'Baseline: R1']],
-    defect: (f) => (txt(f, 'docs/epics/E1.md').match(/^Baseline: R1$/gm) || []).length === 2 && /Kind: done-means-change/.test(txt(f, 'docs/epics/E1.md')) },
+    defect: (f) => (txt(f, 'docs/epics/E1.md').match(/^Baseline: R1$/gm) || []).length === 2 && /Kind: done-means-change/.test(txt(f, 'docs/epics/E1.md')) && !/^Baseline: (?!R1$)/m.test(txt(f, 'docs/epics/E1.md')) && /^State: Done$/m.test(txt(f, 'docs/epics/E1.md')) },
   { name: 'evidence — a regression after the return voids it (Done to Open)', rule: 'evidence', frag: 'counting return', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', '- D3: PASS, evidence: tests/import.test.mjs:4\n', '- D3: PASS, evidence: tests/import.test.mjs:4\n\n### G1 regression, 2026-09-09T10:00:00Z\nItem: D3\nFound by: project pass\n> v2 sample rejected\n']],
-    defect: (f) => { const t = txt(f, 'docs/epics/E3.md'); return t.indexOf('### G1 regression') > t.indexOf('### Z1 return') && /^Item: D3$/m.test(t) } },
+    defect: (f) => { const t = txt(f, 'docs/epics/E3.md'); return t.indexOf('### G1 regression') > t.indexOf('### Z1 return') && /^Item: D3$/m.test(t) && /^State: Done$/m.test(t) } },
   { name: 'evidence — a PASS with an empty evidence reference counts as UNVERIFIED', rule: 'evidence', frag: 'counting return', at: 'docs/epics/E3.md',
     edits: [['docs/epics/E3.md', '- D3: PASS, evidence: tests/import.test.mjs:4', '- D3: PASS, evidence:']],
     defect: (f) => /^- D3: PASS, evidence:$/m.test(txt(f, 'docs/epics/E3.md')) },
@@ -564,13 +569,13 @@ const CASES = [
     defect: (f) => { const t = txt(f, P); const s = t.slice(t.indexOf('## End state'), t.indexOf('## Parked')); return !/^### /m.test(s) } },
   { name: 'evidence — a project Ruled or Done with no baseline ruling', rule: 'evidence', frag: 'no baseline ruling', at: P,
     edits: [[P, 'Kind: baseline', 'Kind: note']],
-    defect: (f) => !/^Kind: baseline$/m.test(txt(f, P)) },
+    defect: (f) => /^State: (Ruled|Done)$/m.test(txt(f, P)) && !/^Kind: baseline$/m.test(txt(f, P)) },
   { name: 'evidence — a project Done while a roster epic is Open', rule: 'evidence', frag: 'not Done, Dropped or Superseded', at: P,
     edits: [['docs/epics/E1.md', 'State: Done', 'State: Open']],
     defect: (f) => /^State: Done$/m.test(txt(f, P)) && /^State: Open$/m.test(txt(f, 'docs/epics/E1.md')) },
   { name: 'evidence — a project Done without a PASS for every end-state item', rule: 'evidence', frag: 'counting project return', at: P,
     edits: [[P, '- ES3: PASS, evidence: docs/PROJECT.md:78', '- ES3: FAIL, evidence: docs/PROJECT.md:78']],
-    defect: (f) => /^- ES3: FAIL/m.test(txt(f, P)) },
+    defect: (f) => /^State: Done$/m.test(txt(f, P)) && /^- ES3: FAIL/m.test(entryOf(txt(f, P), '### X1 return')) && !/^- ES3: PASS/m.test(entryOf(txt(f, P), '### X1 return')) && !/^### X2 /m.test(txt(f, P)) },
   { name: 'roster — a Record path that does not resolve', rule: 'roster', frag: 'does not resolve', at: P,
     edits: [[P, '| E1 | Export | docs/epics/E1.md |', '| E1 | Export | docs/epics/missing.md |']],
     defect: (f) => /docs\/epics\/missing\.md/.test(txt(f, P)) && !('docs/epics/missing.md' in f) },
@@ -594,7 +599,7 @@ const CASES = [
     defect: (f) => /^State: Dropped$/m.test(txt(f, 'docs/epics/E2.md')) && /satisfy E2/.test(txt(f, P)) },
   { name: 'coverage — a Superseded satisfy epic whose successor is not Done (ER3)', rule: 'coverage', frag: 'successor chain does not end at a Done epic; the fix is a coverage ruling naming E3, the Open epic at the end of the chain, as this item\'s satisfy epic', at: P,
     edits: [['docs/epics/E3.md', 'State: Done', 'State: Open'], [P, 'State: Done\nCurrent', 'State: Ruled\nCurrent']],
-    defect: (f) => /^State: Superseded$/m.test(txt(f, 'docs/epics/E2.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Open$/m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^State: Superseded$/m.test(txt(f, 'docs/epics/E2.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Open$/m.test(txt(f, 'docs/epics/E3.md')) && /^- Coverage: satisfy E2; contribute E1$/m.test(txt(f, P)) },
   { name: 'coverage — a Superseded chain that loops never reaches Done', rule: 'coverage', frag: 'it loops back to E2, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it', at: P,
     edits: [['docs/epics/E3.md', 'State: Done', 'State: Superseded'], ['docs/epics/E3.md', 'Kind: baseline', 'Kind: supersede\nSuccessor: E2'], [P, 'State: Done\nCurrent', 'State: Proposed\nCurrent']],
     defect: (f) => /^Successor: E2$/m.test(txt(f, 'docs/epics/E3.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')) },
@@ -609,7 +614,7 @@ const CASES = [
     defect: (f) => (txt(f, 'docs/epics/E1.md').match(/p1: /g) || []).length >= 2 && /- Coverage: p1: satisfy, p1: preserve/.test(txt(f, 'docs/epics/E1.md')) },
   { name: 'item — an item missing one of the seven fields', rule: 'item', frag: 'missing Control', at: P,
     edits: [[P, '- Control: an empty corpus makes the check fail\n', '']],
-    defect: (f) => { const t = txt(f, P); const s = t.slice(t.indexOf('### ES1'), t.indexOf('### ES2')); return !/^- Control:/m.test(s) } },
+    defect: (f) => { const t = txt(f, P); const s = entryOf(t, '\n### ES1\n'); return /^### ES1$/m.test(t) && /^### ES2$/m.test(t) && s.length > 0 && !/^- Control:/m.test(s) } },
   { name: 'item — a Type outside T1 to T4', rule: 'item', frag: 'Type', at: P,
     edits: [[P, '- Type: T4', '- Type: T5']],
     defect: (f) => /^- Type: T5$/m.test(txt(f, P)) },
@@ -657,19 +662,19 @@ const CASES = [
   // return that did not pass it.
   { name: 'entry — an epic return with no Combined check result line', rule: 'entry', frag: 'return Y1 has no Combined check result line', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n']],
-    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = t.slice(t.indexOf('### Y1 return')); return y1.length > 0 && !/^Combined check result:/m.test(y1) && /^- D1: PASS/m.test(y1) } },
+    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = entryOf(t, '### Y1 return'); return y1.length > 0 && !/^Combined check result:/m.test(y1) && /^- D1: PASS/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) && /^Baseline: R2$/m.test(y1) && !/ regression,/.test(t) } },
   { name: 'entry — an epic return whose Combined check result is outside PASS, FAIL, UNVERIFIED', rule: 'entry', frag: 'Combined check result is "PASSED"', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS,', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASSED,']],
     defect: (f) => /^Combined check result: PASSED, evidence: \S/m.test(txt(f, 'docs/epics/E1.md')) },
   { name: 'evidence — a Done epic whose counting return did not pass the combined check', rule: 'evidence', frag: 'has Combined check result FAIL, not PASS', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS,', 'Revision: def456\nSeat: reviewer-b\nCombined check result: FAIL,']],
-    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'); return /^State: Done$/m.test(t) && /^Certification target: def456$/m.test(t) && /^Combined check result: FAIL, evidence: \S/m.test(t) && /^- D1: PASS/m.test(t) } },
+    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = entryOf(t, '### Y1 return'); return /^State: Done$/m.test(t) && /^Certification target: def456$/m.test(t) && /^Combined check result: FAIL, evidence: \S/m.test(y1) && /^- D1: PASS/m.test(y1) && /^Revision: def456$/m.test(y1) && /^Baseline: R2$/m.test(y1) && !/ regression,/.test(t) } },
   // A LIVE pass, on an epic that is not Done: the missing-line and bad-result cases above both sat on
   // a Done epic, so a validator narrowed to Done epics passed every one of them.
   { name: 'entry — an OPEN epic\'s counting return with no Combined check result line', rule: 'entry', frag: 'return Y1 has no Combined check result line', at: 'docs/epics/E1.md',
     edits: [[P, 'State: Done', 'State: Ruled'], ['docs/epics/E1.md', 'State: Done', 'State: Open'],
       ['docs/epics/E1.md', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n']],
-    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/^Combined check result:/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) } },
+    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = entryOf(t, '### Y1 return'); return /^State: Open$/m.test(t) && y1.length > 0 && !/^Combined check result:/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) && /^Baseline: R2$/m.test(y1) && !/ regression,/.test(t) } },
   { name: 'reference — a note ruling whose Items name an item its file does not define', rule: 'reference', frag: 'note ruling R5 Items names "D9"', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', '### R3 ruling, 2026-09-04T11:00:00Z', '### R5 ruling, 2026-09-04T10:30:00Z\nKind: note\nItems: D9\nBy: owner\n> a finding ruled closed\n\n### R3 ruling, 2026-09-04T11:00:00Z']],
     defect: (f) => /Kind: note\nItems: D9\n/.test(txt(f, 'docs/epics/E1.md')) && !/^### D9$/m.test(txt(f, 'docs/epics/E1.md')) },
@@ -764,7 +769,7 @@ const CASES = [
     defect: (f) => /^ {2}- D3: FAIL, evidence: x$/m.test(txt(f, E3)) },
   { name: 'entry — two results for one item in one return', rule: 'entry', frag: 'return X1 gives ES3 more than one result', at: P,
     edits: [[P, '- ES3: PASS, evidence: docs/PROJECT.md:78\n', '- ES3: PASS, evidence: docs/PROJECT.md:78\n- ES3: FAIL, evidence: fail:1\n']],
-    defect: (f) => (txt(f, P).slice(txt(f, P).indexOf('### X1 return')).match(/^- ES3: /gm) || []).length === 2 },
+    defect: (f) => (entryOf(txt(f, P), '### X1 return').match(/^- ES3: /gm) || []).length === 2 },
   { name: 'coverage — a Coverage giving both a satisfy epic and a project-level ruling', rule: 'coverage', frag: 'project-level stands alone', at: P,
     edits: [[P, '- Coverage: project-level R2', '- Coverage: satisfy E3; project-level R2']],
     defect: (f) => /^- Coverage: satisfy E3; project-level R2$/m.test(txt(f, P)) },
@@ -782,13 +787,13 @@ const CASES = [
     defect: (f) => /Kind: impact\nItems:\n/.test(txt(f, E1)) },
   // Repairs of 2026-09-13, sixth round (DP1, DP2, DP17): each adds one ruling or changes one line of GOOD.
   { name: 'reference — a destination ruling with no Issues', rule: 'reference', frag: 'destination ruling R3 has no Issues', at: P,
-    edits: addRuling('Kind: destination\nTo: member E1\n'), defect: (f) => /Kind: destination\nTo: member E1\nBy:/.test(txt(f, P)) },
+    edits: addRuling('Kind: destination\nTo: member E1\n'), defect: (f) => /### R3 ruling[^\n]*\nKind: destination\nTo: member E1\nBy:/.test(txt(f, P)) },
   { name: 'reference — a destination ruling with no To', rule: 'reference', frag: 'destination ruling R3 has no To', at: P,
-    edits: addRuling('Kind: destination\nIssues: #12\n'), defect: (f) => /Kind: destination\nIssues: #12\nBy:/.test(txt(f, P)) },
+    edits: addRuling('Kind: destination\nIssues: #12\n'), defect: (f) => /### R3 ruling[^\n]*\nKind: destination\nIssues: #12\nBy:/.test(txt(f, P)) },
   { name: 'reference — a cutover ruling with no Edit', rule: 'reference', frag: 'cutover ruling R3 has no Edit', at: P,
-    edits: addRuling('Kind: cutover\n'), defect: (f) => /Kind: cutover\nBy:/.test(txt(f, P)) },
+    edits: addRuling('Kind: cutover\n'), defect: (f) => /### R3 ruling[^\n]*\nKind: cutover\nBy:/.test(txt(f, P)) },
   { name: 'reference — a scope ruling with no Entries', rule: 'reference', frag: 'scope ruling R3 has no Entries', at: P,
-    edits: addRuling('Kind: scope\n'), defect: (f) => /Kind: scope\nBy:/.test(txt(f, P)) },
+    edits: addRuling('Kind: scope\n'), defect: (f) => /### R3 ruling[^\n]*\nKind: scope\nBy:/.test(txt(f, P)) },
   { name: 'issues — a destination ruling naming an issue that is not a row in Open issues', rule: 'issues', frag: 'destination ruling R3 names #99, which is not a row', at: P,
     edits: addRuling('Kind: destination\nIssues: #99\nTo: out of scope\n'), defect: (f) => /^Issues: #99$/m.test(txt(f, P)) && !/^\| #99 \|/m.test(txt(f, P)) },
   { name: 'issues — a destination ruling whose To is not the Destination its row carries', rule: 'issues', frag: 'destination ruling R3 gives #13 To "member E1"', at: P,
@@ -1181,6 +1186,8 @@ test('formatFinding writes a finding as <path>:<line>: <rule>: <message>', () =>
 
 // ---------------------------------------------------------------- status lines of the known-good project
 
+/** statusLines over the files' model, asserting only that call does not throw: the model is built before it. */
+const linesNoThrow = (files, readers) => { const m = build(files); return noThrow(() => statusLines(m, readers)) }
 const OBS_Y0 = (e1 = 'E1') => `  docs/epics/${e1}.md Y0: obsolete (baseline R1, revision 000aaa)`
 /** The lines statusLines prints for GOOD before the records block: E1 may be renamed, its state and the result of ES3 changed. */
 const STATUS_HEAD = ({ e1 = 'E1', s1 = 'Done', s2 = 'Superseded', es3 = 'PASS' } = {}) => [
@@ -1203,9 +1210,9 @@ for (const to of rows(RENAMES)) {
   })
   test(`id: epic E1 renamed ${to} [1/2: check returns no finding, and statusLines with null readers prints ${to} Done in the roster and for ES1, neither throwing]`, () => {
     const files = renameE1(to)
-    const found = noThrow(() => run(files))
+    const model = build(files), found = noThrow(() => check(model, existsIn(files)))
     assert.deepStrictEqual(found, [])
-    const lines = noThrow(() => statusLines(build(files), { records: () => null, seats: () => null, codex: () => null }))
+    const lines = linesNoThrow(files, { records: () => null, seats: () => null, codex: () => null })
     assert.ok(lines.includes(`  ${to} Done`))
     assert.ok(lines.includes(`  ES1: satisfy ${to} Done`))
     assert.deepStrictEqual(lines, [...STATUS_HEAD({ e1: to }), ...ALL_UNKNOWN(to)])
@@ -1254,7 +1261,7 @@ test('T-status 3: RECORDS_LABEL names the three searched places', () => {
 })
 
 test('T-status 6: statusLines with the records and codex readers throwing and the seats reader returning null prints unknown for all three and no (none), not throwing', () => {
-  const down = noThrow(() => statusLines(build(GOOD), FAILING))
+  const down = linesNoThrow(GOOD, FAILING)
   for (const l of ['open records: unknown', 'live seats: unknown', 'codex jobs: unknown']) assert.ok(down.includes(l), l)
   assert.ok(!down.some((l) => /\(none\)/.test(l) && /seats|codex|records|gates/.test(l)))
   assert.deepStrictEqual(down, [...STATUS_HEAD(), ...ALL_UNKNOWN()])
@@ -1267,7 +1274,7 @@ test('T-status 6 [3: FAILING\'s records and codex readers throw and its seats re
 })
 
 test('T-status 6b: statusLines with readers answering empty lists prints (none) for seats and jobs and the searched-paths row for open records, not unknown', () => {
-  const nothing = noThrow(() => statusLines(build(GOOD), { records: () => ({ open: [], unknown: [] }), seats: () => [], codex: () => [] }))
+  const nothing = linesNoThrow(GOOD, { records: () => ({ open: [], unknown: [] }), seats: () => [], codex: () => [] })
   assert.equal(nothing.filter((l) => l === '  (none)').length, 2)
   assert.equal(nothing[nothing.indexOf(`${RECORDS_LABEL}:`) + 1], '  none found in the searched paths')
   assert.deepStrictEqual(nothing, [...STATUS_HEAD(), `${RECORDS_LABEL}:`, '  none found in the searched paths', 'obsolete returns:', OBS_Y0(),
@@ -1278,7 +1285,7 @@ const MISSING_E2 = (() => { const f = { ...GOOD }; delete f['docs/epics/E2.md'];
 const MISHEADED_E1 = mutate([['docs/epics/E1.md', '# Epic E1: Export', '# Epic E9: Export']])
 
 test('T-status 7 and 7b: statusLines on the project with E2\'s record missing prints E2 unknown in the roster and for ES2, and obsolete returns: unknown', () => {
-  const m2 = noThrow(() => statusLines(build(MISSING_E2), FAILING))
+  const m2 = linesNoThrow(MISSING_E2, FAILING)
   assert.ok(m2.includes('  E2 unknown') && m2.includes('  ES2: satisfy E2 unknown'))
   assert.ok(m2.includes('obsolete returns: unknown'))
   assert.deepStrictEqual(m2, [...STATUS_HEAD({ s2: 'unknown' }), 'open records: unknown', 'obsolete returns: unknown', 'live seats: unknown', 'codex jobs: unknown'])
@@ -1289,7 +1296,7 @@ test('T-status 7 [3: that fixture lacks the E2 record and the roster names it]',
 })
 
 test('T-status 7b: statusLines on the project whose E1 record is headed E9 prints obsolete returns: unknown, while on the known-good project it prints the list', () => {
-  const m3 = noThrow(() => statusLines(build(MISHEADED_E1), FAILING))
+  const m3 = linesNoThrow(MISHEADED_E1, FAILING)
   assert.ok(m3.includes('obsolete returns: unknown'))
   assert.deepStrictEqual(m3, [...STATUS_HEAD({ s1: 'unknown' }), 'open records: unknown', 'obsolete returns: unknown', 'live seats: unknown', 'codex jobs: unknown'])
   const lines = statusLines(build(GOOD), READERS)
@@ -1306,7 +1313,7 @@ const X2_FAILED = laterX2('- ES1: PASS, evidence: a:1\n- ES2: PASS, evidence: b:
 const X2_OMITTED = laterX2('- ES1: PASS, evidence: a:1\n- ES2: PASS, evidence: b:1\n')
 
 test('T-status 8: a later counting return failing ES3 prints ES3 project-level FAIL, and one with no ES3 result prints no result in the latest counting return', () => {
-  const failed = noThrow(() => statusLines(build(X2_FAILED), FAILING)), omitted = noThrow(() => statusLines(build(X2_OMITTED), FAILING))
+  const failed = linesNoThrow(X2_FAILED, FAILING), omitted = linesNoThrow(X2_OMITTED, FAILING)
   assert.ok(failed.includes('  ES3: project-level FAIL'))
   assert.ok(omitted.includes('  ES3: project-level no result in the latest counting return'))
   assert.deepStrictEqual(failed, [...STATUS_HEAD({ es3: 'FAIL' }), ...ALL_UNKNOWN()])
@@ -1322,6 +1329,21 @@ test('T-status 8 [3: both fixtures add a later return on the same baseline and r
   assert.equal(X2_OMITTED[P].slice(X2_OMITTED[P].indexOf('### X2 return')).indexOf('- ES3:'), -1)
 })
 
+// ---------------------------------------------------------------- statusFor on an unreadable project (E5-R11, seam S-A)
+// statusFor reads docs/PROJECT.md before it builds a reader, so on these two trees it throws without spawning anything.
+
+const noProject = path.join(tmp, 'no-project'); fs.mkdirSync(noProject)
+const dirProject = path.join(tmp, 'dir-project'); fs.mkdirSync(path.join(dirProject, PROJECT_PATH), { recursive: true })
+const UNREADABLE_TREES = [['no docs/PROJECT.md', noProject, 'ENOENT'], ['a docs/PROJECT.md that is a directory', dirProject, 'EISDIR']]
+for (const [name, root, code] of rows(UNREADABLE_TREES)) {
+  test(`statusFor S-A [1: ${name} throws an Error whose message is the one line naming ${code}]`, () => {
+    assert.throws(() => statusFor(root), (e) => e instanceof Error && e.message === `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`)
+  })
+}
+test('statusFor S-A [3: of this file\'s two trees, one has no docs/PROJECT.md and the other holds a directory there]', () => {
+  assert.ok(!fs.existsSync(path.join(noProject, PROJECT_PATH)) && fs.statSync(path.join(dirProject, PROJECT_PATH)).isDirectory())
+})
+
 // ---------------------------------------------------------------- boardRows and boardText (B2 to B4)
 
 const REC = '.doctrine/records'
@@ -1332,16 +1354,19 @@ const LANE_B = '# Phase lane-b\nwrapper: doctrine-code\n'
 const BOARD = { [P]: BP, 'docs/epics/E5.md': BE, [`${REC}/lane-a.md`]: LANE_A, [`${REC}/lane-b.md`]: LANE_B }
 const EPIC = 'docs/epics/E5.md'
 // The reader the CLI passes: the file's text, or null for one it cannot read.
-const rowsOf = (files) => boardRows(build(files), (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))
+/** boardRows over the files, asserting only that call does not throw: the model is built before it. */
+const rowsNoThrow = (files) => { const m = build(files); return noThrow(() => boardRows(m, (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))) }
+/** Rows compared whole and as the selftest compared them, serialised, so the key order counts too. */
+const sameRows = (got, want) => { assert.deepStrictEqual(got, want); assert.equal(JSON.stringify(got), JSON.stringify(want)) }
 const STATE_RE = /^\s*-?\s*\**state:/i
 const ROW_A = { phase: 'lane-a', record: `${REC}/lane-a.md`, state: 'Open', round: 'r2 at bbb222' }
 const ROW_B = { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'none', round: 'none' }
 const solo = (recText) => ({ ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase solo: ${REC}/solo.md\n`, [`${REC}/solo.md`]: recText })
 
 test('board B2 and B3: boardRows on the two-lane board gives lane-a (Open, r2 at bbb222) then lane-b (none, none), and the issue member no row', () => {
-  const rs = noThrow(() => rowsOf(BOARD))
+  const rs = rowsNoThrow(BOARD)
   assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-a', 'lane-b'])
-  assert.deepStrictEqual(rs, [ROW_A, ROW_B])
+  sameRows(rs, [ROW_A, ROW_B])
 })
 
 test('board B2 [3: the fixture epic has two - phase lines with an - issue line between them]', () => {
@@ -1361,7 +1386,7 @@ test('board B3 [3: lane-b is readable and has no state and no round line]', () =
 
 const NOREC = mutate([[EPIC, '- issue #7\n', '- issue #7\n- phase lane-c\n']], BOARD)
 test('board B3: a phase whose Members line names no record (lane-c) gets none in record, state and last round', () => {
-  assert.deepStrictEqual(noThrow(() => rowsOf(NOREC)), [ROW_A, { phase: 'lane-c', record: 'none', state: 'none', round: 'none' }, ROW_B])
+  sameRows(rowsNoThrow(NOREC), [ROW_A, { phase: 'lane-c', record: 'none', state: 'none', round: 'none' }, ROW_B])
 })
 test('board B3 [3: that fixture has a - phase line with no record path]', () => {
   assert.ok(/^- phase lane-c$/m.test(NOREC[EPIC]))
@@ -1369,7 +1394,7 @@ test('board B3 [3: that fixture has a - phase line with no record path]', () => 
 
 const UNREAD = (() => { const f = { ...BOARD }; delete f[`${REC}/lane-b.md`]; return f })()
 test('board B3: a record the reader returns null for (lane-b) gets unknown in state and last round', () => {
-  assert.deepStrictEqual(noThrow(() => rowsOf(UNREAD)), [ROW_A, { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' }])
+  sameRows(rowsNoThrow(UNREAD), [ROW_A, { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' }])
 })
 test('board B3 [3: that fixture names lane-b\'s record and does not hold it]', () => {
   assert.ok(UNREAD[EPIC].includes(`${REC}/lane-b.md`) && !Object.hasOwn(UNREAD, `${REC}/lane-b.md`))
@@ -1388,11 +1413,11 @@ const MULTI = {
 const ROWS_ZY = [{ phase: 'lane-z', record: `${REC}/lane-z.md`, state: 'Open', round: 'none' }, { phase: 'lane-y', record: `${REC}/lane-y.md`, state: 'none', round: 'r3 at ccc333' }]
 
 test('board B2 and B3: with E4 (its own phase) first on the roster and E5 current, boardRows gives only E5\'s lane-z (Open, none) then lane-y (none, r3 at ccc333), in Members order', () => {
-  const mrows = noThrow(() => rowsOf(MULTI))
+  const mrows = rowsNoThrow(MULTI)
   assert.equal(mrows.length, 2)
   assert.ok(!mrows.some((r) => r.phase === 'other-x'))
   assert.deepStrictEqual(mrows.map((r) => r.phase), ['lane-z', 'lane-y'])
-  assert.deepStrictEqual(mrows, ROWS_ZY)
+  sameRows(mrows, ROWS_ZY)
 })
 
 test('board B2/B3 [3: the roster lists E4, with its own phase, before the current E5; E5\'s Members order is not sorted; lane-z has a state and no round line, lane-y the reverse]', () => {
@@ -1414,7 +1439,8 @@ const REFUSALS = [
 ]
 for (const [name, files, message, shape] of rows(REFUSALS)) {
   test(`board B2 refusal: ${name} [1: boardRows throws ${JSON.stringify(message)}]`, () => {
-    assert.throws(() => rowsOf(files), { message })
+    const model = build(files)
+    assert.throws(() => boardRows(model, (rel) => (Object.hasOwn(files, rel) ? files[rel] : null)), { message })
   })
   test(`board B2 refusal: ${name} [3: the fixture carries that defect and the board fixture does not]`, () => {
     assert.ok(shape(files) && !shape(BOARD))
@@ -1468,7 +1494,7 @@ const STATE_CASES = [
 ]
 for (const [name, recText, want, shape] of rows(STATE_CASES)) {
   test(`board B3 state: ${name} [1: boardRows gives the one row with state ${want} and last round none]`, () => {
-    assert.deepStrictEqual(noThrow(() => rowsOf(solo(recText))), [{ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }])
+    sameRows(rowsNoThrow(solo(recText)), [{ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }])
   })
   test(`board B3 state: ${name} [3: the record text carries that shape and no round line]`, () => {
     assert.ok(shape.test(recText) && !/round:/i.test(recText) && (recText === '' ? recText.length === 0 : /state:/i.test(recText)))
@@ -1478,7 +1504,7 @@ for (const [name, recText, want, shape] of rows(STATE_CASES)) {
 // The record a row reads is the one its Members line declares, never one guessed from Records and the phase name.
 const DECLARED = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase lane-a: archive/custom.md\n`, 'archive/custom.md': 'state: Blocked\n' }
 test('board B3: a row reads the record its Members line declares (archive/custom.md, Blocked), not <Records>/lane-a.md beside it', () => {
-  assert.deepStrictEqual(noThrow(() => rowsOf(DECLARED)), [{ phase: 'lane-a', record: 'archive/custom.md', state: 'Blocked', round: 'none' }])
+  sameRows(rowsNoThrow(DECLARED), [{ phase: 'lane-a', record: 'archive/custom.md', state: 'Blocked', round: 'none' }])
 })
 test('board B3 [3: lane-a declares archive/custom.md (state Blocked) while a different <Records>/lane-a.md sits beside it and no <Records>/custom.md exists]', () => {
   assert.ok(/^- phase lane-a: archive\/custom\.md$/m.test(DECLARED[EPIC]) && /^state: Blocked$/m.test(DECLARED['archive/custom.md']))
@@ -1498,9 +1524,9 @@ const EPICS = [
 ]
 for (const [name, files, shape] of rows(EPICS)) {
   test(`board B2: ${name} [1: boardRows gives the current epic's own rows, lane-z then lane-y]`, () => {
-    const rs = noThrow(() => rowsOf(files))
+    const rs = rowsNoThrow(files)
     assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-z', 'lane-y'])
-    assert.deepStrictEqual(rs, ROWS_ZY)
+    sameRows(rs, ROWS_ZY)
   })
   test(`board B2: ${name} [3: the fixture has that shape and Current epic E5]`, () => {
     assert.ok(shape(files) && /^Current epic: E5$/m.test(files[P]))
@@ -1516,9 +1542,9 @@ const ROUNDS = [
 ]
 for (const [name, recText, want, shape] of rows(ROUNDS)) {
   test(`board B3 round: ${name} [1: boardRows gives the one row with state none and last round ${want}]`, () => {
-    const rs = noThrow(() => rowsOf(solo(recText)))
+    const rs = rowsNoThrow(solo(recText))
     assert.equal(rs[0].round, want)
-    assert.deepStrictEqual(rs, [{ phase: 'solo', record: `${REC}/solo.md`, state: 'none', round: want }])
+    sameRows(rs, [{ phase: 'solo', record: `${REC}/solo.md`, state: 'none', round: want }])
   })
   test(`board B3 round: ${name} [3: the record text has that shape]`, () => {
     assert.ok(shape(recText))
@@ -1528,8 +1554,8 @@ for (const [name, recText, want, shape] of rows(ROUNDS)) {
 // A | in all four cells, reaching state and last round through boardRows from the record's own lines.
 const PIPES = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase p|q: rec|x.md\n`, 'rec|x.md': 'State: Held|owner.\nround: 1 closed 2026-11-09T01:00:00Z at abc|def blockers 0 alarm 0\n' }
 test('board B4: a | in the phase, the record, the state word and the round revision is escaped in every column of the row boardText writes from boardRows', () => {
-  const rs = noThrow(() => rowsOf(PIPES))
-  assert.deepStrictEqual(rs, [{ phase: 'p|q', record: 'rec|x.md', state: 'Held|owner', round: 'r1 at abc|def' }])
+  const rs = rowsNoThrow(PIPES)
+  sameRows(rs, [{ phase: 'p|q', record: 'rec|x.md', state: 'Held|owner', round: 'r1 at abc|def' }])
   const pipeLine = boardText(rs).split('\n')[2]
   assert.equal(pipeLine, '| p\\|q | rec\\|x.md | Held\\|owner | r1 at abc\\|def |')
   assert.equal(pipeLine.split(/(?<!\\)\|/).length, 6)
@@ -1541,7 +1567,7 @@ test('board B4 [3: the Members line puts a | in the phase and record, and the re
 // One row per Members line, whatever the lines share.
 const DUPS = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase ghost-b: after twin-a merged\n- phase ghost-a\n- phase twin-b: ${REC}/shared.md\n- phase twin-a: ${REC}/shared.md\n`, [`${REC}/shared.md`]: 'state: Open\n' }
 test('board B2: two recordless phases and two phases declaring one record give four rows, one per Members line, in Members order', () => {
-  assert.deepStrictEqual(noThrow(() => rowsOf(DUPS)), [
+  sameRows(rowsNoThrow(DUPS), [
     { phase: 'ghost-b', record: 'none', state: 'none', round: 'none' }, { phase: 'ghost-a', record: 'none', state: 'none', round: 'none' },
     { phase: 'twin-b', record: `${REC}/shared.md`, state: 'Open', round: 'none' }, { phase: 'twin-a', record: `${REC}/shared.md`, state: 'Open', round: 'none' }])
 })
@@ -1553,7 +1579,7 @@ test('board B2 [3: that epic has four - phase lines, the first ordered and recor
 
 const DUPNAME = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase dup: ${REC}/d1.md\n- phase dup: ${REC}/d2.md\n`, [`${REC}/d1.md`]: 'state: Open\n', [`${REC}/d2.md`]: 'state: Blocked\n' }
 test('board B2: two Members lines with one phase name give two rows, each reading its own record, Open then Blocked', () => {
-  assert.deepStrictEqual(noThrow(() => rowsOf(DUPNAME)), [
+  sameRows(rowsNoThrow(DUPNAME), [
     { phase: 'dup', record: `${REC}/d1.md`, state: 'Open', round: 'none' }, { phase: 'dup', record: `${REC}/d2.md`, state: 'Blocked', round: 'none' }])
 })
 test('board B2 [3: that epic has two - phase dup lines naming different records, Open and Blocked]', () => {
@@ -1714,6 +1740,7 @@ test('records [1]: a dangling link named .md and a dangling link at depth 0 are 
 })
 
 test('records [1]: a dangling link the walk finds and a Members line also names is unknown once', () => {
+  assert.deepStrictEqual(rows(recMembers2), [path.join(rel, 'dangling.md')])
   const rec2 = noThrow(() => readRecords(recRoot, rel, recMembers2))
   assert.equal(rec2.unknown.filter((u) => u === path.join(rel, 'dangling.md')).length, 1)
   assert.deepStrictEqual(rec2.unknown, REC_WHOLE.unknown.filter((u) => u !== path.join(rel, 'sub/deep/missing.md')))
@@ -1760,13 +1787,19 @@ test('records [1]: memberRecords returns every record path an epic Members line 
   assert.deepStrictEqual(memberRecords(model).sort(), ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
 })
 
-test('members [1]: with p1 and p2 ordered after each other and p3 after p1, check reports p1 and p2 as ordered on a cycle and not p3', () => {
+test('records [1]: memberRecords returns p1\'s declared two-deep path docs/records/x/y/p1.md, p9\'s docs/records/p1.md and E3\'s p3, and none for the pathless p2', () => {
+  const model = build(mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/x/y/p1.md\n- phase p9: docs/records/p1.md']]))
+  assert.deepStrictEqual(memberRecords(model).sort(), ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
+})
+
+test('members [1]: with p1 and p2 ordered after each other and p3 after p1, check reports p1 and p2 as ordered on a cycle and not p3, and the whole finding list is those two and p3 named in no Coverage', () => {
   const leadIn = run(mutate([[E1, '- phase p1: docs/records/p1.md\n- phase p2\n', '- phase p1: after p2 merged\n- phase p2: after p1 merged\n- phase p3: after p1 merged\n']]))
   for (const n of ['p1', 'p2']) assert.ok(leadIn.some((f) => f.message.startsWith(`phase ${n} of epic E1 is ordered after`)), n)
   assert.ok(!leadIn.some((f) => f.message.startsWith('phase p3 of epic E1 is ordered after')))
-  assert.deepStrictEqual(leadIn.filter((f) => f.rule === 'members'), [
+  assert.deepStrictEqual(leadIn, [
     { path: E1, line: 19, rule: 'members', message: 'phase p1 of epic E1 is ordered after p2, which closes a cycle' },
-    { path: E1, line: 20, rule: 'members', message: 'phase p2 of epic E1 is ordered after p1, which closes a cycle' }])
+    { path: E1, line: 20, rule: 'members', message: 'phase p2 of epic E1 is ordered after p1, which closes a cycle' },
+    { path: E1, line: 21, rule: 'coverage', message: 'phase member p3 of Done epic E1 is named in no Done means item\'s Coverage' }])
 })
 
 test('members [1]: memberRecords keeps p2\'s record path without its ordering clause, and the clauses of p4, p5 and p6 read as no path', () => {
@@ -1780,18 +1813,21 @@ const withTracks = (v) => build(mutate([[P, 'Records: docs/records', `Records: d
 const realTmp = fs.realpathSync(tmp), code = path.join(realTmp, 'code'); fs.mkdirSync(code); fs.symlinkSync(code, path.join(realTmp, 'codelink'))
 
 test('tracks [1]: trackedRoot resolves a relative Tracks path against the tracking root, keeps an absolute one, and resolves a symlinked one to its real path', () => {
-  assert.equal(noThrow(() => trackedRoot(good, withTracks('../code'))), code)
-  assert.equal(noThrow(() => trackedRoot(good, withTracks(code))), code)
-  assert.equal(noThrow(() => trackedRoot(good, withTracks('../codelink'))), code)
+  const rel = withTracks('../code'), abs = withTracks(code), linked = withTracks('../codelink')
+  assert.equal(noThrow(() => trackedRoot(good, rel)), code)
+  assert.equal(noThrow(() => trackedRoot(good, abs)), code)
+  assert.equal(noThrow(() => trackedRoot(good, linked)), code)
 })
 
 test('tracks [2]: with no Tracks line trackedRoot returns the tracking root\'s real path', () => {
-  assert.equal(noThrow(() => trackedRoot(good, build(GOOD))), fs.realpathSync(good))
+  const model = build(GOOD)
+  assert.equal(noThrow(() => trackedRoot(good, model)), fs.realpathSync(good))
 })
 
 test('tracks [1]: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
-  assert.throws(() => trackedRoot(good, withTracks('../nowhere')), { code: 'ENOENT' })
-  assert.throws(() => trackedRoot(good, withTracks(P)), { message: `${P} is not a directory` })
+  const nowhere = withTracks('../nowhere'), file = withTracks(P)
+  assert.throws(() => trackedRoot(good, nowhere), { code: 'ENOENT' })
+  assert.throws(() => trackedRoot(good, file), { message: `${P} is not a directory` })
 })
 
 test('tracks [3: code is a directory, codelink a symlink, nowhere absent, the project file a file, and GOOD has no Tracks line]', () => {
@@ -1977,7 +2013,7 @@ const member = (file, name) => sub(file, '## Members\n', `## Members\n- phase ${
 const row = (id) => sub(P, '\n\n## Rulings and returns', `\n| ${id} | t | docs/epics/${id}.md |\n\n## Rulings and returns`)
 const item = (id, coverage) => `### ${id}\n- Outcome: o\n- Type: T1\n- Check: c\n- Control: k\n- Evidence: path:line\n- Coverage: ${coverage}\n\n`
 const epic = (id, items) => `# Epic ${id}: t\nState: Proposed\nCertification target: none\nCombined check: none\n\n## Done means\n${items}## Members\n\n## Rulings and returns\n`
-/** A coverage ruling and the Coverage line it changes, as SKILL.md "Work nothing covers" and formats.md write it. */
+/** A coverage ruling on ES1 and the Coverage line it moves to the new satisfy epic, as the history selftest wrote it. */
 const reassign = (from, to, id) => [sub(P, `- Coverage: satisfy ${from}\n`, `- Coverage: satisfy ${to}\n`), rule(P, id, 'coverage', 'Items: ES1\n')]
 
 const PROPOSED = {
@@ -1989,6 +2025,8 @@ const PROPOSED = {
 // steps run from it. Check runs only inside the tests below.
 const STEPS = []
 const at = (t, s) => t.indexOf(s)
+/** Where the file's last return heading starts, -1 with none. */
+const lastReturn = (t) => t.search(/^### \S+ return, [^\n]*(?![^]*^### \S+ return, )/m)
 function walk(prefix, files, steps) {
   for (const s of steps) {
     const name = `${prefix} ${s.name}`
@@ -2026,9 +2064,9 @@ const S1_DONE = walk('S1', S1_OPEN, [
 walk('S2', S1_DONE, [
   { name: 'a failed project pass is recorded and the project leaves Done', ops: [state(P, 'Ruled'), hdr(P, 'Certification target', 'b2'), ret(P, 'P-X2', 'P-R1', 'b2', ['ES1: FAIL'])] },
   { name: 'illegal: the regression recorded in E1 against the end-state item ID', branch: true, want: ['reference', E1, 'regression E1-G1 Item names "ES1"'],
-    ops: [reg(E1, 'E1-G1', 'ES1'), state(E1, 'Open')], shape: (f) => /^Item: ES1$/m.test(f[E1]) && !/^### ES1$/m.test(f[E1]) },
+    ops: [reg(E1, 'E1-G1', 'ES1'), state(E1, 'Open')], shape: (f) => /^Item: ES1$/m.test(f[E1]) && !/^### ES1$/m.test(f[E1]) && /^### E1-G1 regression[^\n]*\nItem: ES1$/m.test(f[E1]) },
   { name: 'illegal: the regression recorded and E1 left Done', branch: true, want: ['evidence', E1, 'epic E1 is Done without a counting return'],
-    ops: [reg(E1, 'E1-G1', 'D1')], shape: (f) => /^Item: D1$/m.test(f[E1]) && /^State: Done$/m.test(f[E1]) },
+    ops: [reg(E1, 'E1-G1', 'D1')], shape: (f) => /^Item: D1$/m.test(f[E1]) && /^State: Done$/m.test(f[E1]) && at(f[E1], '### E1-G1 regression') > lastReturn(f[E1]) && lastReturn(f[E1]) >= 0 && /^### D1$/m.test(f[E1]) },
   { name: "step 5: a regression against each of E1's own Done means items, E1 reopened, pointer unmoved",
     ops: [reg(E1, 'E1-G1', 'D1'), reg(E1, 'E1-G2', 'D2'), state(E1, 'Open')] },
   { name: 'a new certification target and a passing return', ops: [hdr(E1, 'Certification target', 'a2'), ret(E1, 'E1-X2', 'E1-R1', 'a2', ['D1: PASS', 'D2: PASS'])] },
@@ -2047,7 +2085,7 @@ const S3_DONE = walk('S3', S1_OPEN, [
     ops: [sub(E1, '### D1\n', '### D1a\n'), sub(E1, '## Members\n', item('D1b', 'p1: satisfy') + '## Members\n'),
       rule(E1, 'E1-R4', 'done-means-change', 'Items: D1, D1a, D1b\n'), rule(E1, 'E1-R5', 'impact', 'Items: D1, D1a, D1b\n')] },
   { name: 'illegal: E1 moved Done on the return written before the change', branch: true, want: ['evidence', E1, 'without a counting return'],
-    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && !/^Baseline: E1-R4$/m.test(f[E1]) },
+    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && !/^Baseline: E1-R4$/m.test(f[E1]) && /^### E1-R4 ruling[^\n]*\nKind: done-means-change$/m.test(f[E1]) && lastReturn(f[E1]) < at(f[E1], '### E1-R4 ruling') },
   { name: 'a new pass on the current baseline', ops: [hdr(E1, 'Certification target', 'a3'), ret(E1, 'E1-X2', 'E1-R4', 'a3', ['D1a: PASS', 'D1b: PASS'])] },
   { name: 'E1 Done', ops: [state(E1, 'Done')] },
 ])
@@ -2071,7 +2109,7 @@ walk('S5', S5_BOTH_OPEN, [
     shape: (f) => /^State: Superseded$/m.test(f[E1]) && /^Successor: E2$/m.test(f[E1]) && /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) },
   { name: 'illegal: a coverage ruling with no Items', branch: true, want: ['reference', P, 'coverage ruling P-R2 has no Items'],
     ops: [sub(P, '- Coverage: satisfy E1\n', '- Coverage: satisfy E2\n'), rule(P, 'P-R2', 'coverage')], shape: (f) => /Kind: coverage\nBy:/.test(f[P]) },
-  { name: 'the prescribed fix: a coverage ruling naming E2', ops: reassign('E1', 'E2', 'P-R2') },
+  { name: 'the prescribed fix: a coverage ruling on ES1 and its Coverage moved to E2', ops: reassign('E1', 'E2', 'P-R2') },
   { name: 'E2 exit pass and Done', ops: [hdr(E2, 'Certification target', 'c1'), ret(E2, 'E2-X1', 'E2-R1', 'c1', ['D3: PASS']), state(E2, 'Done')] },
 ])
 const S6_SUPERSEDED = walk('S6', S5_BOTH_OPEN, [
@@ -2084,7 +2122,7 @@ walk('S6', S6_SUPERSEDED, [
     shape: (f) => /^State: Dropped$/m.test(f[E2]) && /^Successor: E2$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(f[P]) },
   { name: 'illegal: reassigning the item to the Dropped chain end', branch: true, want: ['coverage', P, 'satisfy epic E2 is Dropped'],
     ops: reassign('E1', 'E2', 'P-R2'), shape: (f) => /^- Coverage: satisfy E2$/m.test(f[P]) && /^State: Dropped$/m.test(f[E2]) },
-  { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling naming it',
+  { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling on ES1 and its Coverage moved to it',
     ops: [row('E3'), put(E3, epic('E3', item('D4', 'p3: satisfy'))), reassign('E1', 'E3', 'P-R2')] },
 ])
 walk('S6b', S5_BOTH_OPEN, [
@@ -2093,7 +2131,7 @@ walk('S6b', S5_BOTH_OPEN, [
     shape: (f) => /^Successor: E2$/m.test(f[E1]) && /^Successor: E1$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) },
   { name: 'illegal: reassigning the item to an epic on the loop', branch: true, want: ['coverage', P, 'satisfy epic E2 is Superseded'],
     ops: reassign('E1', 'E2', 'P-R2'), shape: (f) => /^- Coverage: satisfy E2$/m.test(f[P]) && /^Successor: E1$/m.test(f[E2]) },
-  { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling naming it',
+  { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling on ES1 and its Coverage moved to it',
     ops: [row('E3'), put(E3, epic('E3', item('D4', 'p3: satisfy'))), reassign('E1', 'E3', 'P-R2')] },
 ])
 
@@ -2103,7 +2141,7 @@ walk('S7', S6_SUPERSEDED, [
   { name: 'a failed project pass is recorded and the project leaves Done', ops: [state(P, 'Ruled'), hdr(P, 'Certification target', 'b2'), ret(P, 'P-X2', 'P-R1', 'b2', ['ES1: FAIL'])] },
   { name: 'illegal: E2 reopened by a regression before the coverage ruling', branch: true, want: ['coverage', P, 'the fix is a coverage ruling naming E2'],
     ops: [reg(E2, 'E2-G1', 'D3'), state(E2, 'Open')], shape: (f) => /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^Item: D3$/m.test(f[E2]),
-    then: [{ name: 'the prescribed fix: a coverage ruling naming E2', ops: reassign('E1', 'E2', 'P-R2') }] },
+    then: [{ name: 'the prescribed fix: a coverage ruling on ES1 and its Coverage moved to E2', ops: reassign('E1', 'E2', 'P-R2') }] },
   { name: 'step 5: the coverage ruling first, naming the chain end E2', ops: reassign('E1', 'E2', 'P-R2') },
   { name: "step 5: a regression against E2's Done means item and E2 reopened", ops: [reg(E2, 'E2-G1', 'D3'), state(E2, 'Open')] },
   { name: 'illegal: project Done on a passing return while E2 is reopened', branch: true, want: ['evidence', P, 'epic E2 is Open'],
@@ -2119,8 +2157,8 @@ walk('S8', S1_DONE, [
       rule(P, 'P-R3', 'project-level', 'Items: ES2\n'), rule(P, 'P-R4', 'impact', 'Items: ES2\n')] },
   { name: 'project pass fails ES2', ops: [hdr(P, 'Certification target', 'b2'), ret(P, 'P-X2', 'P-R2', 'b2', ['ES1: PASS', 'ES2: FAIL'])] },
   { name: 'illegal: project Done on that failing return', branch: true, want: ['evidence', P, 'counting project return'],
-    ops: [state(P, 'Done')], shape: (f) => /^State: Done$/m.test(f[P]) && /^- ES2: FAIL/m.test(f[P]) },
-  { name: 'ER4: fixed by a phase outside any epic, and the project return reruns', ops: [hdr(P, 'Certification target', 'b3'), ret(P, 'P-X3', 'P-R2', 'b3', ['ES1: PASS', 'ES2: PASS'])] },
+    ops: [state(P, 'Done')], shape: (f) => /^State: Done$/m.test(f[P]) && /^- ES2: FAIL/m.test(f[P]) && lastReturn(f[P]) >= 0 && /^- ES2: FAIL/m.test(f[P].slice(lastReturn(f[P]))) },
+  { name: 'ER4: the project return reruns on a new target with ES2 passing, no epic record changed (its fix is a phase outside any epic)', ops: [hdr(P, 'Certification target', 'b3'), ret(P, 'P-X3', 'P-R2', 'b3', ['ES1: PASS', 'ES2: PASS'])] },
   { name: 'project Done', ops: [state(P, 'Done')] },
 ])
 
@@ -2133,7 +2171,7 @@ walk('S9', S1_OPEN, [
   { name: 'exit passes step 4: the return arrives and is recorded as the seat gave it, on the baseline it was briefed on',
     ops: [ret(E1, 'E1-X2', 'E1-R1', 'a2', ['D1: FAIL', 'D2: PASS'])] },
   { name: 'illegal: E1 moved Done on that return', branch: true, want: ['evidence', E1, 'epic E1 is Done without a counting return'],
-    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && /^Baseline: E1-R1$/m.test(f[E1].slice(Math.max(0, at(f[E1], '### E1-X2 return')))) && !/^Baseline: E1-R2$/m.test(f[E1]) },
+    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && /^Baseline: E1-R1$/m.test(f[E1].slice(Math.max(0, at(f[E1], '### E1-X2 return')))) && !/^Baseline: E1-R2$/m.test(f[E1]) && at(f[E1], '### E1-X2 return') > at(f[E1], '### E1-R2 ruling') && /^### E1-R2 ruling[^\n]*\nKind: done-means-change$/m.test(f[E1]) },
   { name: 'illegal: a regression written after the split against the retired ID D1', branch: true, want: ['reference', E1, 'regression E1-G1 Item names "D1"'],
     ops: [reg(E1, 'E1-G1', 'D1')], shape: (f) => /^Item: D1$/m.test(f[E1]) && !/^### D1$/m.test(f[E1]) && at(f[E1], '### E1-G1 regression') > at(f[E1], '### E1-R2 ruling') },
   { name: 'illegal: a return on the new baseline E1-R2 naming the retired ID D1', branch: true, want: ['reference', E1, 'return E1-X3 result names "D1"'],
@@ -2156,7 +2194,7 @@ const S10_NOT_STARTED = walk('S10', START, [
     ops: [state(P, 'Ruled'), rule(P, 'P-R1', 'baseline'), rule(P, 'P-R2', 'project-level', 'Items: ES2\n'), rule(P, 'P-R3', 'coverage', 'Items: ES1, ES2\n'),
       sub(P, '- a payment processor\n', ''), rule(P, 'P-R4', 'scope', 'Entries: a payment processor\n')] },
   { name: 'illegal: a scope ruling with no Entries', branch: true, want: ['reference', P, 'scope ruling P-R5 has no Entries'],
-    ops: [rule(P, 'P-R5', 'scope')], shape: (f) => /Kind: scope\nBy:/.test(f[P]) },
+    ops: [rule(P, 'P-R5', 'scope')], shape: (f) => /Kind: scope\nBy:/.test(f[P]) && /^### P-R5 ruling[^\n]*\nKind: scope\nBy:/m.test(f[P]) },
   { name: 'illegal: E1 ruled Not started with a Combined check that has no pass rule', branch: true, want: ['evidence', E1, 'has no ; pass when'],
     ops: [state(E1, 'Not started'), hdr(E1, 'Combined check', 'npm test'), rule(E1, 'E1-R1', 'baseline', '', RULED('npm test')), rule(E1, 'E1-R2', 'coverage', 'Items: D1, D2\n')],
     shape: (f) => /^Combined check: npm test$/m.test(f[E1]) && !/; pass when /.test(f[E1]) },
@@ -2191,7 +2229,7 @@ walk('S11', ADOPT, [
   { name: 'illegal: a destination ruling with no To', branch: true, want: ['reference', P, 'destination ruling P-R3 has no To'],
     ops: [rule(P, 'P-R3', 'destination', 'Issues: #10\n')], shape: (f) => /Kind: destination\nIssues: #10\nBy:/.test(f[P]) },
   { name: 'illegal: a destination ruling whose To is not the Destination its row carries', branch: true, want: ['issues', P, 'destination ruling P-R3 gives #10 To "out of scope"'],
-    ops: [rule(P, 'P-R3', 'destination', 'Issues: #10\nTo: out of scope\n')], shape: (f) => /^To: out of scope$/m.test(f[P]) && /^\| #10 \| member E1 \|$/m.test(f[P]) },
+    ops: [rule(P, 'P-R3', 'destination', 'Issues: #10\nTo: out of scope\n')], shape: (f) => /^To: out of scope$/m.test(f[P]) && /^\| #10 \| member E1 \|$/m.test(f[P]) && /^Issues: #10\nTo: out of scope$/m.test(f[P]) },
   { name: 'illegal: a destination ruling naming an issue with no row', branch: true, want: ['issues', P, 'destination ruling P-R3 names #11, which is not a row'],
     ops: [rule(P, 'P-R3', 'destination', 'Issues: #11\nTo: out of scope\n')], shape: (f) => /^Issues: #11$/m.test(f[P]) && !/^\| #11 \|/m.test(f[P]) },
   { name: 'owner rules each destination: the open issue, and the markdown tracker item by its path:line (DP1, DP7)',
@@ -2199,7 +2237,7 @@ walk('S11', ADOPT, [
   { name: 'owner moves #10 out of scope by a later destination ruling, and its row follows',
     ops: [sub(P, '| #10 | member E1 |', '| #10 | out of scope |'), rule(P, 'P-R5', 'destination', 'Issues: #10\nTo: out of scope\n')] },
   { name: 'illegal: a cutover ruling with no Edit', branch: true, want: ['reference', P, 'cutover ruling P-R6 has no Edit'],
-    ops: [rule(P, 'P-R6', 'cutover')], shape: (f) => /Kind: cutover\nBy:/.test(f[P]) },
+    ops: [rule(P, 'P-R6', 'cutover')], shape: (f) => /Kind: cutover\nBy:/.test(f[P]) && /^### P-R6 ruling[^\n]*\nKind: cutover\nBy:/m.test(f[P]) },
   { name: 'owner rules the one cutover edit, removing CLAUDE.md:3 (the adopt end state)',
     ops: [app(P, `\n### P-R6 ruling, ${TIME}\nKind: cutover\nEdit: CLAUDE.md:3\nBy: owner\n> (removed)\n`)] },
 ])
@@ -2212,15 +2250,15 @@ walk('S11', ADOPT, [
 // writing the ruling or not writing it.
 const SECOND_RULE = 'npm test && npm run lint ; pass when every item check exits 0'
 walk('S12', S1_DONE, [
-  { name: 'illegal: a baseline ruling written for what was only a repair, E1 left Done', branch: true,
+  { name: 'illegal: a baseline ruling written with the Combined check line unchanged, E1 left Done', branch: true,
     want: ['evidence', E1, 'epic E1 is Done without a counting return'],
     ops: [rule(E1, 'E1-R2', 'baseline')],
-    shape: (f) => /### E1-R2 ruling/.test(f[E1]) && /Kind: baseline/.test(f[E1].slice(at(f[E1], '### E1-R2 ruling'))) && /^State: Done$/m.test(f[E1]) && at(f[E1], '### E1-R2 ruling') > at(f[E1], '### E1-X1 return') },
+    shape: (f) => /### E1-R2 ruling/.test(f[E1]) && /Kind: baseline/.test(f[E1].slice(at(f[E1], '### E1-R2 ruling'))) && /^State: Done$/m.test(f[E1]) && at(f[E1], '### E1-R2 ruling') > at(f[E1], '### E1-X1 return') && at(f[E1], '### E1-R2 ruling') > lastReturn(f[E1]) && /^### E1-R2 ruling[^\n]*\nKind: baseline$/m.test(f[E1]) },
   { name: 'a real change to what the check runs: the ruling, the new line and E1 back to Open',
     ops: [state(P, 'Ruled'), rule(E1, 'E1-R2', 'baseline', '', `the combined check is now ${SECOND_RULE}.`), hdr(E1, 'Combined check', SECOND_RULE), state(E1, 'Open')] },
   { name: 'illegal: E1 moved Done again on the return written before that ruling', branch: true,
     want: ['evidence', E1, 'epic E1 is Done without a counting return'],
-    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && !/^Baseline: E1-R2$/m.test(f[E1]) },
+    ops: [state(E1, 'Done')], shape: (f) => /^State: Done$/m.test(f[E1]) && !/^Baseline: E1-R2$/m.test(f[E1]) && /^### E1-R2 ruling[^\n]*\nKind: baseline$/m.test(f[E1]) && lastReturn(f[E1]) < at(f[E1], '### E1-R2 ruling') },
   { name: 'a fresh pass on the new baseline, with the combined check run at that revision',
     ops: [hdr(E1, 'Certification target', 'a9'), ret(E1, 'E1-X9', 'E1-R2', 'a9', ['D1: PASS', 'D2: PASS'])] },
   { name: 'E1 Done on it, and the project exit pass reruns', ops: [state(E1, 'Done'), hdr(P, 'Certification target', 'b9'), ret(P, 'P-X9', 'P-R1', 'b9', ['ES1: PASS']), state(P, 'Done')] },
@@ -2230,7 +2268,7 @@ walk('S12', S1_DONE, [
   { name: 'illegal: that repair recorded with a baseline ruling anyway, which voids the pass it did not affect',
     branch: true, want: ['evidence', E1, 'epic E1 is Done without a counting return'],
     ops: [rule(E1, 'E1-R3', 'baseline')],
-    shape: (f) => /### E1-R3 ruling/.test(f[E1]) && /^State: Done$/m.test(f[E1]) && at(f[E1], '### E1-R3 ruling') > at(f[E1], '### E1-X9 return') },
+    shape: (f) => /### E1-R3 ruling/.test(f[E1]) && /^State: Done$/m.test(f[E1]) && at(f[E1], '### E1-R3 ruling') > at(f[E1], '### E1-X9 return') && at(f[E1], '### E1-X9 return') >= 0 && /^### E1-R3 ruling[^\n]*\nKind: baseline$/m.test(f[E1]) },
   { name: 'the same decision recorded as a note ruling instead: the pass stands',
     ops: [rule(E1, 'E1-R3', 'note')], shape: (f) => /^State: Done$/m.test(f[E1]) },
 ])
@@ -2331,7 +2369,7 @@ walk('S12', S1_DONE, [
     "S11 illegal: a cutover ruling with no Edit": [
       ["docs/PROJECT.md",64,"reference","cutover ruling P-R6 has no Edit"],
     ],
-    "S12 illegal: a baseline ruling written for what was only a repair, E1 left Done": [
+    "S12 illegal: a baseline ruling written with the Combined check line unchanged, E1 left Done": [
       ["docs/epics/E1.md",2,"evidence","epic E1 is Done without a counting return that has PASS for every Done means item"],
     ],
     "S12 illegal: E1 moved Done again on the return written before that ruling": [
@@ -2375,7 +2413,7 @@ const SWEEP = [
   { name: 'a project with no State line is reported at line 1', edits: [[P, 'State: Done\nCurrent', 'Current']],
     defect: (f) => !/^State:/m.test(f[P]), want: [["docs/PROJECT.md", 1, "state", "project State null is not one of Proposed, Ruled, Done"]] },
   { name: 'a roster record with no Epic heading is reported as headed (no heading)', edits: [[E3, '# Epic E3: Import v2\n', '# Import v2\n']],
-    defect: (f) => !/^# Epic /m.test(f[E3]), want: [["docs/PROJECT.md", 22, "coverage", "end-state item ES2 satisfy epic E2 is Superseded and its successor chain does not end at a Done epic; it ends at E3, which is not a readable roster epic, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it as this item's satisfy epic"], ["docs/PROJECT.md", 40, "roster", "record docs/epics/E3.md is headed Epic (no heading), not E3"], ["docs/PROJECT.md", 40, "evidence", "project is Done while epic E3 is unreadable, not Done, Dropped or Superseded"]] },
+    defect: (f) => typeof f[E3] === 'string' && /^\| E3 \| Import v2 \| docs\/epics\/E3\.md \|$/m.test(f[P]) && !/^# Epic /m.test(f[E3]), want: [["docs/PROJECT.md", 22, "coverage", "end-state item ES2 satisfy epic E2 is Superseded and its successor chain does not end at a Done epic; it ends at E3, which is not a readable roster epic, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it as this item's satisfy epic"], ["docs/PROJECT.md", 40, "roster", "record docs/epics/E3.md is headed Epic (no heading), not E3"], ["docs/PROJECT.md", 40, "evidence", "project is Done while epic E3 is unreadable, not Done, Dropped or Superseded"]] },
   { name: 'an epic with no State line, its title on line 2, is reported at its title line', edits: [[E3, '# Epic E3: Import v2\nState: Done\n', '\n# Epic E3: Import v2\n']],
     defect: (f) => f[E3].startsWith('\n# Epic E3:') && !/^State:/m.test(f[E3]), want: [["docs/PROJECT.md", 22, "coverage", "end-state item ES2 satisfy epic E2 is Superseded and its successor chain does not end at a Done epic; it ends at E3, which is not a readable roster epic, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it as this item's satisfy epic"], ["docs/PROJECT.md", 40, "evidence", "project is Done while epic E3 is unreadable, not Done, Dropped or Superseded"], ["docs/epics/E3.md", 2, "state", "epic State null is not one of Proposed, Not started, Open, Done, Dropped, Superseded"]] },
   { name: 'an item field given with an empty value is missing', edits: [[E3, '- Check: import the v2 sample', '- Check:']],
@@ -2389,7 +2427,7 @@ const SWEEP = [
   { name: 'a done-means-change ruling with no Items needs a later impact ruling listing its items', edits: addRuling('Kind: done-means-change\n'),
     defect: (f) => /Kind: done-means-change\nBy:/.test(f[P]), want: [["docs/PROJECT.md", 2, "evidence", "project is Done without a counting project return that has PASS for every end-state item"], ["docs/PROJECT.md", 73, "reference", "done-means-change ruling R3 has no Items"], ["docs/PROJECT.md", 73, "impact", "done-means-change R3 has no later impact ruling listing its items"]] },
   { name: 'an impact ruling written before the done-means-change does not answer it', edits: [[E1, 'Kind: done-means-change', 'Kind: IMPACT'], [E1, 'Kind: impact', 'Kind: done-means-change'], [E1, 'Kind: IMPACT', 'Kind: impact']],
-    defect: (f) => f[E1].indexOf('Kind: impact') < f[E1].indexOf('Kind: done-means-change'), want: [["docs/epics/E1.md", 2, "evidence", "epic E1 is Done without a counting return that has PASS for every Done means item"], ["docs/epics/E1.md", 43, "impact", "done-means-change R3 has no later impact ruling listing D1"], ["docs/epics/E1.md", 50, "reference", "return Y1 Baseline R2 is not a baseline or done-means-change ruling in this file"]] },
+    defect: (f) => f[E1].indexOf('Kind: impact') >= 0 && f[E1].indexOf('Kind: impact') < f[E1].indexOf('Kind: done-means-change'), want: [["docs/epics/E1.md", 2, "evidence", "epic E1 is Done without a counting return that has PASS for every Done means item"], ["docs/epics/E1.md", 43, "impact", "done-means-change R3 has no later impact ruling listing D1"], ["docs/epics/E1.md", 50, "reference", "return Y1 Baseline R2 is not a baseline or done-means-change ruling in this file"]] },
   { name: 'a Combined check with pass when but no ; before it has no pass rule (W1)', edits: [[E3, 'Combined check: node tests/import-all.mjs ; pass when', 'Combined check: node tests/import-all.mjs pass when']],
     defect: (f) => /^Combined check: node tests\/import-all\.mjs pass when \S/m.test(f[E3]), want: [["docs/epics/E3.md", 2, "evidence", "epic E3 is Done and its Combined check has no ; pass when <rule> part (W1)"]] },
   { name: 'a Combined check result with no recognisable result is quoted raw', edits: [[E3, 'Combined check result: PASS, evidence: tests/import.test.mjs:4', 'Combined check result: passed it']],
