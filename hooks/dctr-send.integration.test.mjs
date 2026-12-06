@@ -829,7 +829,6 @@ test('clause 2w: each wake exits 0, and the restore file, transcript, latch and 
 
 // ---------------------------------------------------------------- clause 2: the pending marker (E15-D254)
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const pBusy = fixture({ status: 'working' })
 test('clause 2y: a send that holds its message without a nudge exits 0, types nothing and writes <run>/pending/a/<the held file\'s name>, and nothing beside the message under held/a/; its twin, a send that found the pane idle and nudged, exits 0 and leaves no pending marker (E15-D254)', async () => {
   const rPBusy = await sender(pBusy, ['send', 'a', 'for a busy lane'])
@@ -1588,9 +1587,7 @@ test('clause 3k: without the sender, the slow-reply shim exits 0, logs the line 
   assert.equal(typed(nearShim).length, 1)
 })
 
-// No .git entry on the path from the handoff's directory up, read lexically as the path is written, checked here by its own walk.
-const noGitAbove = (fx) => { for (let d = path.dirname(fx.handoff); ; d = path.dirname(d)) { try { fs.lstatSync(path.join(d, '.git')); return false } catch {} if (path.dirname(d) === d) return true } }
-// No .git entry on the path from a real file's directory up.
+// No .git entry on the path from a file's directory up, read lexically as the path is written.
 const outside = (f) => { for (let d = path.dirname(f); ; d = path.dirname(d)) { try { fs.lstatSync(path.join(d, '.git')); return false } catch {} if (path.dirname(d) === d) return true } }
 // A class row's git shim run as handoffLanded runs it; the timeout is what a "times out" row's proof asserts, so it does not throw.
 const gitOf = (fx, args) => spawnSync(path.join(fx.gitBin, 'git'), ['-C', fx.lane, ...args], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
@@ -1653,7 +1650,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
     } else if (/^a handoff reached through a symlinked (docs directory|lane path)/.test(label)) {
       // The lane's own path has no .git above it, the handoff's physical directory does, and there the handoff is modified.
       const st = rg(['-C', fx.repo, 'status', '--porcelain'], { env: { ...process.env, LC_ALL: 'C' } })
-      assert.equal(noGitAbove(fx), true, label)
+      assert.equal(outside(fx.handoff), true, label)
       assert.equal(fs.existsSync(path.join(fx.repo, '.git', 'HEAD')), true, label)
       assert.ok(fs.realpathSync(path.dirname(fx.handoff)).startsWith(fs.realpathSync(fx.repo) + path.sep), label)
       assert.equal(st.status, 0, label)
@@ -1666,7 +1663,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
     } else if (label === 'a handoff file that is a link into a repository where it is uncommitted') {
       // The lane path has no .git above it, the handoff is a link, and the file it reaches is modified in its repository.
       const st = rg(['-C', fx.repo, 'status', '--porcelain'], { env: { ...process.env, LC_ALL: 'C' } })
-      assert.equal(noGitAbove(fx), true, label)
+      assert.equal(outside(fx.handoff), true, label)
       assert.equal(fs.lstatSync(fx.handoff).isSymbolicLink(), true, label)
       assert.equal(fs.realpathSync(fx.handoff), fs.realpathSync(path.join(fx.repo, 'docs/handoffs/h.md')), label)
       assert.equal(st.status, 0, label)
@@ -1837,7 +1834,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
       else { assert.equal(r.status, 0, label); assert.equal(r.stdout, '', label) }
     }
   }
-  assert.equal(noGitAbove(noRepoFx), true, CLEARS[1])
+  assert.equal(outside(noRepoFx.handoff), true, CLEARS[1])
   // Under the ceiling the control's git prints the whole no-repository message from the handoff's directory, and its
   // shim prints that message at the toplevel too, while without the ceiling the shim reaches git's answer there.
   const underCeiling = rg(['-C', path.dirname(ceilingFx.handoff), ...SUBARGS['rev-parse']], { env: { ...process.env, LC_ALL: 'C', ...ceilingFx.env } })
@@ -1865,7 +1862,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
   assert.equal(shimAcross.stdout.trim(), 'true', CLEARS[2])
   // The linked control: no .git above the lane path as written, and its repository holds the handoff and memory file committed and clean.
   const linkedSt = rg(['-C', linkedFx.repo, 'status', '--porcelain']), linkedLs = rg(['-C', linkedFx.repo, 'ls-files', 'lane/docs/handoffs/h.md', 'lane/SESSION_MEMORY.md'])
-  assert.equal(noGitAbove(linkedFx), true, CLEARS[4])
+  assert.equal(outside(linkedFx.handoff), true, CLEARS[4])
   assert.equal(fs.lstatSync(linkedFx.lane).isSymbolicLink(), true, CLEARS[4])
   assert.equal(linkedSt.status, 0, CLEARS[4])
   assert.equal(linkedSt.stdout, '', CLEARS[4])
