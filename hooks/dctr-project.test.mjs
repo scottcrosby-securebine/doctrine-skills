@@ -407,7 +407,6 @@ const failedPass = [[PROJECT_PATH, 'State: Done\nCurrent', 'State: Ruled\nCurren
   [PROJECT_PATH, '- ES3: PASS, evidence: docs/PROJECT.md:78\n', '- ES3: PASS, evidence: docs/PROJECT.md:78\n\n### X2 return, 2026-09-11T10:00:00Z\nBaseline: R1\nRevision: abc123\nSeat: reviewer-z\n- ES1: PASS, evidence: a:1\n- ES2: FAIL, evidence: b:1\n- ES3: PASS, evidence: c:1\n'],
   [E3, 'State: Done', 'State: Open'],
   [E3, '- D3: PASS, evidence: tests/import.test.mjs:4\n', '- D3: PASS, evidence: tests/import.test.mjs:4\n\n### G1 regression, 2026-09-11T12:00:00Z\nItem: D3\nFound by: project pass X2\n> ES2 failed\n']]
-const REOPENED_UNRULED = mutate(failedPass)
 const REOPENED_RULED = mutate([...failedPass,
   [PROJECT_PATH, '- Coverage: satisfy E2; contribute E1', '- Coverage: satisfy E3; contribute E1'],
   [PROJECT_PATH, '- ES3: PASS, evidence: c:1\n', '- ES3: PASS, evidence: c:1\n\n### R3 ruling, 2026-09-11T11:00:00Z\nKind: coverage\nItems: ES2\nBy: owner\n> E3 is the satisfy epic for ES2\n']])

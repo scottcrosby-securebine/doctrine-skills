@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { modelFrom, check, boardRows, boardText, statusFor, PROJECT_PATH, RECORDS_LABEL } from './dctr-project.mjs'
+import { modelFrom, boardRows, boardText, statusFor, PROJECT_PATH, RECORDS_LABEL } from './dctr-project.mjs'
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
@@ -247,8 +247,6 @@ Combined check result: PASS, evidence: tests/import.test.mjs:4
 
 // A file whose value is null exists but cannot be read.
 const build = (files) => modelFrom(files[PROJECT_PATH], (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))
-const existsIn = (files) => (rel) => Object.hasOwn(files, rel)
-const run = (files) => check(build(files), existsIn(files))
 
 /** One broken variant: each [file, from, to] must occur exactly once, so a fixture can never silently
  *  equal the good project because its anchor moved. */
