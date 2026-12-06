@@ -2,10 +2,11 @@
 // tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the Codex
 // captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with parts replaced
 // or cut), or inputs built here, each saying what it is: a capture changed in a named way, or a payload, a pane text
-// or a listing written by hand in the shape Codex hands it. Each title names the input its test hands the export
-// and the answer it asserts; a table row's title is built from the row's case name and the answer the row expects.
-// Every object an export returns is compared whole, a background reading's pids in pid order. The last section
-// proves, without calling the unit, facts the tests rest on in the captures, at least one for each capture used.
+// or a listing written by hand, some reduced to the fields a case reads and one malformed on purpose. Each title
+// names the input its test hands the export and the answer it asserts; a table row's title is built from the row's
+// case name and the answer the row expects. Every object an export returns is compared whole, a background reading's
+// pids in pid order. The last section proves, without calling the unit, facts the tests rest on in the captures, at
+// least one for each capture used.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as F from './dctr-codex.fixtures.mjs'
@@ -401,6 +402,7 @@ const OBSERVATIONS = [
   ['TUI_TURN, herdr status undefined, no work', F.TUI_TURN, undefined, NOBG, obsOf({ idle: true })],
   ['TUI_TURN, herdr working, no work', F.TUI_TURN, 'working', NOBG, obsOf()],
   ['TUI_TURN, herdr blocked, no work', F.TUI_TURN, 'blocked', NOBG, obsOf()],
+  ['TUI_TURN, herdr status unknown (a failed pane lookup), no work', F.TUI_TURN, 'unknown', NOBG, obsOf()],
   ['TUI_TURN, herdr done, the tty loop running', F.TUI_TURN, 'done', LIVE, obsOf({ backgroundRunning: true })],
   ['TUI_TURN with the ready line, herdr done, no work', readyTurn, 'done', NOBG, obsOf()],
   ['TUI_TURN cut before its end, herdr done, no work', F.TUI_TURN.slice(0, 12), 'done', NOBG, obsOf()],
@@ -442,6 +444,7 @@ const STEPS = [
   ['a running turn quiet for the stall time', { turn: RUNNING, stalledFor: 120000 }, STALL],
   ['an ended turn quiet past the stall time', { stalledFor: 500000 }, act('wait', 'nothing to report')],
   ['an API error, a held Stop', { obs: { apiError: 'internal_server_error' }, held: true }, act('stopFailure', 'the turn ended with an API error (internal_server_error)')],
+  ['an API error, no held Stop', { obs: { apiError: 'internal_server_error' } }, act('stopFailure', 'the turn ended with an API error (internal_server_error)')],
   ['a held Stop, unknown work, inside the grace', { held: true, obs: { backgroundRunning: true, backgroundUnknown: 'no Codex process above the hook' }, unknownFor: 50 }, act('wait', 'the background work could not be read, inside the grace')],
   ['a held Stop, unknown work, past the grace', { held: true, obs: { backgroundRunning: true, backgroundUnknown: 'no Codex process above the hook' }, unknownFor: 150 }, act('unknown', 'the background work could not be read (no Codex process above the hook)')],
   ['a held Stop, unknown work, at the grace exactly', { held: true, obs: { backgroundRunning: true, backgroundUnknown: 'x' }, unknownFor: 100 }, act('unknown', 'the background work could not be read (x)')],
