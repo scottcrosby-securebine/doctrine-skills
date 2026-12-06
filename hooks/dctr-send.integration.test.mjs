@@ -10,7 +10,8 @@
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
 // them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
 // assertions are that clause's conjuncts in that clause's order; the in-process clauses 2s and 3i are in
-// hooks/dctr-send.test.mjs. A title names the case its fixture belongs to and the answer the test asserts for it,
+// hooks/dctr-send.test.mjs. Four tests are new and port no clause: 2a3 (a role name holding / or .), 2f2 (a reading
+// whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. Every child process this file spawns is bounded by a timeout that kills it with
 // SIGKILL: a sender or wake-all that times out, and a spawn that fails, throw rather than fail an assertion, except
 // where a test asserts the timeout itself (a git shim still running after 1.5 s); the shims' own children are not
