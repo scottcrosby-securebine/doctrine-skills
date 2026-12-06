@@ -411,6 +411,35 @@ test('clause 2k: wake on a warned session whose handoff landed after the warning
   assert.deepEqual(early, [])
 })
 
+test('clause 2k2: wake on a warned session whose handoff landed after the warning and whose transcript holds after it only a meta user entry: exit 0, /clear, the resume line and the nudge, in order', async () => {
+  const metaFx = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { busyAfterType: 2, clearSession: 'S-next' } })
+  const meta = { type: 'user', isMeta: true, timestamp: ts(H + 1000), message: { role: 'user', content: 'Caveat: local command' } }
+  handed(metaFx, { latch: ['S'], warnedAt: H - 60000, handoffAt: H, session: 'S', transcript: [asst(H - 120000), meta] })
+  const r = await sender(metaFx, ['wake', 'a'])
+  assert.equal(r.code, 0, show(metaFx, r))
+  assert.deepEqual(typed(metaFx), THREE)
+})
+
+const BAD_NAMES = ['a/b', 'a.b']
+test('clause 2a3: send a/b, send a.b, wake a/b and wake a.b, and report from DCTR_ROLE a/b and a.b: each exits 1, and nothing is held, nothing written to the inbox and nothing typed', async () => {
+  for (const name of rows(BAD_NAMES)) {
+    const fx = fixture()
+    const runs = [await sender(fx, ['send', name, 'hi']), await sender(fx, ['wake', name]), await sender(fx, ['report', 'report', 'hi'], { env: { DCTR_ROLE: name } })]
+    assert.deepEqual(runs.map((r) => r.code), [1, 1, 1], `${name}: ${show(fx, runs[0])}`)
+    assert.equal(fs.existsSync(path.join(fx.run, 'held')), false, name)
+    assert.equal(fs.existsSync(path.join(fx.run, 'inbox')), false, name)
+    assert.deepEqual(typed(fx), [], name)
+  }
+})
+
+test('clause 2f2: send and wake to a pane whose reading names an empty session: each exits 0, the send holds its message, and nothing is typed', async () => {
+  const fx = fixture({ session: '' })
+  const runs = [await sender(fx, ['send', 'a', 'hi']), await sender(fx, ['wake', 'a'])]
+  assert.deepEqual(runs.map((r) => r.code), [0, 0], show(fx, runs[0]))
+  assert.equal(held(fx).length, 1)
+  assert.deepEqual(typed(fx), [])
+})
+
 test('clause 2l: wake types no /clear when the handoff predates the warning, the warning names another session, an R16 line follows it, the session started a turn since the handoff, its transcript is damaged, or no restore file names it: exit 0, the nudge alone where the warning names another session, nothing where it names the pane\'s, and a woke line printed only where the nudge was typed (D103, E15-D277)', async () => {
   for (const [label, fx] of rows(unhandedFx)) {
     const r = await sender(fx, ['wake', 'a'])
