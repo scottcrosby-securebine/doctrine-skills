@@ -12,7 +12,8 @@
 // starting "fixture proof" names a fixture and the fact the test reads from it without calling any unit. The account
 // identifiers planted for the scan and redaction tests are built at run time, so this file carries none of them. The
 // files read beside the captures are every file under hooks/ and the skills plugin's skills/, for the identifier scan.
-// The module is imported as a namespace, so an export gone or not a function fails its tests on an assertion.
+// The module is imported as a namespace, so doctorSummary, privateFindings or doctorRedact, the three the old selftest
+// reached through a typeof guard, gone or not a function fails each test calling it on an assertion.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -53,11 +54,11 @@ const TAMPERS = [
   ['the prompt gate is not trusted, so it never runs', 'codex', ['G1', 'T1'], (o) => {
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
     o.blocked.gated = null
-    o.log.splice(i + 1, 0, { t: o.log[i].t + 1, event: 'Stop', keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'], restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
+    o.log.splice(i + 1, 0, { ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
   }, (o) => o.blocked.gated === null && o.log.filter((e) => e.event === 'Stop').length === 3],
   ['the host ignores the gate\'s block: a turn follows the marked line', 'codex', ['G1'], (o) => {
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
-    o.log.splice(i + 1, 0, { t: o.log[i].t + 1, event: 'Stop', keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'], restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
+    o.log.splice(i + 1, 0, { ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
   }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3],
   ['the cycle hook leaves no sign it ran on Stop', 'claude', ['T1'], (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') },
     (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
@@ -188,22 +189,22 @@ test('fixture proof: the codex capture\'s composer.afterClear is a string with n
 })
 
 for (const host of ['codex', 'claude']) {
-  test(`doctorVerdict on the ${host} capture as taken: every row ok, and doctorExit of its rows is 0`, () => {
+  test(`doctorVerdict on the ${host} capture as taken: every row ok, doctorExit of its rows is 0, and those same rows hold one row for each DOCTOR_SIGNALS code${host === 'claude' ? ' not marked codexOnly' : ''}`, () => {
     const rows = doctorVerdict(caps[host])
     assert.deepEqual(rows.filter((r) => r.ok !== true), [])
     assert.equal(doctorExit(rows), 0)
-  })
-  test(`doctorVerdict on the ${host} capture as taken: one row for each DOCTOR_SIGNALS code${host === 'claude' ? ' not marked codexOnly' : ''}`, () => {
     const want = Object.keys(DOCTOR_SIGNALS).filter((c) => host === 'codex' || !DOCTOR_SIGNALS[c].codexOnly)
     assert.ok(want.length > 0)
-    assert.deepEqual(doctorVerdict(caps[host]).map((r) => r.code).sort(), want.sort())
+    assert.deepEqual(rows.map((r) => r.code).sort(), want.sort())
   })
 }
 
 // The summary the doctor prints: its rows, then the hook areas the drive does not exercise, then the verdict, so a
 // green run never reads as covering them.
 const AREAS = ['PostToolUse', 'SubagentStart', 'SubagentStop', 'SessionEnd sweep', 'PermissionRequest', 'Notification', 'background terminal']
-const green = () => fn('doctorSummary')({ codex: doctorVerdict(caps.codex), claude: doctorVerdict(caps.claude) })
+// One summary of both captures, made once and read by every test below, as the old file read one string.
+let greenText
+const green = () => (greenText ??= fn('doctorSummary')({ codex: doctorVerdict(caps.codex), claude: doctorVerdict(caps.claude) }))
 
 test('doctorSummary on both captures as taken: an H2 row, a "does not exercise" line after the first H2 row, each of AREAS after it, and a last line saying every signal it reads holds', () => {
   const lines = green().split('\n')
@@ -215,10 +216,10 @@ test('doctorSummary on both captures as taken: an H2 row, a "does not exercise" 
 })
 
 const drift1 = () => { const o = copy(caps.codex); o.pane.agent_status = 'working'; return o }
-test('doctorSummary on the codex capture with herdr reporting the pane working: names "drift in codex H1" and still holds "does not exercise", and the capture still reads working after the calls', () => {
-  const o = drift1(), text = fn('doctorSummary')({ codex: doctorVerdict(o) })
-  assert.match(text, /drift in codex H1/)
-  assert.match(text, /does not exercise/)
+test('doctorSummary on the codex capture with herdr reporting the pane working, called twice: the first names "drift in codex H1", the second holds "does not exercise", and the capture still reads working after the calls', () => {
+  const o = drift1(), summary = fn('doctorSummary')
+  assert.match(summary({ codex: doctorVerdict(o) }), /drift in codex H1/)
+  assert.match(summary({ codex: doctorVerdict(o) }), /does not exercise/)
   assert.equal(o.pane.agent_status, 'working')
 })
 test('fixture proof: the codex capture edited to report the pane working reads agent_status working, and the capture as taken does not', () => {
@@ -270,10 +271,10 @@ const plantedText = JSON.stringify(planted, null, 1)
 const Q = Object.values(PLANT)
 const KEYS = ['creator_user_id', 'creator_account_id', 'userEmail', 'organizationUuid', 'account_id']
 
-test('privateFindings on the claude capture planted with PLANT\'s five identifiers: each value and each of KEYS is in a finding, and on its screen the e-mail is', () => {
-  const privateFindings = fn('privateFindings'), f = privateFindings(plantedText)
-  for (const v of Q) assert.ok(f.some((x) => x.includes(v)), v)
-  for (const k of KEYS) assert.ok(f.some((x) => x.includes(k)), k)
+test('privateFindings on the claude capture planted with PLANT\'s five identifiers, called once for each value and each of KEYS: each is in a finding, and on its screen the e-mail is', () => {
+  const privateFindings = fn('privateFindings')
+  for (const v of Q) assert.ok(privateFindings(plantedText).some((x) => x.includes(v)), v)
+  for (const k of KEYS) assert.ok(privateFindings(plantedText).some((x) => x.includes(k)), k)
   assert.ok(privateFindings(planted.composer.screen).some((x) => x.includes(PLANT.email)))
 })
 test('fixture proof: the planted claude capture as JSON holds each PLANT value, "claude.ai Gmail" and each of KEYS', () => {
@@ -347,6 +348,7 @@ test('fixture proof: TAMPERS, PAYLOAD_TAMPERS, AREAS, SHOWN, PLANT, plantedLines
 test('doctorVerdict on { host: "codex" }: does not throw, and returns one row for each DOCTOR_SIGNALS code, every one ok false', () => {
   let rows
   assert.doesNotThrow(() => { rows = doctorVerdict({ host: 'codex' }) })
+  assert.ok(Array.isArray(rows), JSON.stringify(rows))
   assert.deepEqual(rows.map((r) => r.code).sort(), Object.keys(DOCTOR_SIGNALS).sort())
   assert.ok(rows.every((r) => r.ok === false))
 })

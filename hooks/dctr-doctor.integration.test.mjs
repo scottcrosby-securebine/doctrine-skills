@@ -1,13 +1,14 @@
 // node:test suite running hooks/dctr-doctor.mjs, the doctor, as a process: its --save argument, and its cleanup when it
 // is interrupted. Ported from the process clauses of the old dctr-doctor.selftest.mjs, in their order; the doctor's
 // decisions are tested in process by hooks/dctr-doctor.test.mjs. No live host. The two --save tests run the doctor with
-// a PATH holding only sh, in a dir under os.tmpdir(). Every RUNS row runs it with a stub herdr on its PATH that plays
-// the server (a shell holding a child, neither ever stopped by `server stop`, and, in the runs whose row sets orphan,
+// a PATH holding only sh, in a dir under os.tmpdir(). Every RUNS row but spawnFail (whose herdr cannot start) runs it
+// with a stub herdr on its PATH that plays the server (a shell holding a child, neither ever stopped by `server stop`, and, in the runs whose row sets orphan,
 // an orphan re-parented away from it), a stub claude or codex that answers --version, and the system tools linked into
 // a dir under os.tmpdir() without herdr, codex or claude, with fake credentials in a scratch HOME; each run's own files
 // go under a dir this file makes in /tmp and removes, also when the run throws. Each run is interrupted while the drive
 // waits for the host, unless its row says otherwise. What it left running is read from /proc where the host has it and
-// from the pids the stub recorded, and every recorded pid still alive is killed before the run returns.
+// from the pids the stub recorded; before the run returns, every process still carrying its marker and every recorded
+// pid still running one of the stub's own commands is killed.
 //
 // A test title names the doctor run (its RUNS row, or the arguments it is started with) and the outcome the test
 // asserts for it; a title starting "fixture proof" names a fixture and the fact the test reads from it without the
@@ -47,11 +48,11 @@ test('dctr-doctor.mjs --save, PATH holding only sh: exit 2, "cannot run: no herd
 // R2-B8: an interrupted doctor stops what it started and removes its scratch dir, which holds copies of the user's
 // credentials, on a host with /proc and on one without (macOS, here /proc made unreadable to the doctor alone).
 // The server also starts, unless STUB_TREE is empty, a child in a session of its own: in the server's tree and out of its
-// process group, so only the ps walk of that tree stops it; and a child that leaves its tree and drops the run marker
+// process group, so, where no /proc shows its marker, only the ps walk of that tree stops it; and a child that leaves its tree and drops the run marker
 // while staying in its process group, so only the group kill stops it. The orphan is in a session of its own too, so neither the
 // tree nor the group reaches it and only the /proc scan does.
 // The stub's own settings (STUB_DIR, STUB_SAVE, STUB_ORPHAN, STUB_TREE) are written into the script, since the doctor passes
-// no variable of its caller's through to it; the server records the environment it was started with, and `environ`
+// none of them through to it; the server records the environment it was started with, and `environ`
 // prints the one the stub is run with.
 const STUB_HERDR = `#!/bin/sh
 echo "$*" >> "$STUB_DIR/calls"
@@ -102,8 +103,19 @@ const stubPids = (stub) => ['server.pid', 'tree.pid', 'group.pid', 'orphan.pid']
 const stubAlive = (stub) => stubPids(stub).filter((pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }); if (r.error) throw r.error; return r.status === 0 && !/^Z/.test(r.stdout.trim()) })
 /** pid, ppid and pgid as ps gives them, or null for a pid ps does not know. */
 const psIds = (pid) => { const r = spawnSync('ps', ['-o', 'pid=,ppid=,pgid=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim().split(/\s+/).map(Number) : null }
-/** The pids from `pid`'s parent up to pid 1, as ps gives them. */
-const ancestors = (pid) => { const out = []; for (let p = psIds(pid)?.[1]; p && p > 1 && out.length < 64; p = psIds(p)?.[1]) out.push(p); return out }
+/** The pids from `pid`'s parent up to pid 1, as ps gives them: { chain, complete }, complete only when the walk read
+ *  every parent and reached pid 1. */
+const ancestors = (pid) => {
+  const chain = []
+  for (let ids = psIds(pid); ids; ids = psIds(ids[1])) {
+    if (ids[1] <= 1) return { chain, complete: true }
+    if (chain.length >= 64) break
+    chain.push(ids[1])
+  }
+  return { chain, complete: false }
+}
+/** Whether `pid` runs one of the stub's own commands: a sleep 300 to 303, or a shell running a script under `base`. */
+const owned = (pid, base) => { const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 && (/^sleep 30[0-3]$/.test(r.stdout.trim()) || r.stdout.includes(base + '/')) }
 /** Whether ps knows `pid` and it is not a zombie. */
 const alive = (pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 && !/^Z/.test(r.stdout.trim()) }
 const markerProcs = (root) => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).filter((pid) => {
@@ -161,8 +173,8 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     // The orphan, seen before the signal: on the plain run, a sleep 301 carrying the run's marker where /proc shows it; on
     // every orphan run, the pid the stub recorded for it, alive, with its [pid, ppid, pgid] and its ancestors as ps gives them.
     let orphans = 0, orphanIds = null, orphanUp = null, orphanAlive = false
-    if (started && orphan && !fakeProc) await waitFor(() => { const r = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim(); orphans = markerProcs(r).filter((pid) => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('301') } catch { return false } }).length; return orphans }, 20000)
     if (started && orphan) orphanIds = await waitFor(() => { try { return psIds(fs.readFileSync(path.join(stub, 'orphan.pid'), 'utf8').trim()) } catch { return null } }, 20000)
+    if (orphanIds && !fakeProc) await waitFor(() => { const r = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim(); orphans = markerProcs(r).filter((pid) => Number(pid) === orphanIds[0]).length; return orphans }, 20000)
     if (orphanIds) { orphanAlive = alive(orphanIds[0]); orphanUp = ancestors(orphanIds[0]) }
     // The tree and group children's places, read before the signal: [pid, ppid, pgid] for each and the server, and, where
     // /proc shows it, whether the group child carries the run's marker.
@@ -181,7 +193,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     // The run's dir as the server saw it, so processes are looked for whether or not the dir is still there.
     let runRoot = null
     try { runRoot = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim() || null } catch { /* the server never ran */ }
-    const procs = runRoot ? [...new Set([...(hasProc ? markerProcs(runRoot) : []), ...stubAlive(stub)])] : []
+    const procs = [...new Set([...(hasProc && runRoot ? markerProcs(runRoot) : []), ...stubAlive(stub)])]
     const left = roots.flatMap((r) => fs.readdirSync(r))
     let calls = ''
     try { calls = fs.readFileSync(path.join(stub, 'calls'), 'utf8') } catch { /* the stub never ran */ }
@@ -218,8 +230,14 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
   } finally {
     // Whatever the run left running is stopped here, also when it threw, so a failed case leaves nothing behind: the
     // doctor if it is still up, then every pid the stub recorded that ps still shows alive.
+    // Each step is guarded on its own, so one that throws never skips the removals.
     if (child && child.exitCode === null && child.signalCode === null) try { child.kill('SIGKILL') } catch { /* gone */ }
-    for (const pid of stubPids(stub)) if (alive(pid)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ }
+    try {
+      let root = null
+      try { root = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim() || null } catch { /* the server never ran */ }
+      if (hasProc && root) for (const pid of markerProcs(root)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ }
+    } catch { /* no /proc listing */ }
+    try { for (const pid of stubPids(stub)) if (owned(pid, base)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ } } catch { /* a pid file unreadable */ }
     fs.rmSync(base, { recursive: true, force: true })
     if (outer) fs.rmSync(outer, { recursive: true, force: true })
   }
@@ -257,12 +275,12 @@ test('RUNS.fakeProc, the doctor interrupted with SIGINT under the stand-in /proc
   assert.deepEqual(r.roots, [], show(r))
   assert.deepEqual(r.procs, [], show(r))
 })
-test('fixture proof: in RUNS.fakeProc, read with ps before the signal, the orphan was alive, the server was none of its ancestors, and its process group was not the server\'s, so neither the walk of the server\'s tree nor the group kill reaches it', () => {
+test('fixture proof: in RUNS.fakeProc, read with ps before the signal, the orphan was alive, a complete walk of its ancestors to pid 1 met no server, and its process group was not the server\'s, so neither the walk of the server\'s tree nor the group kill reaches it', () => {
   const r = ints.fakeProc, o = r.orphanIds, sv = r.shape?.server
   assert.ok(o && sv, show(r))
   assert.equal(r.orphanAlive, true, show(r))
-  assert.ok(Array.isArray(r.orphanUp), show(r))
-  assert.equal(r.orphanUp.includes(sv[0]), false, show(r))
+  assert.equal(r.orphanUp?.complete, true, show(r))
+  assert.equal(r.orphanUp.chain.includes(sv[0]), false, show(r))
   assert.notEqual(o[2], sv[2])
 })
 for (const [name, key] of [['plain', 'plain'], ['without /proc', 'noProc']]) {
@@ -380,7 +398,7 @@ test('fixture proof: the TMPDIR the linked and linkedCodex runs were handed was 
   assert.equal(ints.linked.linked, true)
   assert.equal(ints.linkedCodex.linked, true)
 })
-test('fixture proof: RUNS.plain, noProc, term, keep and save reached the stub server before the signal and recorded the run\'s dir, the keep run\'s scratch dir held more than one file, and where /proc exists the plain run saw its orphan', () => {
+test('fixture proof: RUNS.plain, noProc, term, keep and save reached the stub server before the signal and recorded the run\'s dir, the keep run\'s scratch dir held more than one file, and where /proc exists the plain run saw its orphan, by its recorded pid, carrying the run\'s marker', () => {
   for (const k of ['plain', 'noProc', 'term', 'keep', 'save']) {
     assert.equal(ints[k].started, true, k)
     assert.ok(ints[k].runRoot, k)
@@ -414,7 +432,7 @@ test('fixture proof: RUNS.long62\'s TMPDIR is 62 bytes, putting herdr\'s socket 
   assert.equal(atRoot(ints.long60.tmp, 'r', 'cc-socks', '9999999.sock'), 103)
 })
 // An interrupt between the scratch dir and the herdr server, here while a host answers --version, still cleans up.
-test('RUNS.version, the doctor interrupted with SIGINT while the stub claude answers --version: exit 130, no scratch dir left, no stub server process recorded or left', () => {
+test('RUNS.version, the doctor interrupted with SIGINT while the stub claude answers --version: exit 130, no scratch dir left, and no process the stub recorded still alive', () => {
   const r = ints.version
   assert.equal(r.started, true, show(r))
   assert.equal(r.code, 130, show(r))
