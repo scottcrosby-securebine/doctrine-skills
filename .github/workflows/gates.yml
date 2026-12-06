@@ -117,16 +117,15 @@ jobs:
         # Needs node, git and sh.
         run: node --test hooks/dctr-orchestrate.test.mjs hooks/dctr-orchestrate.integration.test.mjs
 
-      - name: project format check tamper test
-        # Three clauses per check rule in dctr-project.mjs over a known-good project and one-line
-        # broken variants, plus the status command's unknown-versus-none reads with tripwire herdr, gh
-        # and curl on PATH. Pure node, no network, no herdr server.
-        run: node hooks/dctr-project.selftest.mjs
-
-      - name: project history-walk tamper test
-        # Drives projects through lifecycle sequences as doctrine-project's SKILL.md writes them and runs
-        # check after every step: legal steps clean, illegal steps named, and every prescribed fix clean.
-        run: node hooks/dctr-project.history.selftest.mjs
+      - name: project format check, status and board tests
+        # node --test over hooks/dctr-project.mjs: in process, parseDoc, check and formatFinding on a known-good
+        # project and broken variants per check rule (the finding list compared whole, each fixture proved
+        # without the checker), the lifecycle histories with check after every step, statusLines, statusFor's
+        # throw on an unreadable project, boardRows, boardText and the readers over a temp tree; then the CLI
+        # spawned for check, status and board, with tripwire herdr, gh and curl on PATH, except the one Tracks
+        # status run, which puts a herdr stub answering two panes on PATH instead. Node, git and sh, no network,
+        # no herdr server.
+        run: node --test hooks/dctr-project.test.mjs hooks/dctr-project.integration.test.mjs
 
       - name: status page server tests
         # node --test over hooks/dctr-page.mjs: startRefusal, requestDecision and pageHtml/errorHtml in process, each
