@@ -11,6 +11,8 @@
 // Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails to spawn throws its
 // error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
 // herdr was called zero times covers every run since the test that last cleared that tripwire, as its title says.
+// The CLI runs come in the selftest's order and number where a test reads them, and a file a run must write or keep is
+// asserted to be a regular file before it is read, so a run that deleted it fails an assertion.
 // Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -45,6 +47,8 @@ const spawn = (cmd, args, opts = {}) => {
   return r
 }
 const cli = (...args) => spawn('node', [script, ...args])
+/** A file's text, failing an assertion first when it is not a regular file: a run that deleted or never wrote a file it must write or keep fails a test, never crashes it. */
+const text = (f) => { assert.ok(fs.statSync(f, { throwIfNoEntry: false })?.isFile(), `${f} is not a regular file`); return fs.readFileSync(f, 'utf8') }
 const writeTree = (root, files) => { for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body) } }
 
 test('the tripwire table names herdr, gh and curl, each a script on the PATH children get', () => {
@@ -278,6 +282,13 @@ const deepM = path.join(tmp, 'deep-member')
 writeTree(deepM, mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/a/b/p1.md']]))
 writeTree(deepM, { 'docs/records/a/b/p1.md': '# Phase p1 deep\nstate: Open\n', 'docs/records/a/b/stray.md': '# stray\nwrapper: doctrine-code\nstate: Open\n' })
 
+test('CLI check: the good tree exits 0 and prints nothing on stdout', () => {
+  const rGood = cli('check', good)
+  assert.equal(rGood.status, 0, rGood.stdout + rGood.stderr)
+  assert.equal(rGood.stdout.trim(), '')
+  assert.equal(rGood.stdout, '')
+})
+
 test('CLI via a symlink (ORC7-1): node on dctr-project.mjs through a symlinked hooks directory, with no arguments, exits 2 printing the usage line', () => {
   const projLink = path.join(tmp, 'linked-hooks'); fs.symlinkSync(import.meta.dirname, projLink)
   assert.ok(fs.lstatSync(projLink).isSymbolicLink())
@@ -286,13 +297,6 @@ test('CLI via a symlink (ORC7-1): node on dctr-project.mjs through a symlinked h
   assert.equal(rLink.status, 2, rLink.stderr)
   assert.ok(rLink.stderr.includes('usage: node dctr-project.mjs check|status|board'))
   assert.equal(rLink.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
-})
-
-test('CLI check: the good tree exits 0 and prints nothing on stdout', () => {
-  const rGood = cli('check', good)
-  assert.equal(rGood.status, 0, rGood.stdout + rGood.stderr)
-  assert.equal(rGood.stdout.trim(), '')
-  assert.equal(rGood.stdout, '')
 })
 
 test('CLI check: a tree whose Current epic is E9 exits 1 printing the one finding as <path>:<line>: <rule>: <message>', () => {
@@ -340,7 +344,7 @@ test('CLI status lists a record an epic Members line names two levels below Reco
 })
 
 test('CLI status [3: that record sits two levels below Records and only the Members line names it]', () => {
-  const e1 = fs.readFileSync(path.join(deepM, 'docs/epics/E1.md'), 'utf8')
+  const e1 = text(path.join(deepM, 'docs/epics/E1.md'))
   assert.ok(/^- phase p1: docs\/records\/a\/b\/p1\.md$/m.test(e1))
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
 })
@@ -374,9 +378,9 @@ for (const [name, root] of rows(SAME_TREES)) {
     assert.equal(`${lines.join('\n')}\n`, printed.stdout)
   })
 }
-test('statusFor S-A [3: the good tree prints an open record and live seats: unknown, so the comparison covers more than a header]', () => {
-  const out = cli('status', good).stdout
-  assert.ok(out.includes('  docs/records/p3.md: state: Open') && out.includes('live seats: unknown'))
+test('statusFor S-A [3: two CLI status runs on the good tree print, the first an open record and the second live seats: unknown, so the comparison covers more than a header]', () => {
+  // Two runs, as the selftest made them: each conjunct is read from its own.
+  assert.ok(cli('status', good).stdout.includes('  docs/records/p3.md: state: Open') && cli('status', good).stdout.includes('live seats: unknown'))
 })
 
 const UNREADABLE_TREES = [['no docs/PROJECT.md', empty, 'ENOENT'], ['a docs/PROJECT.md that is a directory', unreadable, 'EISDIR']]
@@ -399,16 +403,19 @@ test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV empty, call
 // P1-C1: status piped from a roster far past one pipe buffer prints every byte.
 const big = path.join(tmp, 'big-roster'), ROWS = 30000
 writeTree(big, { [PROJECT_PATH]: `# Project: big\nState: Ruled\nCurrent epic: E1\nCertification target: none\nRecords: none\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n${Array.from({ length: ROWS }, (_, i) => `| E${i + 1} | T | docs/epics/E${i + 1}.md |`).join('\n')}\n` })
+/** The bytes statusFor returns for the big roster, joined with a final newline: computed once, before the piped run, and read by both tests below. */
+let bigWant
 test('statusFor S-A: CLI status piped from a 30,000-epic roster exits 0 and prints every byte statusFor returns, newline included', () => {
-  const wantText = Buffer.from(`${asCli(big).join('\n')}\n`)
+  const wantText = bigWant = Buffer.from(`${asCli(big).join('\n')}\n`)
   const piped = spawn('node', [script, 'status', big], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 })
   assert.equal(piped.status, 0)
   assert.equal(piped.stdout.length, wantText.length)
   assert.ok(piped.stdout.equals(wantText), 'the piped bytes differ from statusFor\'s lines joined with a final newline')
 })
-test('statusFor S-A [3: that roster has 30,000 rows, and the output it should print is several pipe buffers long]', () => {
-  assert.equal((fs.readFileSync(path.join(big, PROJECT_PATH), 'utf8').match(/^\| E\d+ \| T \|/gm) ?? []).length, ROWS)
-  assert.ok(Buffer.byteLength(`${asCli(big).join('\n')}\n`) > 4 * 65536)
+test('statusFor S-A [3: that roster has 30,000 rows, and the reference the piped test compared with is several pipe buffers long]', () => {
+  assert.equal((text(path.join(big, PROJECT_PATH)).match(/^\| E\d+ \| T \|/gm) ?? []).length, ROWS)
+  assert.ok(Buffer.isBuffer(bigWant), 'the piped test computed no reference')
+  assert.ok(bigWant.length > 4 * 65536)
 })
 
 test('CLI status: a contained session (HERDR_ENV=1, DCTR_VIEW_REQUEST_DIR set) prints live seats: unknown, and herdr has still been called zero times', () => {
@@ -449,12 +456,10 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-/** A fixture file's text for a proof: any failed read throws, so a proof never passes on a file it could not read. */
-const text = (f) => fs.readFileSync(f, 'utf8')
-/** Every path under a tree, sorted, each with its text (a directory as 'dir', anything else as 'other'): what a run that writes nothing leaves unchanged. */
+/** Every path under a tree, sorted, each with its type, its mode and, for a file, its text: what a run that writes nothing leaves unchanged. */
 const listing = (root) => fs.readdirSync(root, { recursive: true }).map(String).sort().map((rel) => {
   const f = path.join(root, rel), st = fs.lstatSync(f)
-  return [rel, st.isFile() ? fs.readFileSync(f, 'utf8') : st.isDirectory() ? 'dir' : 'other']
+  return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
 })
 /** Every board.md under a tree. */
 const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
@@ -464,11 +469,13 @@ const bt = path.join(tmp, 'board'); writeTree(bt, BOARD)
 spawn('git', ['init', '-q', bt])
 fs.appendFileSync(path.join(bt, '.git/info/exclude'), `${REC}/\n`)
 const boardFile = path.join(bt, REC, 'board.md')
+/** The board.md the first board run wrote, as the selftest saved it: the reference the planted-line rerun is compared with. */
+let firstBoard
 const ci = (rel) => spawn('git', ['-C', bt, 'check-ignore', '-q', rel]).status
 
 test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire cleared first, exits 0, writes boardText of boardRows over the same tree, and prints the one wrote line naming the file and 2 rows', () => {
   fs.rmSync(trip('herdr'), { force: true })
-  const rB = cli('board', bt), bText = text(boardFile)
+  const rB = cli('board', bt), bText = firstBoard = text(boardFile)
   assert.equal(rB.status, 0, rB.stdout + rB.stderr)
   assert.equal(bText.split('\n').filter((l) => /^\| lane-/.test(l)).length, 2)
   assert.ok(/^\| lane-a \|/m.test(bText) && /^\| lane-b \|/m.test(bText))
@@ -500,8 +507,9 @@ test('board E15-D18 control [1]: the same file written at the repo root, outside
   try { assert.equal(ci('board.md'), 1) } finally { fs.rmSync(path.join(bt, 'board.md')) }
 })
 
-test('board E15-D17 control [1] and B1 [2]: a State: Open line planted in board.md makes status list it, and a board rerun overwrites the file whole, removing it', () => {
-  const bText = text(boardFile)
+test('board E15-D17 control [1] and B1 [2]: a State: Open line planted in board.md makes status list it, and a board rerun overwrites the file whole, leaving exactly the bytes the first board run wrote', () => {
+  assert.equal(typeof firstBoard, 'string', 'the first board run saved no board')
+  const bText = firstBoard
   fs.writeFileSync(boardFile, bText + 'State: Open\n')
   assert.ok(cli('status', bt).stdout.includes(`${REC}/board.md: State: Open`))
   const rB2 = cli('board', bt)
@@ -564,14 +572,16 @@ for (const [name, edit, why] of rows(EPIC_REFUSALS)) {
   })
 }
 
-test('board B1: the malformed argument lists board with two roots and board --x exit 2 printing the usage line naming board, and board on a tree with no PROJECT.md exits 2 printing the cannot-read line', () => {
+test('board B1: the malformed argument lists board with two roots and board --x (run twice, the second run\'s stderr read) exit 2 printing the usage line naming board, and board on a tree with no PROJECT.md exits 2 printing the cannot-read line', () => {
   const two = cli('board', bt, bt)
   assert.equal(two.status, 2)
   assert.equal(two.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
+  // Two runs of board --x, as the selftest made them: the first for its exit, the second for its stderr.
   const flag = cli('board', '--x')
   assert.equal(flag.status, 2)
-  assert.ok(flag.stderr.includes('check|status|board'))
-  assert.equal(flag.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
+  const flag2 = cli('board', '--x')
+  assert.ok(flag2.stderr.includes('check|status|board'))
+  assert.equal(flag2.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
   const none = cli('board', empty)
   assert.equal(none.status, 2)
   assert.equal(none.stderr, `dctr-project: cannot read docs/PROJECT.md under ${empty} (ENOENT)\n`)
