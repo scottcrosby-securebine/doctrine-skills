@@ -2,7 +2,7 @@
 // tmp dir, no process, no herdr, no file read. Rollouts, payloads, pane reads and process listings are the Codex
 // captures in hooks/dctr-codex.fixtures.mjs (a few of them, as their own comments say, captures with parts replaced
 // or cut), or inputs built here, each saying what it is: a capture changed in a named way, or a payload, a pane text
-// or a listing written by hand, some reduced to the fields a case reads and one malformed on purpose. Each title
+// or a listing written by hand, some reduced to the fields a case reads and some malformed on purpose. Each title
 // names the input its test hands the export and the answer it asserts; a table row's title is built from the row's
 // case name and the answer the row expects. Every object an export returns is compared whole, a background reading's
 // pids in pid order. The last section proves, without calling the unit, facts the tests rest on in the captures, at
