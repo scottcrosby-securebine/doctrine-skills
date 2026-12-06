@@ -535,7 +535,8 @@ test('3l: without the guard: the six H.unknown fixtures open with cd "$D", cd -,
 
 test('3n: every key of F, R, G, GR, H, LK and FS was obtained by a proof above through prove() or is in BASH, and every BASH entry names a key of those tables', () => {
   // The names first, so an emptied table still leaves every unproved key named; the emptiness and BASH checks after.
-  assert.deepStrictEqual(unproved(TABLES, new Set([...proved, ...BASH])), [])
+  // Over the imported tables themselves, not the registry, so an emptied TABLES still leaves every key named.
+  assert.deepStrictEqual(unproved({ F, R, G, GR, H, LK, FS }, new Set([...proved, ...BASH])), [])
   for (const k of list(BASH)) { const [t, key] = k.split('.'); assert.ok(Object.hasOwn(TABLES[t] ?? {}, key), k) }
   for (const [t, tab] of rows(TABLES)) list(Object.keys(tab), t)
 })

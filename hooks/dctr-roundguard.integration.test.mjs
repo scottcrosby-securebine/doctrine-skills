@@ -12,7 +12,8 @@
 // parses to something other than an array allows the call. Each title starts with the old selftest's clause id (2p and
 // 2q their own) and names the fixtures its test runs (the case each belongs to)
 // and the answer it asserts for them, nothing beyond those inputs. Every module-scope table, emptied, trips a test, apart
-// from D, whose emptying fails the file as it loads (its record paths are written at load).
+// from D, and R in hooks/dctr-roundguard.fixtures.mjs, whose emptying fails the file as it loads (D's record paths
+// and R's record texts are written at load).
 // Needs bash.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a case means a herdr TUI pane or no host.
@@ -304,9 +305,10 @@ test('3h: without the guard: durable and the home dir lie outside every tmp dir,
   assert.ok(text('recTmp').includes(`${scratchTmp}/scratchpad/gate.out`))
   assert.ok(inside(scratchTmp, tmp))
   assert.ok(fs.lstatSync(prove('D', 'notDir')).isFile())
-  assert.throws(() => JSON.parse(text('badLatch')))
+  const bad = text('badLatch'); assert.throws(() => JSON.parse(bad), SyntaxError)
   assert.equal(fs.statSync(prove('D', 'roDir')).mode & 0o777, 0o500)
-  for (const k of ['garbage', 'latchGarbage']) assert.throws(() => JSON.parse(prove('C', k)), k)
+  // Each fixture obtained before the parse, so a missing one fails here rather than passing as a parse error.
+  for (const k of ['garbage', 'latchGarbage']) { const v = prove('C', k); assert.throws(() => JSON.parse(v), SyntaxError, k) }
   assert.equal(text('badLatch'), C.latchGarbage)
   assert.equal(text('objLatch'), prove('C', 'latchObject'))
   assert.equal(Array.isArray(JSON.parse(C.latchObject)), false)
