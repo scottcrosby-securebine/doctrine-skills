@@ -400,7 +400,6 @@ test('a holder in a bwrap pid namespace (without bwrap, one on this host whose n
   const broke = await until(() => breakIfOrphaned(lk, STALE), 3000)
   assert.ok(broke)
   assert.ok(!fs.existsSync(lk))
-  fs.rmSync(lk, { recursive: true, force: true }); fs.rmSync(`${lk}.entered`, { force: true })
 })
 
 test("a lock this process took and released, re-made by pid 2 in pid:[1]@0 and aged 60s: this process's next herdr call leaves its mtime unchanged", () => {
@@ -447,7 +446,6 @@ test("a sandboxed holder dead without releasing, judged by a later sandbox that 
   assert.equal(j.alive, null)
   assert.equal(j.broke, true)
   assert.ok(!fs.existsSync(lk))
-  fs.rmSync(lk, { recursive: true, force: true })
 })
 
 test("a sandbox given the host's /proc: /proc/self is not its pid 2, and its namespace identity is its link, @unknown: and a token, the same when asked twice", { skip: NO_BWRAP }, () => {

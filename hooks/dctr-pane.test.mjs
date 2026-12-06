@@ -398,7 +398,7 @@ test("breakStaleLock on a lock of this pid in ns pid:[1]: condemned as this pid 
 
 test('breakStaleLock condemning this pid in ns pid:[1] with one cutoff, one pid-less window back: on a fresh such lock, newer than the cutoff, false and put back; then on one aged past the pid-less window, true and gone', () => {
   make(LIVE, FOREIGN, 0)
-  const cutoff = Date.now() - STALE * PIDLESS_STALE_FACTOR
+  const cutoff = Date.now() - PIDLESS
   assert.ok(fs.statSync(nsLock).mtimeMs > cutoff)
   assert.equal(breakStaleLock(nsLock, { pid: LIVE, ns: FOREIGN }, cutoff), false)
   assert.ok(fs.existsSync(nsLock))
@@ -502,7 +502,7 @@ test("holderAlive on this pid naming this process's namespace inode under an ini
   const at = OWN.indexOf('@')
   const reused = `${OWN.slice(0, at)}@${OWN.slice(at + 1) === '1' ? '2' : '1'}`
   assert.notEqual(reused, OWN)
-  assert.equal(holderAlive({ pid: String(process.pid), ns: reused }, OWN), null)
+  assert.equal(holderAlive({ pid: LIVE, ns: reused }, OWN), null)
 })
 
 // ---------------------------------------------------------------- the lock protocol
@@ -528,11 +528,11 @@ test('acquireLock on a free lock: true; again: false; its pid file reads this pi
   fs.rmSync(own, { recursive: true, force: true })
   assert.equal(acquireLock(own), true)
   assert.equal(acquireLock(own), false)
-  assert.equal(fs.readFileSync(path.join(own, 'pid'), 'utf8').trim(), String(process.pid))
+  assert.equal(fs.readFileSync(path.join(own, 'pid'), 'utf8').trim(), LIVE)
   assert.equal(releaseLock(own), true)
   assert.ok(!fs.existsSync(own))
   fs.mkdirSync(own, { recursive: true })
-  fs.writeFileSync(path.join(own, 'pid'), '2147483646')
+  fs.writeFileSync(path.join(own, 'pid'), DEAD)
   try {
     assert.equal(releaseLock(own), false)
     assert.ok(fs.existsSync(own))
