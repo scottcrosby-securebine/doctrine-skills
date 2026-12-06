@@ -45,7 +45,8 @@ const PAYLOAD_TAMPERS = [['SessionStart', 'E1'], ['UserPromptSubmit', 'E2'], ['S
 const stopAfter = (o, i, s0) => ({ ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false, turn_id: o.log[i].turn_id })
 /** The entry right after the startup session's marked prompt is a Stop of that prompt's turn. */
 const turnFollowsMarked = (o) => { const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0); return i >= 0 && o.log[i + 1]?.event === 'Stop' && o.log[i + 1].session_id === s0 && o.log[i + 1].turn_id === o.log[i].turn_id }
-// [name, host, codes that must drift, tamper, proof of the defect read without the verdict]
+// [name, host, codes that must drift, tamper, proof of the defect read without the verdict, and, where the proof asks more
+//  than the old selftest's did, the old proof, which the capture as taken must fail on its own]
 const TAMPERS = [
   ['the host never reached its prompt', 'codex', ['L1'], (o) => { o.launched = false }, (o) => o.launched === false],
   ['SessionStart(clear) carries no transcript_path', 'codex', ['E1'], (o) => { const e = o.log.find((x) => x.event === 'SessionStart' && x.source === 'clear'); delete e.transcript_path; e.keys = e.keys.filter((k) => k !== 'transcript_path') },
@@ -61,11 +62,11 @@ const TAMPERS = [
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
     o.blocked.gated = null
     o.log.splice(i + 1, 0, stopAfter(o, i, s0))
-  }, (o) => o.blocked.gated === null && o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o)],
+  }, (o) => o.blocked.gated === null && o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o), (o) => o.blocked.gated === null],
   ['the host ignores the gate\'s block: a turn follows the marked line', 'codex', ['G1'], (o) => {
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
     o.log.splice(i + 1, 0, stopAfter(o, i, s0))
-  }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o)],
+  }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o), (o) => o.log.filter((e) => e.event === 'Stop').length === 3],
   ['the cycle hook leaves no sign it ran on Stop', 'claude', ['T1'], (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') },
     (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
   ['UserPromptSubmit runs before SessionStart(clear) wrote the restore file', 'codex', ['O1'], (o) => {
@@ -170,10 +171,11 @@ const TAMPERS = [
     const u = o.log.findIndex((x) => x.event === 'UserPromptSubmit' && x.session_id === e.session_id); e.t = o.log[u].t + 1
     o.log.splice(u + 1, 0, e) },
     (o) => { const u = o.log.find((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')), c = o.log.find((e) => e.event === 'SessionStart' && e.source === 'clear')
-      return o.log.indexOf(u) < o.log.indexOf(c) && u.t < c.t }],
+      return o.log.indexOf(u) < o.log.indexOf(c) && u.t < c.t },
+    (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')) < o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear')],
 ]
 
-for (const [name, host, want, tamper, proof] of TAMPERS) {
+for (const [name, host, want, tamper, proof, asTaken = proof] of TAMPERS) {
   test(`doctorVerdict on the ${host} capture where ${name}: exactly ${want.join(', ')} drift, doctorExit of its rows is 1, and the edit is still in the capture after both calls`, () => {
     const o = copy(caps[host]); tamper(o)
     assert.deepEqual(drifted(o), want)
@@ -183,7 +185,7 @@ for (const [name, host, want, tamper, proof] of TAMPERS) {
   test(`fixture proof: the ${host} capture edited so ${name} carries that fact, and the capture as taken does not`, () => {
     const o = copy(caps[host]); tamper(o)
     assert.equal(proof(o), true)
-    assert.equal(proof(copy(caps[host])), false)
+    assert.equal(asTaken(copy(caps[host])), false)
   })
 }
 
@@ -197,9 +199,9 @@ test('fixture proof: the codex capture\'s composer.afterClear is a string with n
 for (const host of ['codex', 'claude']) {
   test(`doctorVerdict on the ${host} capture as taken: every row ok, doctorExit of its rows is 0, and those same rows hold one row for each DOCTOR_SIGNALS code${host === 'claude' ? ' not marked codexOnly' : ''}`, () => {
     const rows = doctorVerdict(caps[host])
+    const want = Object.keys(DOCTOR_SIGNALS).filter((c) => host === 'codex' || !DOCTOR_SIGNALS[c].codexOnly)
     assert.deepEqual(rows.filter((r) => r.ok !== true), [])
     assert.equal(doctorExit(rows), 0)
-    const want = Object.keys(DOCTOR_SIGNALS).filter((c) => host === 'codex' || !DOCTOR_SIGNALS[c].codexOnly)
     assert.ok(want.length > 0)
     assert.deepEqual(rows.map((r) => r.code).sort(), want.sort())
   })
@@ -321,6 +323,7 @@ const indented = copy(planted)
 indented.transcript.text = plantedLines.map((l) => '  ' + JSON.stringify(l)).join('\n')
 test('doctorRedact on the planted capture whose transcript is plantedLines indented two spaces: the result is not empty and privateFindings finds nothing in it', () => {
   const out = JSON.stringify(fn('doctorRedact')(indented), null, 1)
+  assert.equal(typeof out, 'string')
   assert.notEqual(out, '')
   assert.deepEqual(fn('privateFindings')(out), [])
 })
@@ -353,8 +356,9 @@ test('fixture proof: TAMPERS, PAYLOAD_TAMPERS, AREAS, SHOWN, PLANT, plantedLines
 
 test('doctorVerdict on { host: "codex" }: does not throw, and returns one row for each DOCTOR_SIGNALS code, every one ok false', () => {
   // Every read of the return sits inside the guarded call, as the old clause's try held it, so a malformed return fails here.
-  let codes, allFalse
-  assert.doesNotThrow(() => { const rows = doctorVerdict({ host: 'codex' }); codes = rows.map((r) => r.code).sort(); allFalse = rows.every((r) => r.ok === false) })
+  let isArray, codes, allFalse
+  assert.doesNotThrow(() => { const rows = doctorVerdict({ host: 'codex' }); isArray = Array.isArray(rows); codes = rows.map((r) => r.code).sort(); allFalse = rows.every((r) => r.ok === false) })
+  assert.equal(isArray, true)
   assert.deepEqual(codes, Object.keys(DOCTOR_SIGNALS).sort())
   assert.equal(allFalse, true)
 })

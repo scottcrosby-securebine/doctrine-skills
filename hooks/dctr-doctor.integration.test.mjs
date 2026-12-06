@@ -96,12 +96,12 @@ for (const d of ['/usr/bin', '/bin']) {
 }
 after(() => fs.rmSync(SYS, { recursive: true, force: true }))
 // What is left running is the processes carrying the run's marker, where /proc shows it, and the pids the stub server
-// recorded, which also covers the group child that dropped the marker. Without /proc (macOS) the marker cannot be read
+// recorded that ps still shows running one of that run's stub commands, which also covers the group child that dropped
+// the marker. Without /proc (macOS) the marker cannot be read
 // from the stub's processes, which are platform binaries whose environment ps does not show, so the plain run stages no
 // orphan there, and RUNS.fakeProc stages one on every host under the stand-in /proc above.
 const hasProc = fs.existsSync('/proc/self'), REAL_TMP = fs.realpathSync('/tmp')
 const stubPids = (stub) => ['server.pid', 'tree.pid', 'group.pid', 'orphan.pid'].flatMap((f) => { try { return fs.readFileSync(path.join(stub, f), 'utf8').trim().split(' ') } catch (e) { if (e.code === 'ENOENT') return []; throw e } })
-const stubAlive = (stub) => stubPids(stub).filter((pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }); if (r.error) throw r.error; return r.status === 0 && !/^Z/.test(r.stdout.trim()) })
 /** pid, ppid and pgid as ps gives them, or null for a pid ps does not know. */
 const psIds = (pid) => { const r = spawnSync('ps', ['-o', 'pid=,ppid=,pgid=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim().split(/\s+/).map(Number) : null }
 /** The pids from `pid`'s parent up to pid 1, as ps gives them: { chain, complete }, complete only when the walk read
@@ -116,11 +116,13 @@ const ancestors = (pid) => {
   return { chain, complete: false }
 }
 /** Whether `pid` runs one of this run's own stub commands: a sleep 300 to 303 carrying the run's tag, or a shell running
- *  the run's stub herdr as its script. */
+ *  the run's stub herdr as its script. A ps that fails or does not list the pid reads as not owned. */
 let runCount = 0
 const owned = (pid, base, tag) => {
-  const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }), cmd = r.stdout.trim().split(/\s+/)
-  return r.status === 0 && ((cmd.length === 2 && cmd[0] === 'sleep' && new RegExp(`^30[0-3]\\.${tag}$`).test(cmd[1])) || (/(^|\/)sh$/.test(cmd[0]) && cmd[1] === path.join(base, 'bin', 'herdr')))
+  const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
+  if (r.status !== 0 || typeof r.stdout !== 'string') return false // ps could not read it: not shown to be this run's
+  const cmd = r.stdout.trim().split(/\s+/)
+  return ((cmd.length === 2 && cmd[0] === 'sleep' && new RegExp(`^30[0-3]\\.${tag}$`).test(cmd[1])) || (/(^|\/)sh$/.test(cmd[0]) && cmd[1] === path.join(base, 'bin', 'herdr')))
 }
 /** Whether ps knows `pid` and it is not a zombie. */
 const alive = (pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 && !/^Z/.test(r.stdout.trim()) }
@@ -144,7 +146,8 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
   // tmpLen: the doctor's TMPDIR made exactly that many bytes long, under /tmp where the caller's TMPDIR leaves no room.
   const outer = tmpLen && base.length + 2 > tmpLen ? fs.mkdtempSync(path.join(REAL_TMP, 'dctr-doctor-len-')) : null
   let child = null
-  const tag = `${process.pid}${++runCount}`
+  // The suite's pid at a fixed width, then the run's count: no two runs of any two suites share a tag.
+  const tag = `${String(process.pid).padStart(10, '0')}${++runCount}`
   try {
     const tmp = tmpLen ? path.join(outer ?? base, 't'.repeat(tmpLen - (outer ?? base).length - 1)) : path.join(base, 't')
     for (const d of [stub, bin, tmp, path.join(base, 'home', '.claude')]) fs.mkdirSync(d, { recursive: true })
@@ -192,7 +195,9 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
       return t && g && { tree: t, group: g, gMarked, server: psIds(sv) }
     } catch { return null } }, 20000) : null
     // Read before the signal: whether ps shows each pid the stub recorded running one of this run's stub commands.
-    const ownedBefore = started && !versionSleep ? stubPids(stub).map((pid) => owned(pid, base, tag)) : null
+    // An orphan still between perl and its exec of sleep reads as not owned, so the reading waits for every pid to settle.
+    const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag))
+    const ownedBefore = started && !versionSleep ? ((await waitFor(() => { const v = ownedReading(); return v.every(Boolean) && v }, 10000)) || ownedReading()) : null
     if (signal && started) child.kill(sig)
     let timer
     const code = await Promise.race([exited, new Promise((r) => { timer = setTimeout(() => r('timeout'), 60000) })])
@@ -202,7 +207,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     // The run's dir as the server saw it, so processes are looked for whether or not the dir is still there.
     let runRoot = null
     try { runRoot = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim() || null } catch { /* the server never ran */ }
-    const procs = [...new Set([...(hasProc && runRoot ? markerProcs(runRoot) : []), ...stubAlive(stub)])]
+    const procs = [...new Set([...(hasProc && runRoot ? markerProcs(runRoot) : []), ...stubPids(stub).filter((pid) => owned(pid, base, tag))])]
     const left = roots.flatMap((r) => fs.readdirSync(r))
     let calls = ''
     try { calls = fs.readFileSync(path.join(stub, 'calls'), 'utf8') } catch { /* the stub never ran */ }
@@ -250,7 +255,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     for (const f of ['server.pid', 'tree.pid', 'group.pid', 'orphan.pid']) {
       let pids = []
       try { pids = fs.readFileSync(path.join(stub, f), 'utf8').trim().split(' ') } catch { /* not written, or unreadable: the other files still count */ }
-      for (const pid of pids) if (owned(pid, base, tag)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ }
+      for (const pid of pids) try { if (owned(pid, base, tag)) process.kill(Number(pid), 'SIGKILL') } catch { /* gone, or ps failed */ }
     }
     fs.rmSync(base, { recursive: true, force: true })
     if (outer) fs.rmSync(outer, { recursive: true, force: true })
