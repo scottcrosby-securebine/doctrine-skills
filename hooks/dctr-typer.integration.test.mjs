@@ -274,7 +274,7 @@ test('normal: the claim under key line 5 holds the typer\'s pid and its pane', (
 
 test('normal: herdr reports the new session after the /clear, and the resume line is sent only after that report', () => {
   const c = normal()
-  const clearIdx = c.calls.findIndex((x) => x.args[3] === '/clear')
+  const clearIdx = firstClear(c)
   assert.ok(c.calls.slice(clearIdx).some((x) => x.session === `${c.session}-new`), detail(c))
   assert.ok(c.calls.findIndex((x) => x.args[3] === RESUME_LINE) > c.calls.findIndex((x, i) => i > clearIdx && x.session === `${c.session}-new`), detail(c))
 })
@@ -478,7 +478,7 @@ test('stop_hook_summary and turn_duration entries past the Stop\'s length: /clea
 // clause 2j
 test('herdr reports the old session for three reads after the /clear: /clear once, resume once, with a read after the /clear naming the old session', () => {
   const c = late()
-  const clearIdx = c.calls.findIndex((x) => x.args[3] === '/clear')
+  const clearIdx = firstClear(c)
   assert.equal(sends(c), '1,1', detail(c))
   assert.ok(c.calls.some((x, i) => i > clearIdx && x.session === c.session && x.args[1] === 'get'), detail(c))
 })
@@ -666,12 +666,10 @@ const gateScript = path.join(import.meta.dirname, 'dctr-promptgate.mjs')
 const CORE = { HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'ghostty', HERDR_ENV: '1', HERDR_PANE_ID: 'w2Z:p1', HERDR_WORKSPACE_ID: 'w2Z' }
 function gateRun(name, payload, { restored, pane = `w9:p-${name}`, tmpdir, script = gateScript, raw, core = false } = {}) {
   const dir = tmpdir ?? path.join(tmp, 'gate', name)
-  fs.mkdirSync(path.join(tmp, 'gate'), { recursive: true })
   if (!tmpdir) fs.mkdirSync(dir, { recursive: true })
   const at = (fn) => { const was = process.env.TMPDIR; process.env.TMPDIR = dir; try { return fn() } finally { process.env.TMPDIR = was } }
   if (restored !== undefined && pane) at(() => write(restoreFile(pane), JSON.stringify({ session_id: restored, transcript_path: '/x.jsonl' })))
   const e = { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), TMPDIR: dir }
-  delete e.HERDR_PANE_ID; delete e.HC_TERMINAL_ID
   // A pane is a herdr TUI pane's, so the gate reads it (herdrPane), whatever terminal runs the suite.
   if (pane) Object.assign(e, { HERDR_PANE_ID: pane, HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
   if (core) Object.assign(e, CORE)
@@ -826,7 +824,7 @@ const afterClear = (c) => c.calls.slice(c.calls.findIndex((x) => x.args[3] === '
 // clause 3a5
 test('fixture: after the /clear the done-then-working shim served done twelve times, then working twice, then idle', () => {
   const c = doneWait()
-  const served = c.calls.slice(c.calls.findIndex((x) => x.args[3] === '/clear') + 1).filter((x) => x.args[1] === 'get').map((x) => x.status)
+  const served = afterClear(c).map((x) => x.status)
   assert.equal(JSON.stringify(served.slice(0, 15)), JSON.stringify([...Array(12).fill('done'), 'working', 'working', 'idle']), JSON.stringify(served))
 })
 
@@ -931,7 +929,7 @@ test('fixture: after the /clear the did-not-take shim answered the old session o
 // clause 3d
 test('fixture: the late-session shim answered the old session on exactly three reads after the /clear; the silent case\'s new transcript is empty and the normal one holds an assistant entry', () => {
   const c = late()
-  const clearIdx = c.calls.findIndex((x) => x.args[3] === '/clear')
+  const clearIdx = firstClear(c)
   assert.equal(c.calls.filter((x, i) => i > clearIdx && x.session === c.session).length, 3, 'shim fixtures wrong')
   assert.equal(fs.readFileSync(silent().newTranscript, 'utf8'), '', 'shim fixtures wrong')
   assert.ok(fs.readFileSync(normal().newTranscript, 'utf8').includes('"assistant"'), 'shim fixtures wrong')
@@ -1001,7 +999,7 @@ test('fixture: on both hosts the resume payload carries the marker and a session
 // pane texts are codex-cli 0.160.0 reads (PANE_0160_*): before the /clear, after it (the new chat's splash, nothing
 // naming the old session), and a draft typed after it. The shim runs the real prompt gate on every resume line.
 const OLD = '01a0e972-9d87-7ff1-be2f-23687e355bc9'
-const CT = { poll: 20, idle: 150, restore: 400, session: 400, firstTurn: 300 }
+const CT = T
 const cbin = path.join(tmp, 'codex-bin'); fs.mkdirSync(cbin)
 fs.writeFileSync(path.join(cbin, 'herdr'), `#!/usr/bin/env node
 const fs = require('fs')
@@ -1010,7 +1008,6 @@ let st = {}; try { st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8
 const save = () => fs.writeFileSync(process.env.SHIM_STATE, JSON.stringify(st))
 fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(args) + '\\n')
 if (args[0] === 'pane' && args[1] === 'get') {
-  if (st.gone) { process.stderr.write('{"error":{"code":"pane_not_found","message":"no such pane"}}\\n'); process.exit(1) }
   st.gets = (st.gets || 0) + 1; save()
   const session = st.resumed ? st.newSession : st.session
   console.log(JSON.stringify({ result: { pane: { pane_id: args[2], agent_status: st.status || 'done', focused: st.gets <= (st.focusedGets || 0), ...(session ? { agent_session: { value: session } } : {}) } } }))
@@ -1038,7 +1035,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
     if (st.cleared && st.userStarts) { st.resumed = true; restore(); fs.appendFileSync(st.newTranscript, msg('user', 'hello there') + '\\n') }
     save()
   }
-  else if (st.onResume === 'write' || st.onResume === 'abort' || st.onResume === 'silent' || st.onResume === 'none') {
+  else {
     // Codex 0.160.0: a cleared pane's first prompt starts the new chat, SessionStart (the restore file, unless the
     // restore hook stood down: onResume none; herdr's own hook names the session) running to its end before
     // UserPromptSubmit. A /clear that did not take leaves the prompt in the old session. Then the real prompt gate
@@ -1064,7 +1061,7 @@ fs.chmodSync(path.join(cbin, 'herdr'), 0o755)
 const genv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
 const cenv = { ...genv, PATH: `${cbin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_PANE_ID: 'wX:p1', CLAUDE_CONFIG_DIR: path.join(tmp, 'config') }
-for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'HC_TERMINAL_ID']) delete cenv[k]
+for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete cenv[k]
 // A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane, whatever terminal runs the suite.
 Object.assign(cenv, { HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
 // A CLAUDE_PROJECT_DIR naming another directory: a Codex session inherits whatever launched it, and must read its own cwd.
@@ -1075,13 +1072,13 @@ const ccalls = (f) => (fs.existsSync(f.shimLog) ? fs.readFileSync(f.shimLog, 'ut
 const recLines = (f, re) => fs.readFileSync(f.record, 'utf8').split('\n').filter((l) => re.test(l))
 
 /** A git repo with one commit, whose memory file names a handoff naming the record; `lines` follow the on line. */
-function codexProject(name, { on = '- auto-cycle: on cap 10 tier 10000', lines = [], state = 'Open' } = {}) {
+function codexProject(name, { lines = [] } = {}) {
   const dir = path.join(tmp, 'fx', name), proj = path.join(dir, 'proj')
   fs.mkdirSync(proj, { recursive: true })
   git(proj, 'init', '-q'); write(path.join(proj, 'src.txt'), 'one\n'); write(path.join(proj, '.gitignore'), 'SESSION_MEMORY.md\ndocs/handoffs/\n')
   git(proj, 'add', '-A'); git(proj, 'commit', '-q', '-m', 'init')
   const record = path.join(proj, '.doctrine/records/r.md')
-  write(record, ['# e10-fixture record', 'Wrapper: doctrine-code', '', `- State: ${state}`, ...(on ? [on] : []), ...lines, ''].join('\n'))
+  write(record, ['# e10-fixture record', 'Wrapper: doctrine-code', '', '- State: Open', '- auto-cycle: on cap 10 tier 10000', ...lines, ''].join('\n'))
   write(path.join(proj, 'SESSION_MEMORY.md'), '# Session memory\n\n## Next Session Kickoff\nhandoff: docs/handoffs/h.md | state: open\n')
   write(path.join(proj, 'docs/handoffs/h.md'), 'supersedes: none\nphase: `e10-fixture`, state: Open\nrecord: `.doctrine/records/r.md`\nwrapper: doctrine-code\n\n# Handoff\n')
   return { name, dir, proj, record, shimLog: path.join(dir, 'shim.log'), shimState: path.join(dir, 'shim.json') }
