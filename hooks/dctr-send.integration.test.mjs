@@ -1,7 +1,9 @@
 // node:test suite driving hooks/dctr-send.mjs, the sender (E15 Messages), end to end as the process its callers run:
 // send, report, wake and wake-all on fixture runs. A fixture is an orchestrator repo whose project file names the
 // Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
-// PATH shim that logs each call it answers (argv, DCTR_CALLER, the claims it can see; a call killed before it answers is not logged) and plays the lane's pane, changing on a
+// PATH shim that logs each call (argv, DCTR_CALLER, the claims it can see) as it answers it, except a typing call
+// made under a reply delay (runDelayMs), which it logs before the delay; a call killed before its line is written
+// leaves none. The shim plays the lane's pane, changing on a
 // given pane read what that read reports or a file it appends to, and taking a given time over each read where a case
 // asks. Each defect case (a warned session, another claim, a claim or claim directory that cannot be read, a failed or
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
@@ -13,13 +15,16 @@
 // hooks/dctr-send.test.mjs. Four tests are new and port no clause: 2a3 (a role name holding / or .), 2f2 (a reading
 // whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
-// 30 s or 60 s and then resolves with code null and killed true, which fails the test's exit-code assertion; a failed
-// spawn rejects. Every other child this file spawns itself has a timeout, and a timeout or failed spawn throws, except
-// where a test asserts it (a git shim still running after 1.5 s, git absent from PATH failing with ENOENT). The git
+// 30 s or 60 s and then resolves with code null and killed true: a test asserting an exit code of 0 or 1 then fails,
+// and one asserting only a non-zero code (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b) accepts the kill as a refusal; a
+// failed spawn rejects. Every other child this file spawns itself has a timeout. Through sp a timeout or failed spawn
+// throws; gitOf, which the clause 3l proofs run, returns spawnSync's result instead, so a control row whose git call
+// times out fails its assertion that the call ran without error, and a "times out" row asserts ETIMEDOUT; git absent
+// from PATH is asserted as ENOENT, and the 1.5 s git shim probe asserts its own timeout. The git
 // that handoffLanded runs in this process is bounded only where a test passes it timeoutMs, and the shims' own
 // children are not bounded. Files go under a temp directory this file makes and removes. Every module-scope table, emptied, trips a
-// test. The tests share fixtures and run in file order: a clause 3 test reads the fixture, and where it says so the
-// shim log, that an earlier clause 2 test left.
+// test. The tests share fixtures and run in file order: some clause 3 tests read the fixture, and where they say so
+// the shim log, that an earlier clause 2 test left, and others build a fixture of their own.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
@@ -500,7 +505,7 @@ test('clause 2q: a wake whose every pane read takes 6 s exits 0 no sooner than 9
   assert.equal(typed(slowShim).length, 0)
 })
 
-test('clause 2r: a handed-off pane busy for the first 8 s of the first wait, and for 3 s after each typed line: exit 0, the wake types /clear, the resume line and the nudge, each wait with its own give-up (SS-1(c))', async () => {
+test('clause 2r: a handed-off pane busy until 8 s after the sender is spawned, and for 3 s after each typed line: exit 0, the wake types /clear, the resume line and the nudge, each wait with its own give-up (SS-1(c))', async () => {
   // The pane reads working for 8 s, then ready; after each typed line it reads working for 3 s more. A wake whose waits
   // share one window from its start types /clear and gives up before the resume line.
   const late = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { busyAfterTypeMs: 3000, clearSession: 'S-next' } })
@@ -527,7 +532,7 @@ test('clause 2u: handoffLanded given 1 s on that slow git: false within 2 s, a g
   assert.ok(took < 2000, `${took} ms`)
 })
 
-test('clause 2v: a pane that reads ready only 9.3 s into the first wait, each typing call taking 1 s to return: exit 0, the wake still types /clear, the resume line and the nudge, a decided line typed with the default bound of herdr( (SR2)', async () => {
+test('clause 2v: a pane that reads ready only 9.3 s after the sender is spawned, each typing call taking 1 s to return: exit 0, the wake still types /clear, the resume line and the nudge, a decided line typed with the default bound of herdr( (SR2)', async () => {
   // The pane reads ready only near the first window's end, and each typing call takes 1 s to return after the line is
   // delivered. A typing call bounded by the window's last few hundred ms fails after /clear is delivered.
   const nearEnd = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { busyAfterType: 2, clearSession: 'S-next', runDelayMs: 1000 } })
@@ -1507,12 +1512,13 @@ test('clause 3a: without the sender, the race shim appends the warned line on it
 
 test('clause 3b: without the sender, the failing shim exits 1 on pane get, the empty one prints {}, and the woken lane.log\'s latest create line names w1:p1 after one naming w9:p9 and before a reset line', () => {
   const failFx = fixture({ shim: { paneGet: 'fail' } }), emptyFx = fixture({ shim: { paneGet: 'empty' } })
-  const log = fs.readFileSync(path.join(woken.run, 'lane.log'), 'utf8')
+  // Read after the probes, once per conjunct, as the old clause read it.
+  const log = () => fs.readFileSync(path.join(woken.run, 'lane.log'), 'utf8')
   assert.equal(shimRun(failFx, 'pane', 'get', PANE).status, 1)
   assert.equal(shimRun(emptyFx, 'pane', 'get', PANE).stdout.trim(), '{}')
-  assert.equal(laneOf(log, 'a')?.pane, PANE)
-  assert.match(log, /w9:p9/)
-  assert.match(log.trim().split('\n').at(-1), / reset a /)
+  assert.equal(laneOf(log(), 'a')?.pane, PANE)
+  assert.match(log(), /w9:p9/)
+  assert.match(log().trim().split('\n').at(-1), / reset a /)
 })
 
 test('clause 3c: without the sender, a claim whose pid has exited is not held, one with a live pid is, and the claim given as except never counts', () => {
