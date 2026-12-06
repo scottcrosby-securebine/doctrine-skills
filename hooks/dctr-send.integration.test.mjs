@@ -1015,6 +1015,18 @@ test('clause 2x7: the first of those runs prints p woken, q unwoken and r unwoke
   assert.equal(rRetry2.code, 0)
 })
 
+test('clause 2x6b: a role whose record cannot be read, retried with a 200 ms interval over a 1000 ms window: between 2 and 7 retry u record lines, then exactly one unwoken line, nothing typed', async () => {
+  // A record retry makes no pane call, so only the retry interval spaces its tries.
+  const noRecord = wakeFx({ u: {} }, { limits: [`${L(1)} u account 2026-11-09T12:00:00Z`] })
+  fs.rmSync(path.join(noRecord.dir, 'lane-u', 'docs', 'records', 'u.md'))
+  const r = await wakeAll(noRecord, { env: { DCTR_WAKEALL_RETRY_MS: '200', DCTR_WAKEALL_WINDOW_MS: '1000' } })
+  const retries = evWords(noRecord).filter((w) => w.startsWith('retry u '))
+  assert.ok(retries.length >= 2 && retries.length <= 7, `${retries.length} retries: ${wshow(noRecord, r)}`)
+  assert.deepEqual([...new Set(retries)], [`retry u ${L(1)} record`])
+  assert.equal(evWords(noRecord).filter((w) => w.startsWith('unwoken u ')).length, 1)
+  assert.equal(typedTo(noRecord, 'u').length, 0)
+})
+
 test('clause 2x8: a handed-off role whose pane never reads ready after /clear, and a nudge-only role whose typing call fails: each ends with exactly one unfinished line and no woken line, a\'s pane gets its restart and /clear once and nothing more, n\'s only the /exit that failed, the first run exits 1, a second run types nothing, and a\'s lines are intent then unfinished (E15-D234)', async () => {
   // E15-D234: a partial wake.
   const partial = wakeFx({ a: {}, n: { typeFail: true } }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`, `${L(2)} n account 2026-11-09T12:00:00Z`],
