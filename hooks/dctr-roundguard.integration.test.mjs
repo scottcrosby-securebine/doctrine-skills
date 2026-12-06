@@ -11,7 +11,8 @@
 // 2p and 2q are new, the selftest having no case for either: the latch keys a refusal by its record, and a latch that
 // parses to something other than an array allows the call. Each title starts with the old selftest's clause id (2p and
 // 2q their own) and names the fixtures its test runs (the case each belongs to)
-// and the answer it asserts for them, nothing beyond those inputs. Every module-scope table, emptied, trips a test.
+// and the answer it asserts for them, nothing beyond those inputs. Every module-scope table, emptied, trips a test, apart
+// from D, whose emptying fails the file as it loads (its record paths are written at load).
 // Needs bash.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a case means a herdr TUI pane or no host.
@@ -112,7 +113,7 @@ test('2d: C.appendToken of round 3 into rec (a durable ~/ gate) is allowed; into
   denied(tmpRec, 'scratchpad/gate.out lies under', 'append a correction line')
 })
 
-test('2e: C.append of round 3 into rec in session s4 is allowed (no output, exit 0) with HERDR_ENV, HERDR_WORKSPACE_ID or HERDR_PANE_ID empty, with DCTR_VIEW_REQUEST_DIR set, with an agent_id, and for the Read tool, and no s4 latch is written', () => {
+test('2e: in session s4, C.append of round 3 into rec is allowed (no output, exit 0) with HERDR_ENV, HERDR_WORKSPACE_ID or HERDR_PANE_ID empty, with DCTR_VIEW_REQUEST_DIR set and with an agent_id, a Read of rec is allowed, and no s4 latch is written', () => {
   const cmd = C.append(rec, 3)
   const cases = [
     ['HERDR_ENV unset', run(pay('s4', cmd), { HERDR_ENV: '' })],
@@ -355,7 +356,7 @@ test('3i: without the guard: D.gateLink, D.logResultLink and projA\'s gate link 
   assert.ok(text('recBack').includes(`${fh}/r1.out`))
 })
 
-test('3m: without the guard, under real bash with a stub node: each allowed twin (H.hereString, H.arith, F.dateQuotedToken, G.delimDashToken, G.delimDoubleToken, G.delimTabToken, G.printfToken, G.printfFmtToken, G.heredocDollarTToken with the publish on the <<EOF && line, G.heredocDollarTAfter with it after EOF, F.inTextGate, C.appendToken) writes its round line and runs the publish, each refused one (H.hereStringNoToken, G.delimDash, G.delimDouble, G.delimTab, G.printfNoToken, G.printfFmtNoToken, G.printfFmtRev, G.heredocDollarT, C.append) writes it and runs none, H.orch and H.kitDurable, run from another cwd, write the record under their cd target, G.printfTmpGate and G.echoTabTmpGate put /tmp/x/r2.out on a line of its own, and G.heredocEscTick and G.heredocEscTickHome carry \\` and write their gate path in plain backticks beside a round line', () => {
+test('3m: without the guard, under real bash with a stub node: each twin with the publish (H.hereString, H.arith, F.dateQuotedToken, G.delimDashToken, G.delimDoubleToken, G.delimTabToken, G.printfToken, G.printfFmtToken, G.heredocDollarTToken with the publish on the <<EOF && line, G.heredocDollarTAfter with it after EOF, F.inTextGate, C.appendToken) writes its round line and runs the publish, each refused one (H.hereStringNoToken, G.delimDash, G.delimDouble, G.delimTab, G.printfNoToken, G.printfFmtNoToken, G.printfFmtRev, G.heredocDollarT, C.append) writes it and runs none, H.orch and H.kitDurable, run from another cwd, write the record under their cd target, G.printfTmpGate writes the line `- gate /tmp/x/r2.out` and G.echoTabTmpGate the line `- gate<TAB>/tmp/x/r2.out`, and G.heredocEscTick and G.heredocEscTickHome carry \\` and write their gate path in plain backticks beside a round line', () => {
   // The shell's own reading, without the guard: each command run by real bash with a stub `node` first on PATH that
   // prints its argv, the record paths moved into a scratch dir. RAN is a publish the shell really runs.
   const stub = path.join(tmp, 'stub'); fs.mkdirSync(stub)
@@ -429,6 +430,6 @@ test('3s: without the guard: under the pipe preload a 200,000-byte write followe
 
 test('3n: every key of C and D, and every BASH entry, was obtained by a proof above through prove()', () => {
   for (const [t, tab] of rows({ C, D })) list(Object.keys(tab), t)
-  assert.deepStrictEqual(unproved({ C, D }, proved), [])
-  assert.deepStrictEqual(list(BASH).filter((k) => !proved.has(k)), [])
+  // One assertion over every name, so a failure names each unproved key of C, D and BASH at once.
+  assert.deepStrictEqual([...unproved({ C, D }, proved), ...list(BASH).filter((k) => !proved.has(k))], [])
 })

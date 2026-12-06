@@ -1,7 +1,7 @@
 // node:test suite over the round guard's decisions, in process (issue #62, visibility-62 seams S1 and S2): the clauses
 // of hooks/dctr-roundguard.selftest.mjs, the selftest this pair replaces, that spawn nothing. hooks/dctr-roundguard.mjs
 // exports nothing, so this file tests what it imports and calls, from the module that owns each: roundGuardDecision,
-// roundGuardReason and followLinks in dctr-shell.mjs, each refusal beside its known-good twin, each decision compared
+// roundGuardReason and followLinks in dctr-shell.mjs, refusals beside the allowed twins the old selftest had, each decision compared
 // whole; then proves the fixtures of hooks/dctr-roundguard.fixtures.mjs without the decision, the resolver or the
 // hook. No process is spawned, no file is read or written and herdr is never called: followLinks walks fake
 // filesystems.
