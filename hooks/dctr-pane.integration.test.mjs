@@ -41,7 +41,11 @@ import { acquireLock, breakIfOrphaned, herdr, ownPidNs, panesDir, PIDLESS_STALE_
 // comparison failed and every subcommand became a silent exit-0 no-op.
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const LAUNCHER = path.join(HERE, 'dctr-pane.mjs')
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-pane-int-'))
+// The tripwire's, the slow shim's and the fake's bins go first on PATH, which a ':' would split so an installed herdr,
+// herdr-app or hc answered instead. Checked before anything is made.
+const tmpRoot = fs.realpathSync(path.resolve(os.tmpdir()))
+if (tmpRoot.includes(':')) throw new Error(`the temp directory ${JSON.stringify(tmpRoot)} holds a ':', which would split a bin's PATH entry and put the installed host CLIs on PATH`)
+const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dctr-pane-int-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const LIMIT = { killSignal: 'SIGKILL' }
 // spawnSync bounded at ms; a timeout, a failed spawn or a death by signal throws, so it is never read as an assertion's failure.
@@ -171,11 +175,12 @@ TYPE_REFUSALS.forEach(([title, over, text, env, re], i) => {
   })
 })
 
-test("type twice on owner user, over the same tee: no tee lock is left after the first refusal, and the second names the user's pane, the tee unchanged", () => {
+test("type twice on owner user, over the same tee: no tee lock is left after the first refusal, and the second exits 1 naming the user's pane, the tee unchanged", () => {
   writeState(goodState({ owner: 'user' }))
   run(['type', tee, 'uptime'])
   assert.ok(!fs.existsSync(`${tee}.lock`))
   const again = run(['type', tee, 'uptime'])
+  assert.equal(again.code, 1, again.err)
   assert.match(again.err, /the pane is the user's/)
   assert.equal(fs.readFileSync(tee, 'utf8'), 'banner\n')
 })

@@ -214,9 +214,11 @@ test("markerDir and panesDir under the TMPDIR the launcher was imported under: t
   assert.equal(markerDir(), panesDir())
 })
 
-test('defaultTeeDir: dctr-pane-logs under the TMPDIR the launcher was imported under, not inside markerDir', () => {
-  assert.ok(!defaultTeeDir().startsWith(markerDir()), `${defaultTeeDir()} vs ${markerDir()}`)
-  assert.equal(defaultTeeDir(), IMPORT_TEES)
+test('defaultTeeDir and markerDir: dctr-pane-logs and panesDir under the TMPDIR the launcher was imported under, the tee directory not inside the marker directory', () => {
+  const tees = defaultTeeDir(), marks = markerDir()
+  assert.equal(tees, IMPORT_TEES)
+  assert.equal(marks, panesDir())
+  assert.ok(!tees.startsWith(marks), `${tees} vs ${marks}`)
 })
 
 // The marker directory under tmp holding one pane marker and one transcript's state file.
