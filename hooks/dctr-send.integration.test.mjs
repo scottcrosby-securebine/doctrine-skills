@@ -1,7 +1,8 @@
 // node:test suite driving hooks/dctr-send.mjs, the sender (E15 Messages), end to end as the process its callers run:
 // send, report, wake and wake-all on fixture runs. A fixture is an orchestrator repo whose project file names the
 // Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
-// PATH shim that logs each call (argv, DCTR_CALLER, the claims it can see) as it answers it, except a typing call
+// PATH shim that logs each call (among its fields argv and DCTR_CALLER, and on a pane read of a fixture that sets
+// listDir the claims it can see) as it answers it, except a typing call
 // made under a reply delay (runDelayMs), which it logs before the delay; a call killed before its line is written
 // leaves none. The shim plays the lane's pane, changing on a
 // given pane read what that read reports or a file it appends to, and taking a given time over each read where a case
@@ -16,10 +17,12 @@
 // whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
 // 30 s or 60 s and then resolves with code null and killed true: a test asserting an exit code of 0 or 1 then fails,
-// and one asserting only a non-zero code (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b) accepts the kill as a refusal; a
+// and the exit-code assertion of a test asserting only a non-zero code (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b)
+// accepts it, so whether such a test fails on a kill rests on its other assertions; a
 // failed spawn rejects. Every other child this file spawns itself has a timeout. Through sp a timeout or failed spawn
-// throws; gitOf, which the clause 3l proofs run, returns spawnSync's result instead, so a control row whose git call
-// times out fails its assertion that the call ran without error, and a "times out" row asserts ETIMEDOUT; git absent
+// throws; gitOf, which the clause 3l proofs run, returns spawnSync's result instead, so a gitOf call that times out
+// fails the next assertion on its result (that it ran without error, or its status or output), and a "times out"
+// row asserts ETIMEDOUT; git absent
 // from PATH is asserted as ENOENT, and the 1.5 s git shim probe asserts its own timeout. The git
 // that handoffLanded runs in this process is bounded only where a test passes it timeoutMs, and the shims' own
 // children are not bounded. Files go under a temp directory this file makes and removes. Every module-scope table, emptied, trips a
@@ -273,8 +276,9 @@ test('clause 2a: send to an idle lane: exit 0, one file under held/a/ holding th
 })
 
 test('clause 2a2: every call of that send carries DCTR_CALLER sender:orchestrator, the inherited orchestrator after sender:', () => {
+  // The log read twice, as the old clause read it: once for a call, again for every call's caller.
+  assert.ok(shimLog(idle).length > 0)
   const callers = shimLog(idle).map((e) => e.caller)
-  assert.ok(callers.length > 0)
   assert.deepEqual(callers, callers.map(() => 'sender:orchestrator'))
 })
 
@@ -364,8 +368,9 @@ test('clause 2h: DCTR_CALLER=watcher: a send and a wake exit 0 and every call of
   const s = await sender(fx, ['send', 'a', 'x'], { env: { DCTR_CALLER: 'watcher' } }), w = await sender(fx, ['wake', 'a'], { env: { DCTR_CALLER: 'watcher' } })
   assert.equal(s.code, 0, show(fx, s))
   assert.equal(w.code, 0, show(fx, w))
+  // The log read twice, as the old clause read it: once for a call, again for every call's caller.
+  assert.ok(shimLog(fx).length > 0)
   const callers = shimLog(fx).map((e) => e.caller)
-  assert.ok(callers.length > 0)
   assert.deepEqual(callers, callers.map(() => 'sender:watcher'))
 })
 
@@ -505,7 +510,7 @@ test('clause 2q: a wake whose every pane read takes 6 s exits 0 no sooner than 9
   assert.equal(typed(slowShim).length, 0)
 })
 
-test('clause 2r: a handed-off pane busy until 8 s after the sender is spawned, and for 3 s after each typed line: exit 0, the wake types /clear, the resume line and the nudge, each wait with its own give-up (SS-1(c))', async () => {
+test('clause 2r: a handed-off pane busy until 8 s after the test sets it, just before spawning the sender, and for 3 s after each typed line: exit 0, the wake types /clear, the resume line and the nudge, each wait with its own give-up (SS-1(c))', async () => {
   // The pane reads working for 8 s, then ready; after each typed line it reads working for 3 s more. A wake whose waits
   // share one window from its start types /clear and gives up before the resume line.
   const late = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { busyAfterTypeMs: 3000, clearSession: 'S-next' } })
@@ -532,7 +537,7 @@ test('clause 2u: handoffLanded given 1 s on that slow git: false within 2 s, a g
   assert.ok(took < 2000, `${took} ms`)
 })
 
-test('clause 2v: a pane that reads ready only 9.3 s after the sender is spawned, each typing call taking 1 s to return: exit 0, the wake still types /clear, the resume line and the nudge, a decided line typed with the default bound of herdr( (SR2)', async () => {
+test('clause 2v: a pane that reads ready only 9.3 s after the test sets it, just before spawning the sender, each typing call taking 1 s to return: exit 0, the wake still types /clear, the resume line and the nudge, a decided line typed with the default bound of herdr( (SR2)', async () => {
   // The pane reads ready only near the first window's end, and each typing call takes 1 s to return after the line is
   // delivered. A typing call bounded by the window's last few hundred ms fails after /clear is delivered.
   const nearEnd = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { busyAfterType: 2, clearSession: 'S-next', runDelayMs: 1000 } })
@@ -960,8 +965,9 @@ test('clause 2x: wake-all restarts and then wakes the orchestrator (done), a and
 })
 
 test('clause 2x2: every call that wake-all makes carries sender:watcher, though it inherited DCTR_CALLER=orchestrator (E15-D232, D161)', () => {
+  // The log read twice, as the old clause read it: once for a call, again for every call's caller.
+  assert.ok(shimLog(sel).length > 0)
   const callers = shimLog(sel).map((e) => e.caller)
-  assert.ok(callers.length > 0)
   assert.deepEqual(callers, callers.map(() => 'sender:watcher'))
 })
 
@@ -1950,8 +1956,9 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
   assert.equal(memAccProof.realpathFails, true, JSON.stringify(memAccProof))
   assert.equal(memAccProof.linkCleanDenied, true, JSON.stringify(memAccProof))
   // The missing-target row: the memory link tracked and clean as git reads it, and its real path refused with ENOENT while the link is there.
-  assert.equal(fs.lstatSync(memory(memGoneFx)).isSymbolicLink(), true, 'missing memory target')
+  // Resolved first, then the link checked, in the old clause's order.
   assert.throws(() => fs.realpathSync.native(memory(memGoneFx)), { code: 'ENOENT' }, 'missing memory target')
+  assert.equal(fs.lstatSync(memory(memGoneFx)).isSymbolicLink(), true, 'missing memory target')
   assert.equal(tracked(memGoneFx.lane, 'SESSION_MEMORY.md'), true, 'missing memory target')
   assert.equal(stAll(memGoneFx.lane), '', 'missing memory target')
   const cg = (args) => gitOf(controlFx, args)
