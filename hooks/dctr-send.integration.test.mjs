@@ -8,8 +8,9 @@
 // given pane read what that read reports or a file it appends to, and taking a given time over each read where a case
 // asks. A test may then take a piece away as its case: the lane's .git, lane.log, or the kickoff chain. Each defect case (a warned session, another claim, a claim or claim directory that cannot be read, a failed or
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
-// its known-good twin, and a sender that types nothing fails the twins that assert typing. TMPDIR is each fixture's own directory, so
-// the claims and restore files live there. The tests whose titles start "clause 3" prove, without running the sender,
+// its known-good twin, and a sender that types nothing fails the twins that assert typing. A send or wake runs with TMPDIR set to its
+// fixture's own directory, so the claims and restore files live there; wake-all starts with no TMPDIR (clean) or another
+// directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The tests whose titles start "clause 3" prove, without running the sender,
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
 // them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
 // assertions are that clause's conjuncts in that clause's order; the in-process clauses 2s and 3i are in
@@ -999,12 +1000,14 @@ test('clause 2x3: wake-all under env -i with PATH, HOME and the two wake-all tim
 // E15-D113, D239: no agent and busy.
 const skips = wakeFx({ x: { noAgent: true }, y: { status: 'working' } }, { limits: [`${L(1)} x account 2026-11-09T12:00:00Z`, `${L(2)} y account 2026-11-09T12:00:00Z`] })
 let rSkips, rSkips2, skipsGets1, skipsAllGets1
-test('clause 2x4: a selected pane with no agent and one busy throughout, wake-all run twice: no typing call to either, and the first run exits 1 (E15-D113)', async () => {
+test('clause 2x4: a selected pane with no agent and one busy throughout, wake-all run twice: no typing call to either, and the first run ends by itself, not killed by the 60 s watchdog, and exits 1 (E15-D113)', async () => {
   rSkips = await wakeAll(skips)
   skipsGets1 = shimLog(skips).filter((e) => e.argv[1] === 'get' && e.argv[2] === skips.pane.x).length
   skipsAllGets1 = shimLog(skips).filter((e) => e.argv[1] === 'get').length
   rSkips2 = await wakeAll(skips)
   assert.equal(typed(skips).length, 0, wshow(skips, rSkips))
+  // The retry window bounds the run: a wake-all that never gives up on y is killed by the watchdog.
+  assert.equal(rSkips.killed, false, wshow(skips, rSkips))
   assert.equal(rSkips.code, 1, wshow(skips, rSkips))
 })
 
@@ -1031,7 +1034,7 @@ test('clause 2x5c: a pane whose agent session is an empty string, or null, has n
 const retries = wakeFx({ p: { failGets: 4 }, q: {}, r: { empty: true } }, { limits: [`${L(1)} p account 2026-11-09T12:00:00Z`, `${L(2)} q account 2026-11-09T12:00:00Z`, `${L(3)} r account 2026-11-09T12:00:00Z`] })
 at(retries, () => write(path.join(autoCycleDir(), `other.${paneToken(retries.pane.q)}.claim`), JSON.stringify({ pid: process.pid, pane: retries.pane.q })))
 let rRetry1, rRetry2
-test('clause 2x6: retries, each naming its reading (failed, empty): p, whose read fails four times, is woken once with its restart and nudge after four retry p failed lines; q (another claim) and r ({}) each get exactly one unwoken line after the window, nothing typed, and no pane read or typing call reaches them after it, in that run or a second one; r\'s retry names empty and q has at most 13 retries (E15-D233)', async () => {
+test('clause 2x6: retries: p, whose read fails four times, is woken once with its restart and nudge, beside four retry p failed lines; q (another claim) and r ({}) each get exactly one unwoken line after the window, nothing typed, and no pane read or typing call reaches them after it, in that run or a second one; r\'s retry names empty and q has at most 13 retries (E15-D233)', async () => {
   const retryEnv = { env: { DCTR_WAKEALL_RETRY_MS: '100', DCTR_WAKEALL_WINDOW_MS: '1000' } }
   rRetry1 = await wakeAll(retries, retryEnv); rRetry2 = await wakeAll(retries, retryEnv)
   const unwokenAt = (r) => Date.parse(evLines(retries).find((l) => l.split(' ')[1] === 'unwoken' && l.split(' ')[2] === r)?.split(' ')[0] ?? 'x')
@@ -1259,7 +1262,7 @@ test('clause 2x25: a role whose record cannot be read, and one whose launch line
   assert.ok(Buffer.byteLength(`${longLaunch} --resume S-a`) > 1024)
 })
 
-test('clause 2x26: after a restart that read ready, a nudge whose typing call fails, and a wake that plans no line because an unreadable claim file appeared on the third pane read: restart lines typed (and the failed nudge attempted), each a unfinished, exit 1 (L12)', async () => {
+test('clause 2x26: after a restart that read ready, a nudge whose typing call fails, and a wake that plans no line because a claim file that cannot be parsed appeared on the third pane read: restart lines typed (and the failed nudge attempted), each a unfinished, exit 1 (L12)', async () => {
   const nudgeFails = wakeFx({ a: {} }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`], shim: { typeFailText: NUDGE } })
   const lateClaim = wakeFx({ a: {} }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`] })
   setShim(lateClaim, { events: [{ n: 3, file: at(lateClaim, () => path.join(autoCycleDir(), 'late.claim')), line: 'not json' }] })
@@ -1436,7 +1439,7 @@ const lateWarnFx = (named) => {
 // one is typed, is typed after it.
 const landedReady = (fx, k) => { const log = shimLog(fx), ev = log.findIndex((e) => e.event === k), nu = log.findIndex((e) => e.typed?.text === NUDGE)
   return ev >= 0 && log[ev].status === 'idle' && !log.slice(ev + 1).some((e) => e.argv[0] === 'pane' && e.argv[1] === 'get') && (nu < 0 || nu > ev) }
-test('clause 2z5: a warned line naming the pane\'s session written while wake waits for a ready reading, on the pane read that returns ready: exit 0, nothing typed, the warned line printed and no woke line, the held message and its pending marker kept; the twin whose late line names another session exits 0, is nudged once, prints woke and its marker is removed (E15-D277)', async () => {
+test('clause 2z5: a warned line naming the pane\'s session written while wake waits for a ready reading, on the pane read that returns ready: exit 0, nothing typed, the sender\'s line saying a warned line names S printed and no woke line, the held message and its pending marker kept; the twin whose late line names another session exits 0, is nudged once, prints woke and its marker is removed (E15-D277)', async () => {
   const lwS = lateWarnFx('S'), lwOther = lateWarnFx('S9')
   const rLwS = await sender(lwS, ['wake', 'a']), rLwOther = await sender(lwOther, ['wake', 'a'])
   assert.equal(landedReady(lwS, LW_READ), true, show(lwS, rLwS))
@@ -2092,7 +2095,7 @@ test('clause 3z3: without the sender, the warned fixture names S in a warned lin
   }
 })
 
-test('clause 3z4: without the sender, 2z5\'s shim reads working twice then idle, the record naming no warned session until the read that returns idle has run and naming S (or, in the twin, S9 and not S) once it has (E15-D277)', () => {
+test('clause 3z4: without the sender, 2z5\'s shim reads working twice then idle, the record naming no warned session before the read that returns idle and naming S (or, in the twin, S9 and not S) after it, the shim writing the line during that read (E15-D277)', () => {
   // 2z5's fixtures: the pane working on the first two reads and idle on the third, no warned line until the third has
   // run, and the line naming S (or S9) once it has.
   const proof = []
@@ -2115,7 +2118,7 @@ test('clause 3z5: without the sender, 2z6\'s pane reads working on every read, a
   assert.notEqual(sessionWarned(parseRecord(fs.readFileSync(wb.record, 'utf8')).entries, 'S'), null)
 })
 
-test('clause 3z6: without the sender, 2z7\'s record names the late session in a warned line only once the third pane read after the resume line\'s typing call has run, that read reading idle after two that read working, after a /clear that made the pane report S-next with its restore file naming it, on a session S whose handoff landed (E15-D277)', () => {
+test('clause 3z6: without the sender, 2z7\'s record names the late session in a warned line only from the third pane read after the resume line\'s typing call, the shim writing it during that read, that read reading idle after two that read working, after a /clear that made the pane report S-next with its restore file naming it, on a session S whose handoff landed (E15-D277)', () => {
   // 2z7's fixtures, read in the order the three-line plan reads them: two pane reads, /clear, three reads (the last ready
   // on S-next with its restore file naming it), the resume line, then three reads, working twice then idle, the last
   // being read RW_READ. The record names no warned S-next (nor S-other) until read RW_READ has run, and names it once it
