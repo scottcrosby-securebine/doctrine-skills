@@ -1,0 +1,651 @@
+// node:test suite driving hooks/dctr-project.mjs as a process: the CLI's check, status and board subcommands over
+// fixture trees written under a temp directory this file makes and removes, run through a symlinked hooks directory,
+// with no arguments and with malformed ones; statusFor in process beside the status the CLI prints for the same tree;
+// status piped from a 30,000-epic roster; status contained, in herdr-core with leaked HERDR_* variables, and inside
+// herdr against an empty snapshot reply; board on a git repo (git check-ignore on the file it writes) with its
+// refusals; and status reading seats and codex jobs for the Tracks root through a herdr stub. herdr, gh and curl on
+// PATH are tripwires that record a call. The pure exports are tested in dctr-project.test.mjs.
+//
+// Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails to spawn throws its
+// error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
+// herdr was called zero times covers every run since the test that last cleared that tripwire, as its title says.
+// Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
+
+// A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
+delete process.env.HC_TERMINAL_ID
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { modelFrom, check, boardRows, boardText, statusFor, PROJECT_PATH, RECORDS_LABEL } from './dctr-project.mjs'
+
+// A table's rows, failing when the table is emptied.
+const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
+
+const script = path.join(import.meta.dirname, 'dctr-project.mjs')
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-project-int-'))
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
+const trip = (name) => path.join(tmp, `${name}-was-called`)
+const TRIPWIRES = ['herdr', 'gh', 'curl']
+for (const name of TRIPWIRES) {
+  fs.writeFileSync(path.join(bin, name), `#!/bin/sh\ntouch ${JSON.stringify(trip(name))}\nexit 0\n`)
+  fs.chmodSync(path.join(bin, name), 0o755)
+}
+const home = path.join(tmp, 'home'); fs.mkdirSync(home)
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, HERDR_ENV: '', HERDR_WORKSPACE_ID: '', HERDR_PANE_ID: '', DCTR_VIEW_REQUEST_DIR: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_CONFIG_DIR: '' }
+/** A child run to completion; a timeout or a failed spawn throws. */
+const spawn = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { env, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL', ...opts })
+  if (r.error) throw r.error
+  return r
+}
+const cli = (...args) => spawn('node', [script, ...args])
+const writeTree = (root, files) => { for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body) } }
+
+test('the tripwire table names herdr, gh and curl, each a script on the PATH children get', () => {
+  assert.deepStrictEqual(rows(TRIPWIRES), ['herdr', 'gh', 'curl'])
+  for (const name of TRIPWIRES) assert.ok(fs.statSync(path.join(bin, name)).mode & 0o100, name)
+  assert.ok(env.PATH.startsWith(`${bin}:`))
+})
+
+// ---------------------------------------------------------------- the known-good project
+// Done project; E1 Done after a done-means-change with its impact ruling and one obsolete return;
+// E2 Superseded by E3, which is Done; ES3 is project-level.
+const GOOD = {
+  'docs/PROJECT.md': `# Project: sample
+State: Done
+Current epic: E3
+Certification target: abc123
+Records: docs/records
+
+## End state
+### ES1
+- Outcome: the export writes a non-empty file
+- Type: T1
+- Check: run the export against the fixture corpus
+- Control: an empty corpus makes the check fail
+- Evidence: tests/export.test.mjs:12
+- Coverage: satisfy E1
+
+### ES2
+- Outcome: import accepts the v2 schema
+- Type: T1
+- Check: import the v2 sample
+- Control: the v1 sample is rejected
+- Evidence: tests/import.test.mjs:4
+- Coverage: satisfy E2; contribute E1
+
+### ES3
+- Outcome: the owner approves the landing copy
+- Type: T4
+- Check: owner ruling on revision abc123
+- Control: no ruling means no pass
+- Evidence: docs/PROJECT.md ruling R2
+- Coverage: project-level R2
+
+## Never becomes
+- a hosted service
+
+## Epics
+| ID | Title | Record |
+|---|---|---|
+| E1 | Export | docs/epics/E1.md |
+| E2 | Import v1 | docs/epics/E2.md |
+| E3 | Import v2 | docs/epics/E3.md |
+
+## Open issues
+| Issue | Destination |
+|---|---|
+| #12 | member E1 |
+| #13 | out of scope |
+| #14 | post-done backlog |
+
+## History
+- docs/old-plan.md
+
+## Rulings and returns
+### R1 ruling, 2026-09-01T10:00:00Z
+Kind: baseline
+Items: ES1, ES2, ES3
+By: owner
+> approved
+
+### R2 ruling, 2026-09-02T10:00:00Z
+Kind: project-level
+Items: ES3
+By: owner
+> checked at project level
+
+### X1 return, 2026-09-10T10:00:00Z
+Baseline: R1
+Revision: abc123
+Seat: reviewer-a
+- ES1: PASS, evidence: tests/export.test.mjs:12
+- ES2: PASS, evidence: tests/import.test.mjs:4
+- ES3: PASS, evidence: docs/PROJECT.md:78
+`,
+  'docs/epics/E1.md': `# Epic E1: Export
+State: Done
+Certification target: def456
+Combined check: node tests/export-all.mjs ; pass when it exits 0
+
+## What this is
+The export.
+
+## Done means
+### D1
+- Outcome: the export writes a non-empty file
+- Type: T1
+- Check: run the export
+- Control: an empty corpus fails
+- Evidence: tests/export.test.mjs:12
+- Coverage: p1: satisfy, p2: preserve
+
+## Members
+- phase p1: docs/records/p1.md
+- phase p2
+- issue #12
+
+## Rulings and returns
+### R1 ruling, 2026-09-01T10:00:00Z
+Kind: baseline
+Items: D1
+By: owner
+> approved: the combined check is node tests/export-all.mjs ; pass when it exits 0.
+
+### Y0 return, 2026-09-03T10:00:00Z
+Baseline: R1
+Revision: 000aaa
+Seat: reviewer-b
+Combined check result: PASS, evidence: tests/export.test.mjs:12
+- D1: PASS, evidence: tests/export.test.mjs:12
+
+### R2 ruling, 2026-09-04T10:00:00Z
+Kind: done-means-change
+Items: D1
+By: owner
+> tighten D1
+
+### R3 ruling, 2026-09-04T11:00:00Z
+Kind: impact
+Items: D1
+By: owner
+> p1 needs fresh evidence
+
+### Y1 return, 2026-09-05T10:00:00Z
+Baseline: R2
+Revision: def456
+Seat: reviewer-b
+Combined check result: PASS, evidence: tests/export.test.mjs:12
+- D1: PASS, evidence: tests/export.test.mjs:12
+`,
+  'docs/epics/E2.md': `# Epic E2: Import v1
+State: Superseded
+Certification target: none
+Combined check: none
+
+## What this is
+The first import.
+
+## Done means
+### D2
+- Outcome: import accepts v1
+- Type: T1
+- Check: import the v1 sample
+- Control: a corrupt sample fails
+- Evidence: tests/import.test.mjs:1
+- Coverage: p3: contribute
+
+## Members
+- issue #9
+
+## Rulings and returns
+### R1 ruling, 2026-09-01T10:00:00Z
+Kind: supersede
+Successor: E3
+By: owner
+> replaced by v2
+`,
+  'docs/epics/E3.md': `# Epic E3: Import v2
+State: Done
+Certification target: 777bbb
+Combined check: node tests/import-all.mjs ; pass when it exits 0
+
+## What this is
+The v2 import.
+
+## Done means
+### D3
+- Outcome: import accepts v2
+- Type: T1
+- Check: import the v2 sample
+- Control: the v1 sample is rejected
+- Evidence: tests/import.test.mjs:4
+- Coverage: p3: satisfy
+
+## Members
+- phase p3: docs/records/p3.md
+
+## Rulings and returns
+### R1 ruling, 2026-09-06T10:00:00Z
+Kind: baseline
+Items: D3
+By: owner
+> approved: the combined check is node tests/import-all.mjs ; pass when it exits 0.
+
+### Z1 return, 2026-09-08T10:00:00Z
+Baseline: R1
+Revision: 777bbb
+Seat: reviewer-c
+Combined check result: PASS, evidence: tests/import.test.mjs:4
+- D3: PASS, evidence: tests/import.test.mjs:4
+`,
+}
+
+// A file whose value is null exists but cannot be read.
+const build = (files) => modelFrom(files[PROJECT_PATH], (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))
+const existsIn = (files) => (rel) => Object.hasOwn(files, rel)
+const run = (files) => check(build(files), existsIn(files))
+
+/** One broken variant: each [file, from, to] must occur exactly once, so a fixture can never silently
+ *  equal the good project because its anchor moved. */
+const mutate = (edits, base = GOOD) => {
+  const files = { ...base }
+  for (const [file, from, to] of edits) {
+    const hits = files[file].split(from).length - 1
+    if (hits !== 1) throw new Error(`fixture anchor ${JSON.stringify(from)} occurs ${hits} times in ${file}`)
+    files[file] = files[file].replace(from, to)
+  }
+  return files
+}
+
+const P = PROJECT_PATH
+const OBS_Y0 = '  docs/epics/E1.md Y0: obsolete (baseline R1, revision 000aaa)'
+const STATUS_HEAD = ['project: Done', 'end state:', '  ES1: satisfy E1 Done', '  ES2: satisfy E2 Superseded', '  ES3: project-level PASS',
+  'epics:', '  E1 Done', '  E2 Superseded', '  E3 Done', 'current epic: E3']
+
+// ---------------------------------------------------------------- the CLI, against a real tree
+
+const good = path.join(tmp, 'good'); writeTree(good, GOOD)
+writeTree(good, { 'docs/records/p3.md': 'state: Blocked\nnotes\nstate: Open\n', 'docs/records/p1.md': 'state: Open\nstate: Shipped\n', 'docs/records/gate1.out': 'x', 'docs/records/gate2.out': 'y', 'docs/records/gate2.out.result': 'exit=0\n' })
+const broken = path.join(tmp, 'broken'); writeTree(broken, mutate([[P, 'Current epic: E3', 'Current epic: E9']]))
+const empty = path.join(tmp, 'empty'); fs.mkdirSync(empty)
+const unreadable = path.join(tmp, 'unreadable'); fs.mkdirSync(path.join(unreadable, 'docs/PROJECT.md'), { recursive: true })
+const deepM = path.join(tmp, 'deep-member')
+writeTree(deepM, mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/a/b/p1.md']]))
+writeTree(deepM, { 'docs/records/a/b/p1.md': '# Phase p1 deep\nstate: Open\n', 'docs/records/a/b/stray.md': '# stray\nwrapper: doctrine-code\nstate: Open\n' })
+
+test('CLI via a symlink (ORC7-1): node on dctr-project.mjs through a symlinked hooks directory, with no arguments, exits 2 printing the usage line', () => {
+  const projLink = path.join(tmp, 'linked-hooks'); fs.symlinkSync(import.meta.dirname, projLink)
+  assert.ok(fs.lstatSync(projLink).isSymbolicLink())
+  const rLink = spawn('node', [path.join(projLink, 'dctr-project.mjs')])
+  assert.equal(rLink.status, 2, rLink.stderr)
+  assert.ok(rLink.stderr.includes('usage: node dctr-project.mjs check|status|board'))
+  assert.equal(rLink.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
+})
+
+test('CLI check: the good tree exits 0 and prints nothing on stdout', () => {
+  const rGood = cli('check', good)
+  assert.equal(rGood.status, 0, rGood.stdout + rGood.stderr)
+  assert.equal(rGood.stdout.trim(), '')
+})
+
+test('CLI check: a tree whose Current epic is E9 exits 1 printing the one finding as <path>:<line>: <rule>: <message>', () => {
+  const rBroken = cli('check', broken)
+  assert.equal(rBroken.status, 1, rBroken.stdout)
+  assert.ok(/^docs\/PROJECT\.md:3: pointer: /m.test(rBroken.stdout))
+  assert.equal(rBroken.stdout, 'docs/PROJECT.md:3: pointer: Current epic "E9" is neither none nor a roster epic\n')
+})
+
+test('CLI check: a tree with no docs/PROJECT.md exits 2', () => {
+  assert.equal(cli('check', empty).status, 2)
+})
+test('CLI check [3: that tree has no PROJECT.md]', () => {
+  assert.ok(!fs.existsSync(path.join(empty, 'docs/PROJECT.md')))
+})
+test('CLI check: a docs/PROJECT.md that is a directory exits 2', () => {
+  assert.equal(cli('check', unreadable).status, 2)
+})
+
+// Malformed argument lists, each exiting 2.
+const MALFORMED = [['no subcommand', []], ['an unknown subcommand', ['bogus']], ['two roots', ['check', good, good]], ['a flag', ['status', '--json']]]
+test('CLI: malformed arguments exit 2: no subcommand, bogus, check with two roots, status --json', () => {
+  for (const [name, args] of rows(MALFORMED)) assert.equal(cli(...args).status, 2, name)
+})
+
+test('CLI check: the runs since the file started touched no gh, curl or herdr tripwire', () => {
+  for (const name of ['gh', 'curl', 'herdr']) assert.ok(!fs.existsSync(trip(name)), `${name} was called`)
+})
+
+test('CLI status on the good tree exits 0 listing p3 (last state Open) and not p1 (last state Shipped) nor the .out files, live seats and codex jobs unknown, and prints the whole expected list', () => {
+  const rStatus = cli('status', good), st = rStatus.stdout.split('\n')
+  assert.equal(rStatus.status, 0, rStatus.stderr)
+  assert.ok(st.includes('  docs/records/p3.md: state: Open'))
+  assert.ok(!st.some((l) => l.includes('p1.md')))
+  assert.ok(!st.some((l) => l.includes('gate1.out') || l.includes('gate2.out') || /^gates\b/.test(l)))
+  // HERDR_ENV unset prints live seats unknown; a HOME with no codex state dir prints codex jobs unknown.
+  assert.ok(st.includes('live seats: unknown') && st.includes('codex jobs: unknown'))
+  assert.equal(rStatus.stdout, [...STATUS_HEAD, `${RECORDS_LABEL}:`, '  docs/records/p3.md: state: Open', 'obsolete returns:', OBS_Y0, 'live seats: unknown', 'codex jobs: unknown', ''].join('\n'))
+})
+
+test('CLI status [3: the environment has no codex state dir under HOME and HERDR_ENV is not 1]', () => {
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'plugins', 'data', 'codex-openai-codex', 'state')))
+  assert.notEqual(env.HERDR_ENV, '1')
+})
+
+test('CLI status lists a record an epic Members line names two levels below Records, and not an unnamed wrapped record beside it', () => {
+  const stDeep = cli('status', deepM).stdout.split('\n')
+  assert.ok(stDeep.includes('  Phase p1 deep: state: Open'))
+  assert.ok(!stDeep.some((l) => l.includes('stray')))
+})
+
+test('CLI status [3: that record sits two levels below Records and only the Members line names it]', () => {
+  const e1 = fs.readFileSync(path.join(deepM, 'docs/epics/E1.md'), 'utf8')
+  assert.ok(/^- phase p1: docs\/records\/a\/b\/p1\.md$/m.test(e1))
+  assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
+})
+
+test('CLI status: the runs since the file started, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+// ---------------------------------------------------------------- statusFor (E5-R11, seam S-A)
+
+/** statusFor under the children's environment, process.env restored after. */
+const asCli = (root) => {
+  const saved = { ...process.env }; Object.assign(process.env, env)
+  try { return statusFor(root) } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved) }
+}
+const SAME_TREES = [['the good tree', good], ['the deep-member tree', deepM]]
+for (const [name, root] of rows(SAME_TREES)) {
+  test(`statusFor S-A [2: on ${name} it returns exactly the lines the CLI prints, joined as the CLI joins them, not throwing]`, () => {
+    let lines; assert.doesNotThrow(() => { lines = asCli(root) })
+    const printed = cli('status', root)
+    assert.ok(Array.isArray(lines))
+    assert.equal(printed.status, 0)
+    assert.equal(`${lines.join('\n')}\n`, printed.stdout)
+  })
+}
+test('statusFor S-A [3: the good tree prints an open record and live seats: unknown, so the comparison covers more than a header]', () => {
+  const out = cli('status', good).stdout
+  assert.ok(out.includes('  docs/records/p3.md: state: Open') && out.includes('live seats: unknown'))
+})
+
+const UNREADABLE_TREES = [['no docs/PROJECT.md', empty, 'ENOENT'], ['a docs/PROJECT.md that is a directory', unreadable, 'EISDIR']]
+for (const [name, root, code] of rows(UNREADABLE_TREES)) {
+  const want = `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`
+  test(`statusFor S-A [1: ${name} throws an Error whose message is the one line naming ${code}]`, () => {
+    assert.throws(() => asCli(root), (e) => e instanceof Error && e.message === want)
+  })
+  test(`statusFor S-A [1: CLI status on ${name} exits 2, prints that line alone on stderr and nothing on stdout]`, () => {
+    const printed = cli('status', root)
+    assert.equal(printed.status, 2)
+    assert.equal(printed.stderr, `${want}\n`)
+    assert.equal(printed.stdout, '')
+  })
+}
+test('statusFor S-A [3: one tree has no docs/PROJECT.md and the other holds a directory there]', () => {
+  assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && fs.statSync(path.join(unreadable, PROJECT_PATH)).isDirectory())
+})
+test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+// P1-C1: status piped from a roster far past one pipe buffer prints every byte.
+const big = path.join(tmp, 'big-roster'), ROWS = 30000
+writeTree(big, { [PROJECT_PATH]: `# Project: big\nState: Ruled\nCurrent epic: E1\nCertification target: none\nRecords: none\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n${Array.from({ length: ROWS }, (_, i) => `| E${i + 1} | T | docs/epics/E${i + 1}.md |`).join('\n')}\n` })
+test('statusFor S-A: CLI status piped from a 30,000-epic roster exits 0 and prints every byte statusFor returns, newline included', () => {
+  const want = Buffer.byteLength(`${asCli(big).join('\n')}\n`)
+  const piped = spawn('node', [script, 'status', big], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 })
+  assert.equal(piped.status, 0)
+  assert.equal(piped.stdout.length, want)
+})
+test('statusFor S-A [3: that roster has 30,000 rows, and the output it should print is several pipe buffers long]', () => {
+  assert.equal((fs.readFileSync(path.join(big, PROJECT_PATH), 'utf8').match(/^\| E\d+ \| T \|/gm) ?? []).length, ROWS)
+  assert.ok(Buffer.byteLength(`${asCli(big).join('\n')}\n`) > 4 * 65536)
+})
+
+test('CLI status: a contained session (HERDR_ENV=1, DCTR_VIEW_REQUEST_DIR set) prints live seats: unknown, and herdr has still been called zero times', () => {
+  const r = spawn('node', [script, 'status', good], { env: { ...env, HERDR_ENV: '1', DCTR_VIEW_REQUEST_DIR: tmp } })
+  assert.ok(r.stdout.split('\n').includes('live seats: unknown'), r.stdout)
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+// herdr-core, measured 2026-11-21: a core first started from a herdr TUI pane hands that pane's HERDR_* to every terminal it runs.
+const CORE = { HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'ghostty', HERDR_ENV: '1', HERDR_PANE_ID: 'w2Z:p1', HERDR_WORKSPACE_ID: 'w2Z' }
+test('CLI status: in herdr-core with the leaked HERDR_* variables it exits 0 printing live seats: unknown, and herdr has still been called zero times', () => {
+  const r = spawn('node', [script, 'status', good], { env: { ...env, ...CORE } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(r.stdout.split('\n').includes('live seats: unknown'))
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+test('CLI status [3: the herdr-core env carries HC_TERMINAL_ID, a TERM_PROGRAM other than herdr, and the leaked HERDR_ENV=1, pane and workspace]', () => {
+  assert.ok(Boolean(CORE.HC_TERMINAL_ID) && CORE.TERM_PROGRAM !== 'herdr' && CORE.HERDR_ENV === '1' && Boolean(CORE.HERDR_PANE_ID) && Boolean(CORE.HERDR_WORKSPACE_ID))
+})
+
+test('CLI status: inside herdr (HERDR_ENV=1), the tripwire herdr\'s empty reply prints live seats: unknown, and herdr was called', () => {
+  const r = spawn('node', [script, 'status', good], { env: { ...env, HERDR_ENV: '1' } })
+  assert.ok(r.stdout.split('\n').includes('live seats: unknown'), r.stdout)
+  assert.ok(fs.existsSync(trip('herdr')))
+})
+
+// ---------------------------------------------------------------- board on a real repo (E15-D16, D17, D18; seam B1)
+
+const REC = '.doctrine/records'
+const BP = `# Project: board\nState: Ruled\nCurrent epic: E5\nCertification target: none\nRecords: ${REC}\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n| E5 | Lanes | docs/epics/E5.md |\n`
+const BE = `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase lane-a: ${REC}/lane-a.md\n- issue #7\n- phase lane-b: ${REC}/lane-b.md after lane-a merged\n`
+const LANE_A = '# Phase lane-a\nstate: Blocked\nround: 1 closed 2026-11-09T01:00:00Z at aaa111 blockers 2 alarm 0\nround: 2 closed 2026-11-09T02:00:00Z at bbb222 blockers 0 alarm 0\n- **State: Open.** limiter phase.\n'
+const LANE_B = '# Phase lane-b\nwrapper: doctrine-code\n'
+const BOARD = { [P]: BP, 'docs/epics/E5.md': BE, [`${REC}/lane-a.md`]: LANE_A, [`${REC}/lane-b.md`]: LANE_B }
+const EPIC = 'docs/epics/E5.md'
+const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
+const STATE_RE = /^\s*-?\s*\**state:/i
+const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
+const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
+const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+/** Every board.md under a tree. */
+const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
+const refuseTree = (name, edits, prep) => { const d = path.join(tmp, `board-${name}`); writeTree(d, mutate(edits, BOARD)); prep?.(d); return d }
+
+const bt = path.join(tmp, 'board'); writeTree(bt, BOARD)
+spawn('git', ['init', '-q', bt])
+fs.appendFileSync(path.join(bt, '.git/info/exclude'), `${REC}/\n`)
+const boardFile = path.join(bt, REC, 'board.md')
+const ci = (rel) => spawn('git', ['-C', bt, 'check-ignore', '-q', rel]).status
+
+test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire cleared first, exits 0, writes boardText of boardRows over the same tree, and prints the one wrote line naming the file and 2 rows', () => {
+  fs.rmSync(trip('herdr'), { force: true })
+  const rB = cli('board', bt), bText = read(boardFile)
+  assert.equal(rB.status, 0, rB.stdout + rB.stderr)
+  assert.equal(bText.split('\n').filter((l) => /^\| lane-/.test(l)).length, 2)
+  assert.ok(/^\| lane-a \|/m.test(bText) && /^\| lane-b \|/m.test(bText))
+  assert.equal(bText, boardText(boardRows(build(BOARD), (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null))))
+  assert.equal(bText.split('\n')[0], HEAD)
+  assert.equal(bText.split('\n')[1], SEPR)
+  assert.equal(bText, BOARD_TEXT)
+  assert.equal(rB.stdout, `wrote ${boardFile}: 2 phase row(s)\n`)
+})
+
+test('board E15-D17 [2]: no line of the written board.md matches the state-line grep, and status names no board.md while it lists the Open lane record', () => {
+  const bText = read(boardFile), stB = cli('status', bt).stdout
+  assert.notEqual(bText, '')
+  assert.ok(!bText.split('\n').some((l) => STATE_RE.test(l)))
+  assert.ok(!stB.includes('board.md'))
+  assert.ok(stB.includes('Phase lane-a: - **State: Open.** limiter phase.'))
+})
+
+test('board E15-D18 [2]: git check-ignore exits 0 on the written board.md, Records being excluded through .git/info/exclude', () => {
+  assert.ok(fs.existsSync(boardFile))
+  assert.equal(ci(`${REC}/board.md`), 0)
+})
+test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path]', () => {
+  assert.ok(fs.existsSync(path.join(bt, '.git')) && read(path.join(bt, '.git/info/exclude')).split('\n').includes(`${REC}/`))
+})
+
+test('board E15-D18 control [1]: the same file written at the repo root, outside Records, is not ignored: git check-ignore exits 1', () => {
+  fs.writeFileSync(path.join(bt, 'board.md'), read(boardFile))
+  try { assert.equal(ci('board.md'), 1) } finally { fs.rmSync(path.join(bt, 'board.md')) }
+})
+
+test('board E15-D17 control [1] and B1 [2]: a State: Open line planted in board.md makes status list it, and a board rerun overwrites the file whole, removing it', () => {
+  const bText = read(boardFile)
+  fs.writeFileSync(boardFile, bText + 'State: Open\n')
+  assert.ok(cli('status', bt).stdout.includes(`${REC}/board.md: State: Open`))
+  const rB2 = cli('board', bt)
+  assert.equal(rB2.status, 0)
+  assert.equal(read(boardFile), bText)
+})
+
+test('board E15-D16 control [1] and [1]: a third - phase added after the board was written is missing from the stale file, and a rerun writes it with none in record, state and last round', () => {
+  fs.appendFileSync(path.join(bt, EPIC), '- phase lane-c\n')
+  assert.ok(!/^\| lane-c \|/m.test(read(boardFile)))
+  assert.equal((read(path.join(bt, EPIC)).match(/^- phase /gm) ?? []).length, 3)
+  const rB3 = cli('board', bt)
+  assert.equal(rB3.status, 0)
+  assert.ok(read(boardFile).split('\n').includes('| lane-c | none | none | none |'))
+  assert.equal(read(boardFile), BOARD_TEXT + '| lane-c | none | none | none |\n')
+})
+
+// Refusals: each writes nothing anywhere under the tree.
+const noneDir = refuseTree('records-none', [[P, `Records: ${REC}`, 'Records: none']], (d) => fs.mkdirSync(path.join(d, 'none')))
+test('board B1 refusal: Records none [1]: board exits 1 naming Records and writes no board.md', () => {
+  const r = cli('board', noneDir)
+  assert.equal(r.status, 1)
+  assert.ok(/Records/.test(r.stderr))
+  assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is none\n')
+  assert.deepStrictEqual(boards(noneDir), [])
+})
+test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
+  assert.ok(/^Records: none$/m.test(read(path.join(noneDir, P))) && fs.statSync(path.join(noneDir, 'none')).isDirectory())
+})
+
+// Records absent or empty: [name, the line replacing Records, a test the fixture's project text passes].
+const RECORDS_GONE = [['absent', '', (t) => !/^Records:/m.test(t)], ['empty', 'Records:\n', (t) => /^Records:\s*$/m.test(t)]]
+for (const [name, edit, shape] of rows(RECORDS_GONE)) {
+  const d = refuseTree(`records-${name}`, [[P, `Records: ${REC}\n`, edit]])
+  test(`board B1 refusal: Records ${name} [1]: board exits 1 naming Records and writes no board.md`, () => {
+    const r = cli('board', d)
+    assert.equal(r.status, 1)
+    assert.ok(/Records/.test(r.stderr))
+    assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is absent or empty\n')
+    assert.deepStrictEqual(boards(d), [])
+  })
+  test(`board B1 refusal: Records ${name} [3: the fixture project has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}]`, () => {
+    assert.ok(shape(read(path.join(d, P))))
+  })
+}
+
+// Current epic refusals through the CLI: [tree name, the Current epic line, the exact reason].
+const EPIC_REFUSALS = [['no-epic', 'Current epic: none', 'no current epic: Current epic is none'], ['bad-epic', 'Current epic: E9', 'current epic E9 does not resolve to a readable roster record headed Epic E9']]
+for (const [name, edit, why] of rows(EPIC_REFUSALS)) {
+  const d = refuseTree(name, [[P, 'Current epic: E5', edit]])
+  test(`board B2 refusal: CLI ${edit} [1]: board exits 1 printing exactly the one refused line (${why}) and writes no board.md`, () => {
+    const r = cli('board', d)
+    assert.equal(r.status, 1)
+    assert.equal(r.stderr, `dctr-project: board refused, nothing written: ${why}\n`)
+    assert.deepStrictEqual(boards(d), [])
+  })
+}
+
+test('board B1: malformed arguments exit 2 with the usage line naming board: two roots, a flag, and a tree with no PROJECT.md', () => {
+  assert.equal(cli('board', bt, bt).status, 2)
+  const flag = cli('board', '--x')
+  assert.equal(flag.status, 2)
+  assert.ok(flag.stderr.includes('check|status|board'))
+  assert.equal(cli('board', empty).status, 2)
+})
+
+test('board B1: every board and status run since the board tests cleared it, HERDR_ENV unset, called the tripwire herdr zero times', () => {
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+const misTree = path.join(tmp, 'board-mishead'); writeTree(misTree, MISHEAD)
+test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: board exits 1 naming why (does not resolve) and writes no board.md', () => {
+  const r = cli('board', misTree)
+  assert.equal(r.status, 1)
+  assert.equal(r.stderr, 'dctr-project: board refused, nothing written: current epic E5 does not resolve to a readable roster record headed Epic E5\n')
+  assert.deepStrictEqual(boards(misTree), [])
+})
+
+const noDir = path.join(tmp, 'board-no-records-dir'); writeTree(noDir, mutate([[P, `Records: ${REC}`, 'Records: .doctrine/missing']], BOARD))
+test('board B1 [1]: a Records directory that does not exist exits 1 with exactly the one cannot-write line (ENOENT), never a stack trace, and writes nothing', () => {
+  const r = cli('board', noDir)
+  assert.equal(r.status, 1)
+  assert.equal(r.stderr, `dctr-project: cannot write ${path.join(noDir, '.doctrine/missing/board.md')} (ENOENT)\n`)
+  assert.deepStrictEqual(boards(noDir), [])
+})
+test('board B1 [3: that tree names Records .doctrine/missing, which does not exist]', () => {
+  assert.ok(/^Records: \.doctrine\/missing$/m.test(read(path.join(noDir, P))) && !fs.existsSync(path.join(noDir, '.doctrine/missing')))
+})
+
+test('board B2 refusal: CLI [1]: on the Current epic: none tree the refusal is exactly the one refused line on stderr, never a stack trace', () => {
+  const r = cli('board', path.join(tmp, 'board-no-epic'))
+  assert.equal(r.stderr, 'dctr-project: board refused, nothing written: no current epic: Current epic is none\n')
+})
+
+// D16's own command shape: no positional root, run from inside the repo.
+const cwdTree = path.join(tmp, 'board-cwd'); writeTree(cwdTree, BOARD)
+test('board E15-D16 [1]: board with no root argument, run from the repo, exits 0 and writes the rows under that repo\'s Records', () => {
+  assert.ok(fs.existsSync(path.join(cwdTree, P)))
+  assert.deepStrictEqual(boards(cwdTree), [])
+  const r = spawn('node', [script, 'board'], { cwd: cwdTree })
+  assert.equal(r.status, 0, r.stderr)
+  const text = read(path.join(cwdTree, REC, 'board.md'))
+  assert.ok(/^\| lane-a \|/m.test(text) && /^\| lane-b \|/m.test(text))
+  assert.equal(text, BOARD_TEXT)
+})
+
+// Inside herdr: an env where status's seat reader does call herdr, so a board that called it would trip.
+const hEnv = { ...env, HERDR_ENV: '1', HERDR_PANE_ID: 'p1', HERDR_WORKSPACE_ID: 'w1', DCTR_VIEW_REQUEST_DIR: '' }
+const hTree = path.join(tmp, 'board-herdr'); writeTree(hTree, BOARD)
+test('board B1 [3: in the herdr env, status calls the tripwire herdr, so the env is one where a seat read would trip]', () => {
+  spawn('node', [script, 'status', hTree], { env: hEnv })
+  const called = fs.existsSync(trip('herdr'))
+  fs.rmSync(trip('herdr'), { force: true })
+  assert.ok(called, 'status did not call herdr')
+})
+test('board B1 [1]: inside herdr (HERDR_ENV=1, pane and workspace set, not contained) board exits 0 and calls the tripwire herdr zero times', () => {
+  fs.rmSync(trip('herdr'), { force: true })
+  const r = spawn('node', [script, 'board', hTree], { env: hEnv })
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+// A refusal leaves an existing board byte-identical, and calls no herdr inside herdr.
+const keepTree = refuseTree('keep', [[P, 'Current epic: E5', 'Current epic: none']], (d) => fs.writeFileSync(path.join(d, REC, 'board.md'), 'KEEP THIS BOARD\n'))
+test('board B1 refusal: an existing board [3: before the run the tree holds that board and says Current epic: none]', () => {
+  assert.equal(read(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
+  assert.ok(/^Current epic: none$/m.test(read(path.join(keepTree, P))))
+})
+test('board B1 refusal: an existing board [1]: a refusal (Current epic: none) exits 1 and leaves the existing board.md byte-identical', () => {
+  const r = cli('board', keepTree)
+  assert.equal(r.status, 1)
+  assert.equal(read(path.join(keepTree, REC, 'board.md')), 'KEEP THIS BOARD\n')
+})
+const hRefuse = refuseTree('herdr-refuse', [[P, 'Current epic: E5', 'Current epic: none']])
+test('board B1 refusal: inside herdr [1]: a refusal in the herdr env exits 1 and calls the tripwire herdr zero times', () => {
+  fs.rmSync(trip('herdr'), { force: true })
+  const r = spawn('node', [script, 'board', hRefuse], { env: hEnv })
+  assert.equal(r.status, 1)
+  assert.ok(!fs.existsSync(trip('herdr')))
+})
+
+// ---------------------------------------------------------------- Tracks: the CLI reads seats and codex jobs for the repo the project tracks
+
+test('tracks [1]: CLI status on a tracking tree whose Tracks names the code root, with a HOME holding a code-root job and a herdr answering a pane in each root, lists the code root\'s pane and job and not the tracking root\'s pane', () => {
+  const real = fs.realpathSync(tmp), code = path.join(real, 'code'); fs.mkdirSync(code); fs.symlinkSync(code, path.join(real, 'codelink'))
+  const tracking = path.join(tmp, 'tracking'); writeTree(tracking, mutate([[P, 'Records: docs/records', 'Records: docs/records\nTracks: ../codelink']]))
+  const home2 = path.join(tmp, 'home2'), j2 = path.join(home2, '.claude', 'plugins', 'data', 'codex-openai-codex', 'state', 'code-1', 'jobs'); fs.mkdirSync(j2, { recursive: true })
+  fs.writeFileSync(path.join(j2, 'a.json'), JSON.stringify({ id: 'job-code', status: 'queued', workspaceRoot: code }))
+  const bin2 = path.join(tmp, 'bin2'); fs.mkdirSync(bin2)
+  const snap = { result: { snapshot: { panes: [{ pane_id: 'w1:pC', cwd: code, agent_status: 'idle', label: 'in-code' }, { pane_id: 'w1:pT', cwd: tracking, agent_status: 'idle', label: 'in-tracking' }] } } }
+  fs.writeFileSync(path.join(bin2, 'herdr'), `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(snap)}\nJSON\n`); fs.chmodSync(path.join(bin2, 'herdr'), 0o755)
+  const r = spawn('node', [script, 'status', tracking], { env: { ...env, PATH: `${bin2}:${process.env.PATH}`, HOME: home2, HERDR_ENV: '1' } })
+  const out = r.stdout.split('\n')
+  assert.ok(out.includes('  w1:pC idle in-code'), r.stdout + r.stderr)
+  assert.ok(!out.some((l) => l.includes('w1:pT')))
+  assert.ok(out.includes('  job-code queued'))
+})
