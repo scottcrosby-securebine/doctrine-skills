@@ -99,7 +99,7 @@ function failLaterReads(file) {
   return [count, () => { fs.readFileSync = real }]
 }
 
-// The claim file clause 2s hands paneClaimHeld, which clause 3i reads again after it.
+// The claim file paneClaimHeld reads in clause 2s, found by listing the claim directory; clause 3i reads it again after it.
 let twiceFile
 test('clause 2s: a live claim on w1:p1 whose file reads cleanly once and fails on any later read: paneClaimHeld counts it held, reading it once', () => fresh(() => {
   const file = twiceFile = path.join(autoCycleDir(), 'other.claim')
@@ -111,7 +111,7 @@ test('clause 2s: a live claim on w1:p1 whose file reads cleanly once and fails o
   assert.equal(count.reads, 1)
 }))
 
-test('clause 3i: without paneClaimHeld, the claim file clause 2s passed parses on its first read and fails with EIO on its second', () => {
+test('clause 3i: without paneClaimHeld, the claim file clause 2s read parses on its first read and fails with EIO on its second', () => {
   const file = twiceFile
   const [, undo] = failLaterReads(file)
   try {
@@ -148,7 +148,7 @@ function lane() {
   write(memory, '# memory\n'); write(handoff, 'record: docs/records/a.md\n'); fs.utimesSync(handoff, H / 1000, H / 1000)
   return { dir, handoff, memory }
 }
-test('handoffLanded on a lane with no .git above it, given timeoutMs 10000, the most a wake passes: landed with the warning before the handoff; not landed with no warning time (no latch), with the warning after the handoff, or with no handoff file', () => {
+test('handoffLanded on a lane with no .git above it, given timeoutMs 10000: landed with the warning before the handoff; not landed with no warning time (no latch), with the warning after the handoff, or with no handoff file', () => {
   const l = lane()
   assert.equal(noGitAbove(l.handoff), true)
   assert.equal(handoffLanded({ handoffPath: l.handoff, memoryPath: l.memory, warnedAt: H - 60000, timeoutMs: 10000 }), true)

@@ -167,9 +167,10 @@ function sender(fx, args, { env = {}, cwd = fx.own } = {}) {
     c.on('error', reject)
     c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
     const kill = setTimeout(() => { killed = true; c.kill('SIGKILL') }, 30000)
-    c.on('close', (code) => {
+    // killed only when the watchdog's signal ended the child, not when its timer fired after the child exited.
+    c.on('close', (code, signal) => {
       clearTimeout(kill)
-      resolve({ code, killed, out: out.trim(), err: err.trim(), pid: c.pid, took: Date.now() - t0, end: Date.now() })
+      resolve({ code, killed: killed && signal === 'SIGKILL', out: out.trim(), err: err.trim(), pid: c.pid, took: Date.now() - t0, end: Date.now() })
     })
   })
 }
@@ -931,9 +932,9 @@ function wakeAll(fx, { env = {}, clean = false } = {}) {
     c.on('error', reject)
     c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
     const kill = setTimeout(() => { killed = true; c.kill('SIGKILL') }, 60000)
-    c.on('close', (code) => {
+    c.on('close', (code, signal) => {
       clearTimeout(kill)
-      resolve({ code, killed, out, err: err.trim(), pid: c.pid, took: Date.now() - t0, words: out.split('\n').map((l) => /^dctr-send: wake-all (\S+) (\S+)$/.exec(l)).filter(Boolean).map((m) => `${m[1]} ${m[2]}`) })
+      resolve({ code, killed: killed && signal === 'SIGKILL', out, err: err.trim(), pid: c.pid, took: Date.now() - t0, words: out.split('\n').map((l) => /^dctr-send: wake-all (\S+) (\S+)$/.exec(l)).filter(Boolean).map((m) => `${m[1]} ${m[2]}`) })
     })
   })
 }
