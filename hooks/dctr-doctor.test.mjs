@@ -173,6 +173,11 @@ const TAMPERS = [
     (o) => { const u = o.log.find((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')), c = o.log.find((e) => e.event === 'SessionStart' && e.source === 'clear')
       return o.log.indexOf(u) < o.log.indexOf(c) && u.t < c.t },
     (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')) < o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear')],
+  // The old selftest's form of the same case: the entries change places in the log and keep the times they were logged at.
+  ['the marked line after /clear is logged before SessionStart(clear), both entries keeping their logged times', 'claude', ['O1'], (o) => {
+    const c = o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear'), [e] = o.log.splice(c, 1)
+    o.log.splice(o.log.findIndex((x) => x.event === 'UserPromptSubmit' && x.session_id === e.session_id) + 1, 0, e) },
+    (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')) < o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear')],
 ]
 
 for (const [name, host, want, tamper, proof, asTaken = proof] of TAMPERS) {

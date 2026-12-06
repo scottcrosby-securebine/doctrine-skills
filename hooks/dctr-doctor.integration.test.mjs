@@ -118,15 +118,17 @@ const ancestors = (pid) => {
   }
   return { chain, complete: false }
 }
-/** Whether `pid` runs one of this run's own stub commands: a sleep 300 to 303 carrying the run's tag, or a shell running
- *  the run's stub herdr as its script. A pid ps does not list reads as not owned; a ps that cannot run throws. */
+/** Whether `pid` runs one of this run's own stub commands: a sleep 300 to 303 carrying the run's tag (or, unless
+ *  `settled`, the perl that is about to exec it, whose arguments end with that sleep), or a shell running the run's stub
+ *  herdr as its script. A pid ps does not list reads as not owned; a ps that cannot run throws. */
 let runCount = 0
-const owned = (pid, base, tag) => {
+const owned = (pid, base, tag, settled = false) => {
   const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
   if (r.error) throw r.error // ps itself did not run: nothing was measured, as the old selftest's reader threw
   if (r.status !== 0 || typeof r.stdout !== 'string') return false // ps does not list it: gone
   const cmd = r.stdout.trim().split(/\s+/)
-  return ((cmd.length === 2 && cmd[0] === 'sleep' && new RegExp(`^30[0-3]\\.${tag}$`).test(cmd[1])) || (/(^|\/)sh$/.test(cmd[0]) && cmd[1] === path.join(base, 'bin', 'herdr')))
+  const tagged = cmd.at(-2) === 'sleep' && new RegExp(`^30[0-3]\\.${tag}$`).test(cmd.at(-1))
+  return (tagged && (cmd.length === 2 ? cmd[0] === 'sleep' : !settled && /(^|\/)perl$/.test(cmd[0]))) || (/(^|\/)sh$/.test(cmd[0]) && cmd[1] === path.join(base, 'bin', 'herdr'))
 }
 /** Whether ps knows `pid` and it is not a zombie. */
 const alive = (pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 && !/^Z/.test(r.stdout.trim()) }
@@ -158,9 +160,9 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     fs.writeFileSync(path.join(stub, 'tag'), tag)
     fs.writeFileSync(path.join(bin, 'herdr'), herdrScript.replace('\n', `\nSTUB_DIR='${stub}' STUB_SAVE=${save ? 1 : ''} STUB_ORPHAN=${orphan ? 1 : ''} STUB_TREE=${versionSleep ? '' : 1} STUB_TAG=${tag}\n`), { mode: 0o755 })
     // versionSleep: the stub claude marks that --version started, then holds its answer until the test has signalled the
-    // doctor and written the release file, or for at most versionSleep times ten tenths of a second, then marks that it
-    // answered.
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; i=0; while [ ! -f '${stub}/release' ] && [ $i -lt ${versionSleep * 10} ]; do sleep 0.1; i=$((i+1)); done; : > '${stub}/answered'; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
+    // doctor and written the release file, or for at most versionSleep times ten polls of a tenth of a second, marking a
+    // timeout when the release never came, then marks that it answered.
+    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; i=0; while [ ! -f '${stub}/release' ] && [ $i -lt ${versionSleep * 10} ]; do sleep 0.1; i=$((i+1)); done; [ -f '${stub}/release' ] || : > '${stub}/timedout'; : > '${stub}/answered'; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
     fs.writeFileSync(path.join(base, 'home', '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'stub', expiresAt: Date.now() + 864e5 } }))
     // A Codex host: a stub codex that answers --version, an API-key login with no token to expire or refresh, and this
     // suite's node, which the doctor runs the Codex install with.
@@ -188,8 +190,8 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
       fs.existsSync(path.join(stub, 'server.pid')) && /pane run/.test(fs.readFileSync(path.join(stub, 'calls'), 'utf8'))), 60000))
     const window = versionSleep && started ? { roots: fs.readdirSync(tmp).filter((d) => d.startsWith('dctr-doctor-')).length, server: fs.existsSync(path.join(stub, 'server.pid')), answered: fs.existsSync(path.join(stub, 'answered')) } : null
     // Read before the signal, and before the orphan and tree readings below, which need their setsid and exec done: whether ps shows each pid the stub recorded running one of this run's stub commands.
-    // An orphan still between perl and its exec of sleep reads as not owned, so the reading waits for every pid to settle.
-    const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag))
+    // Settled: an orphan or tree child still between perl and its exec of sleep does not count yet, so the reading waits.
+    const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag, true))
     const ownedBefore = started && !versionSleep ? ((await waitFor(() => { const v = ownedReading(); return v.every(Boolean) && v }, 10000)) || ownedReading()) : null
     // The orphan, seen before the signal: on the plain run, a sleep 301 carrying the run's marker where /proc shows it; on
     // every orphan run, the pid the stub recorded for it, alive, with its [pid, ppid, pgid] and its ancestors as ps gives them.
@@ -230,6 +232,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
         ? [...fs.readFileSync(path.join(r, 'codex-home', 'config.toml'), 'utf8').matchAll(/^\[projects\.("[^"]*")\]$/gm)].map((m) => JSON.parse(m[1]))
         : Object.keys(JSON.parse(fs.readFileSync(path.join(r, 'claude-cfg', '.claude.json'), 'utf8')).projects))
     } catch { /* not written */ }
+    const timedOut = fs.existsSync(path.join(stub, 'timedout'))
     let seen = {}, runtime = ''
     try { seen = envOf(fs.readFileSync(path.join(stub, 'env'), 'utf8')); runtime = fs.readFileSync(path.join(stub, 'runtime'), 'utf8') } catch { /* the server never ran */ }
     // What the doctor's trust and hook config registered for the probe logger (a --keep run's scratch dir is still
@@ -249,7 +252,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
       try { lines = fs.readFileSync(path.join(roots[0], 'hooklog.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { /* none */ }
       loggerRun = { status: r.status, stderr: r.stderr, lines }
     }
-    return { code, roots, left, procs, started, runRoot, orphans, orphanIds, orphanUp, orphanAlive, ownedBefore, logged, loggerRun, stderr, decoys, parent, seen, runtime, tmp, window, shape, trustKeys, linked, calls, path: env.PATH, pathSh }
+    return { code, roots, left, procs, started, runRoot, orphans, orphanIds, orphanUp, orphanAlive, ownedBefore, timedOut, logged, loggerRun, stderr, decoys, parent, seen, runtime, tmp, window, shape, trustKeys, linked, calls, path: env.PATH, pathSh }
   } finally {
     // Whatever the run left running is stopped here, also when it threw, so a failed case leaves nothing behind: the
     // doctor if it is still up, then, where /proc shows them, the processes carrying the run's marker, then every pid the
@@ -290,6 +293,9 @@ test('fixture proof: RUNS, DECOYS, SCRATCH and LOGGED_EVENTS are not empty', () 
 })
 let ints = {}
 before(async () => {
+  // A ps that cannot run here would fail every run part-way and leave its stub processes unkillable, so none starts.
+  const ps = spawnSync('ps', ['-o', 'pid=', '-p', String(process.pid)], { encoding: 'utf8' })
+  if (ps.error || ps.status !== 0) throw new Error(`ps cannot run here, so no run starts: ${ps.error?.message ?? `exit ${ps.status}`}`)
   // A known umask, under which a runtime dir left at the mode mkdir gives it is not 0700.
   process.umask(0o022)
   // Every run finishes, its teardown included, before a failed one fails the suite: the tool dir they share outlives them all.
@@ -475,6 +481,7 @@ test('RUNS.version, the doctor interrupted with SIGINT while the stub claude ans
   assert.deepEqual(r.roots, [], show(r))
   assert.deepEqual(r.procs, [], show(r))
 })
-test('fixture proof: RUNS.version was signalled with one scratch dir made, the stub server not yet started and the stub claude not yet answered --version', () => {
+test('fixture proof: RUNS.version was signalled with one scratch dir made, the stub server not yet started and the stub claude not yet answered --version, and the stub held until the release, never timing out', () => {
   assert.deepEqual(ints.version.window, { roots: 1, server: false, answered: false })
+  assert.equal(ints.version.timedOut, false)
 })
