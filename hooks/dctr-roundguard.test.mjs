@@ -483,8 +483,10 @@ test('3q: without the guard: FS.up is a relative hop/../ target whose hop links 
   assert.ok(FS.cycle.start.startsWith('/c/p/'))
 })
 
+// Whether a path, resolved against a cwd, lies under one of ENV's tmp dirs.
+const under = (p, cwd) => ['/tmp/', '/var/tmpx/'].some((d) => path.resolve(cwd, p).startsWith(d))
+
 test('3j: without the guard: R.homeTmp names ~/gate.out, under /tmp once home is /tmp/h; GR.relResult a relative .out.result under the tmp cwd /tmp/w; GR.logPair and GR.launch a .log.result and its .log stem under /tmp/w; GR.durableResult only /home/u/r/x.result and a .jsonl', () => {
-  const under = (p, cwd) => ['/tmp/', '/var/tmpx/'].some((d) => path.resolve(cwd, p).startsWith(d))
   assert.ok(prove('R', 'homeTmp').includes('~/gate.out'))
   assert.ok(path.join('/tmp/h', 'gate.out').startsWith('/tmp/'))
   assert.ok(prove('GR', 'relResult').includes('`.doctrine/records/gate-r1-npm-test.out.result`'))
@@ -509,7 +511,6 @@ test('3k: without the guard: F.editTs carries a round line and a .ts path; F.rew
 })
 
 test('3l: without the guard: the six H.unknown fixtures open with cd "$D", cd -, cd ~/proj, a bare cd, two cds and cd -P, each carrying a round line and gates/r.out, under /tmp/w; H.orch opens cd /home/u/proj && cat >> .doctrine/records/e1.md <<EOF with a round line; H.kitDurable and H.kitTmp open cd /home/u/fixture and cd /tmp/k with a newline, carrying a .out.result gate and a round line, under /tmp only for /tmp/k; F.inTextGate quotes a round line naming /tmp/g.output', () => {
-  const under = (p, cwd) => ['/tmp/', '/var/tmpx/'].some((d) => path.resolve(cwd, p).startsWith(d))
   const unknownCd = /^(?:cd "\$D"|cd -|cd ~\/proj|cd|cd \/home\/u\/a && cd \/home\/u\/b|cd -P \/home\/u\/proj) && cat >> rec\.md <<EOF\n/
   assert.equal(prove('H', 'unknown').length, 6)
   for (const [, i] of prove('H', 'unknown')) {
