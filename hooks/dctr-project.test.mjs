@@ -10,9 +10,13 @@
 // A check result is compared whole, as the full finding list, wherever the selftest it replaces looked for one finding
 // in it. Where that selftest caught a throw from the unit and failed on it (its lines2, tryRows, answer and try
 // wrappers), the port asserts doesNotThrow at that call alone, the fixture's model built outside it, because not
-// throwing was part of that clause; every other unit call is bare, so a crash stays a crash. Where that selftest asserted several things
-// on one call's result (parseDoc of the known-good project, readRecords over the records fixture), the tests share that
-// one result, made by the first of them to run. Fixture proofs ("[3: ...]") read the fixture text or the disk and call
+// throwing was part of that clause; the history walk's try also held the model's build, so there both sit inside it.
+// The one call whose throw that selftest caught and ignored, its second boardRows of the two-lane board, is made the
+// same way. Every other unit call is bare, so a crash stays a crash. Where that selftest asserted several things on
+// one call's result (parseDoc of the known-good project, readRecords over the records fixture, boardRows of the
+// two-lane board, statusLines in T-status 1 to 5 and 7), the tests share that one result, made by the first of them to
+// run, and read it at the point the selftest did. Where that selftest compared JSON.stringify of a value, the port
+// keeps that comparison beside its deep one. Fixture proofs ("[3: ...]") read the fixture text or the disk and call
 // no export. Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it
 // asserts.
 
@@ -336,6 +340,7 @@ test('T-parse 5: parseDoc on epic E1 returns its heading and phases p1 (with rec
 
 test('T-parse 5b: parseDoc holds an ordering clause apart from the record path: a (none), b (after a, no path), c (path and after b), d (path, no clause), and nothing malformed', () => {
   const ord = parseDoc('## Members\n- phase a\n- phase b: after a merged\n- phase c: c.md after b merged\n- phase d: d.md\n')
+  assert.ok(JSON.stringify(ord.phases.map(({ name, record, after }) => [name, record, after])) === JSON.stringify([['a', null, null], ['b', null, 'a'], ['c', 'c.md', 'b'], ['d', 'd.md', null]]) && !ord.malformed.length)
   assert.deepStrictEqual(ord.phases, [
     { name: 'a', record: null, after: null, line: 2 }, { name: 'b', record: null, after: 'a', line: 3 },
     { name: 'c', record: 'c.md', after: 'b', line: 4 }, { name: 'd', record: 'd.md', after: null, line: 5 }])
@@ -1244,8 +1249,10 @@ for (const to of rows(RENAMES)) {
   test(`id: epic E1 renamed ${to} [1/2: check returns no finding, and statusLines with null readers prints ${to} Done in the roster and for ES1, neither throwing]`, () => {
     const files = renameE1(to)
     const model = build(files), exists = existsIn(files), found = noThrow(() => check(model, exists))
-    assert.deepStrictEqual(found, [])
     const lines = linesNoThrow(files, { records: () => null, seats: () => null, codex: () => null })
+    // The selftest read found after statusLines returned, so a finding added to it later is still seen.
+    assert.ok(found.length === 0)
+    assert.deepStrictEqual(found, [])
     assert.ok(lines.includes(`  ${to} Done`))
     assert.ok(lines.includes(`  ES1: satisfy ${to} Done`))
     assert.deepStrictEqual(lines, [...STATUS_HEAD({ e1: to }), ...ALL_UNKNOWN(to)])
@@ -1322,8 +1329,11 @@ test('T-status 6b: statusLines with readers answering empty lists prints (none) 
 const MISSING_E2 = (() => { const f = { ...GOOD }; delete f['docs/epics/E2.md']; return f })()
 const MISHEADED_E1 = mutate([['docs/epics/E1.md', '# Epic E1: Export', '# Epic E9: Export']])
 
+/** The lines T-status 7 printed for the project missing E2's record, which T-status 7b reads again after its own run. */
+let tsM2
+
 test('T-status 7 and 7b: statusLines on the project with E2\'s record missing prints E2 unknown in the roster and for ES2, and obsolete returns: unknown', () => {
-  const m2 = linesNoThrow(MISSING_E2, FAILING)
+  const m2 = tsM2 = linesNoThrow(MISSING_E2, FAILING)
   assert.ok(m2.includes('  E2 unknown') && m2.includes('  ES2: satisfy E2 unknown'))
   assert.ok(m2.includes('obsolete returns: unknown'))
   assert.deepStrictEqual(m2, [...STATUS_HEAD({ s2: 'unknown' }), 'open records: unknown', 'obsolete returns: unknown', 'live seats: unknown', 'codex jobs: unknown'])
@@ -1333,8 +1343,11 @@ test('T-status 7 [3: that fixture lacks the E2 record and the roster names it]',
   assert.ok(!('docs/epics/E2.md' in MISSING_E2) && /docs\/epics\/E2\.md/.test(MISSING_E2[P]))
 })
 
-test('T-status 7b: statusLines on the project whose E1 record is headed E9 prints obsolete returns: unknown, while the lines T-status 1 to 5 printed for the known-good project hold the list', () => {
+test('T-status 7b: statusLines on the project whose E1 record is headed E9 prints obsolete returns: unknown, the lines T-status 7 printed for the project missing E2\'s record still hold obsolete returns: unknown after it, and the lines T-status 1 to 5 printed for the known-good project hold the list', () => {
   const m3 = linesNoThrow(MISHEADED_E1, FAILING)
+  // The selftest read T-status 7's lines again after this run, as here.
+  assert.ok(Array.isArray(tsM2), 'T-status 7 printed no lines')
+  assert.ok(tsM2.includes('obsolete returns: unknown'))
   assert.ok(m3.includes('obsolete returns: unknown'))
   assert.deepStrictEqual(m3, [...STATUS_HEAD({ s1: 'unknown' }), 'open records: unknown', 'obsolete returns: unknown', 'live seats: unknown', 'codex jobs: unknown'])
   assert.ok(Array.isArray(tsLines), 'T-status 1 to 5 printed no lines')
@@ -1412,6 +1425,8 @@ const EPIC = 'docs/epics/E5.md'
 const rowsNoThrow = (files) => { const m = build(files); return noThrow(() => boardRows(m, (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))) }
 /** Rows compared whole and as the selftest compared them, serialised, so the key order counts too. */
 const sameRows = (got, want) => { assert.deepStrictEqual(got, want); assert.equal(JSON.stringify(got), JSON.stringify(want)) }
+/** The selftest's own comparison: the one row named, serialised alone, so a row's toJSON is called as it called it. */
+const sameRow = (rs, name, want) => assert.ok(JSON.stringify(rs.find((r) => r.phase === name)) === JSON.stringify(want), name)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const ROW_A = { phase: 'lane-a', record: `${REC}/lane-a.md`, state: 'Open', round: 'r2 at bbb222' }
 const ROW_B = { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'none', round: 'none' }
@@ -1420,21 +1435,34 @@ const solo = (recText) => ({ ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\
 /** The selftest's one boardRows result for the two-lane board, which its B2, B3 and B4 clauses all read: made by the test below. */
 let boardRowsFirst
 
-test('board B2 and B3: boardRows on the two-lane board gives lane-a (Open, r2 at bbb222) then lane-b (none, none), and the issue member no row', () => {
+test('board B2 and B3: boardRows on the two-lane board gives lane-a (Open, r2 at bbb222) then lane-b (none, none), and the issue member no row, read after a second boardRows call on that board', () => {
   const rs = boardRowsFirst = rowsNoThrow(BOARD)
+  assert.ok(JSON.stringify(rs.map((r) => r.phase)) === '["lane-a","lane-b"]')
   assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-a', 'lane-b'])
+  // The selftest evaluated boardRows on the board again here (its clause message, a throw caught and ignored), then read the first rows.
+  { const m = build(BOARD); try { boardRows(m, (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null)) } catch {} }
+  sameRow(rs, 'lane-a', ROW_A)
+  sameRow(rs, 'lane-b', ROW_B)
   sameRows(rs, [ROW_A, ROW_B])
 })
 
 test('board B2 [3: the fixture epic has two - phase lines with an - issue line between them]', () => {
   assert.equal((BE.match(/^- phase /gm) ?? []).length, 2)
   assert.ok(/^- phase lane-a.*\n- issue #7\n- phase lane-b/m.test(BE))
+  // The board under test, not only its template: its epic record is a string with that shape.
+  const epic = BOARD[EPIC]
+  assert.equal(typeof epic, 'string')
+  assert.equal((epic.match(/^- phase /gm) ?? []).length, 2)
+  assert.ok(/^- phase lane-a.*\n- issue #7\n- phase lane-b/m.test(epic))
 })
 
 test('board B3 [3: lane-a carries an earlier Blocked state line, a last bold state line ending in a period with prose after it, and two round lines]', () => {
   assert.ok(/^state: Blocked$/m.test(LANE_A))
   assert.ok(/^- \*\*State: Open\.\*\* limiter phase\.$/m.test(LANE_A.trimEnd().split('\n').at(-1)))
   assert.equal((LANE_A.match(/^round: /gm) ?? []).length, 2)
+  const laneA = BOARD[`${REC}/lane-a.md`]
+  assert.equal(typeof laneA, 'string')
+  assert.ok(/^state: Blocked$/m.test(laneA) && /^- \*\*State: Open\.\*\* limiter phase\.$/m.test(laneA.trimEnd().split('\n').at(-1)) && (laneA.match(/^round: /gm) ?? []).length === 2)
 })
 
 test('board B3 [3: lane-b is readable and has no state and no round line]', () => {
@@ -1446,7 +1474,9 @@ test('board B3 [3: lane-b is readable and has no state and no round line]', () =
 
 const NOREC = mutate([[EPIC, '- issue #7\n', '- issue #7\n- phase lane-c\n']], BOARD)
 test('board B3: a phase whose Members line names no record (lane-c) gets none in record, state and last round', () => {
-  sameRows(rowsNoThrow(NOREC), [ROW_A, { phase: 'lane-c', record: 'none', state: 'none', round: 'none' }, ROW_B])
+  const rs = rowsNoThrow(NOREC)
+  sameRow(rs, 'lane-c', { phase: 'lane-c', record: 'none', state: 'none', round: 'none' })
+  sameRows(rs, [ROW_A, { phase: 'lane-c', record: 'none', state: 'none', round: 'none' }, ROW_B])
 })
 test('board B3 [3: that fixture has a - phase line with no record path]', () => {
   assert.ok(/^- phase lane-c$/m.test(NOREC[EPIC]))
@@ -1454,7 +1484,9 @@ test('board B3 [3: that fixture has a - phase line with no record path]', () => 
 
 const UNREAD = (() => { const f = { ...BOARD }; delete f[`${REC}/lane-b.md`]; return f })()
 test('board B3: a record the reader returns null for (lane-b) gets unknown in state and last round', () => {
-  sameRows(rowsNoThrow(UNREAD), [ROW_A, { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' }])
+  const rs = rowsNoThrow(UNREAD)
+  sameRow(rs, 'lane-b', { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' })
+  sameRows(rs, [ROW_A, { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' }])
 })
 test('board B3 [3: that fixture names lane-b\'s record and does not hold it]', () => {
   assert.ok(UNREAD[EPIC].includes(`${REC}/lane-b.md`) && !Object.hasOwn(UNREAD, `${REC}/lane-b.md`))
@@ -1476,7 +1508,10 @@ test('board B2 and B3: with E4 (its own phase) first on the roster and E5 curren
   const mrows = rowsNoThrow(MULTI)
   assert.equal(mrows.length, 2)
   assert.ok(!mrows.some((r) => r.phase === 'other-x'))
+  assert.ok(JSON.stringify(mrows.map((r) => r.phase)) === '["lane-z","lane-y"]')
   assert.deepStrictEqual(mrows.map((r) => r.phase), ['lane-z', 'lane-y'])
+  sameRow(mrows, 'lane-z', ROWS_ZY[0])
+  sameRow(mrows, 'lane-y', ROWS_ZY[1])
   sameRows(mrows, ROWS_ZY)
 })
 
@@ -1555,7 +1590,9 @@ const STATE_CASES = [
 ]
 for (const [name, recText, want, shape] of rows(STATE_CASES)) {
   test(`board B3 state: ${name} [1: boardRows gives the one row with state ${want} and last round none]`, () => {
-    sameRows(rowsNoThrow(solo(recText)), [{ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }])
+    const rs = rowsNoThrow(solo(recText))
+    assert.ok(JSON.stringify(rs[0]) === JSON.stringify({ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }))
+    sameRows(rs, [{ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }])
   })
   test(`board B3 state: ${name} [3: the record text carries that shape and no round line]`, () => {
     assert.ok(shape.test(recText) && !/round:/i.test(recText) && (recText === '' ? recText.length === 0 : /state:/i.test(recText)))
@@ -1586,6 +1623,7 @@ const EPICS = [
 for (const [name, files, shape] of rows(EPICS)) {
   test(`board B2: ${name} [1: boardRows gives the current epic's own rows, lane-z then lane-y]`, () => {
     const rs = rowsNoThrow(files)
+    assert.ok(JSON.stringify(rs.map((r) => r.phase)) === '["lane-z","lane-y"]')
     assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-z', 'lane-y'])
     sameRows(rs, ROWS_ZY)
   })
@@ -1628,7 +1666,10 @@ test('board B4 [3: the Members line puts a | in the phase and record, and the re
 // One row per Members line, whatever the lines share.
 const DUPS = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase ghost-b: after twin-a merged\n- phase ghost-a\n- phase twin-b: ${REC}/shared.md\n- phase twin-a: ${REC}/shared.md\n`, [`${REC}/shared.md`]: 'state: Open\n' }
 test('board B2: two recordless phases and two phases declaring one record give four rows, one per Members line, in Members order', () => {
-  sameRows(rowsNoThrow(DUPS), [
+  const rs = rowsNoThrow(DUPS)
+  assert.ok(JSON.stringify(rs.map((r) => [r.phase, r.record, r.state])) ===
+    JSON.stringify([['ghost-b', 'none', 'none'], ['ghost-a', 'none', 'none'], ['twin-b', `${REC}/shared.md`, 'Open'], ['twin-a', `${REC}/shared.md`, 'Open']]))
+  sameRows(rs, [
     { phase: 'ghost-b', record: 'none', state: 'none', round: 'none' }, { phase: 'ghost-a', record: 'none', state: 'none', round: 'none' },
     { phase: 'twin-b', record: `${REC}/shared.md`, state: 'Open', round: 'none' }, { phase: 'twin-a', record: `${REC}/shared.md`, state: 'Open', round: 'none' }])
 })
@@ -1640,7 +1681,9 @@ test('board B2 [3: that epic has four - phase lines, the first ordered and recor
 
 const DUPNAME = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase dup: ${REC}/d1.md\n- phase dup: ${REC}/d2.md\n`, [`${REC}/d1.md`]: 'state: Open\n', [`${REC}/d2.md`]: 'state: Blocked\n' }
 test('board B2: two Members lines with one phase name give two rows, each reading its own record, Open then Blocked', () => {
-  sameRows(rowsNoThrow(DUPNAME), [
+  const rs = rowsNoThrow(DUPNAME)
+  assert.ok(JSON.stringify(rs.map((r) => [r.phase, r.record, r.state])) === JSON.stringify([['dup', `${REC}/d1.md`, 'Open'], ['dup', `${REC}/d2.md`, 'Blocked']]))
+  sameRows(rs, [
     { phase: 'dup', record: `${REC}/d1.md`, state: 'Open', round: 'none' }, { phase: 'dup', record: `${REC}/d2.md`, state: 'Blocked', round: 'none' }])
 })
 test('board B2 [3: that epic has two - phase dup lines naming different records, Open and Blocked]', () => {
@@ -1650,6 +1693,8 @@ test('board B2 [3: that epic has two - phase dup lines naming different records,
 // ---------------------------------------------------------------- readCodex: unknown whenever anything could not be read
 
 const good = path.join(tmp, 'good'); writeTree(good, GOOD)
+// The selftest's good tree, which also holds docs/records, as its readers ran on it.
+writeTree(good, { 'docs/records/p3.md': 'state: Blocked\nnotes\nstate: Open\n', 'docs/records/p1.md': 'state: Open\nstate: Shipped\n', 'docs/records/gate1.out': 'x', 'docs/records/gate2.out': 'y', 'docs/records/gate2.out.result': 'exit=0\n' })
 const stateDir = (name, make) => { const sd = path.join(tmp, `codex-${name}`); fs.mkdirSync(sd); make(sd); return sd }
 const jobsDir = (sd, d = 'good-1') => { const j = path.join(sd, d, 'jobs'); fs.mkdirSync(j, { recursive: true }); return j }
 const job = (j, f, body) => fs.writeFileSync(path.join(j, f), typeof body === 'string' ? body : JSON.stringify(body))
@@ -1666,7 +1711,9 @@ const jobIsDir = stateDir('job-dir', (sd) => { fs.mkdirSync(path.join(jobsDir(sd
 const midWrite = stateDir('mid-write', (sd) => job(jobsDir(sd), 'a.json', '{"id": "job-1", "status": "runn'))
 
 test('codex [2]: readCodex on a state dir holding a running, a completed and another workspace\'s job, a matching directory with no jobs and another workspace\'s broken record returns [job-1 running], not throwing', () => {
-  assert.deepStrictEqual(noThrow(() => readCodex(good, healthy)), ['job-1 running'])
+  const jobs = noThrow(() => readCodex(good, healthy))
+  assert.ok(JSON.stringify(jobs) === JSON.stringify(['job-1 running']))
+  assert.deepStrictEqual(jobs, ['job-1 running'])
 })
 
 // Each state dir readCodex must throw on, and the error it throws.
@@ -1817,11 +1864,15 @@ test('records [1]: a dangling link the walk finds and a Members line also names 
 
 test('records [1]: unknown rows come out sorted, the Members path that cannot be read among the ones the walk found', () => {
   const rec = firstRec()
+  assert.ok(JSON.stringify(rec.unknown) === JSON.stringify([...rec.unknown].sort()))
   assert.deepStrictEqual(rec.unknown, [...rec.unknown].sort())
 })
 
-test('records [1/2]: readRecords returns the whole expected value: Members records first in Members order, then the walk\'s in path order, and the five unknown rows sorted', () => {
-  assert.deepStrictEqual(firstRec(), REC_WHOLE)
+test('records [1/2]: after the second Members read, the first readRecords result still has no gates key and is the whole expected value: Members records first in Members order, then the walk\'s in path order, and the five unknown rows sorted', () => {
+  const rec = firstRec()
+  // The selftest asked 'gates' in rec after the second read, as here; in sees a key Object.keys does not.
+  assert.ok(!('gates' in rec))
+  assert.deepStrictEqual(rec, REC_WHOLE)
 })
 
 const cannot = (read) => { try { read(); return false } catch { return true } }
@@ -1849,6 +1900,10 @@ test('records [3: the fixture carries both state-line forms, a closed record, th
   for (const l of ['recs/link.md', 'recs/linkdir', 'recs/dangling.md', 'recs/danglingdir']) assert.ok(fs.lstatSync(path.join(recRoot, l)).isSymbolicLink(), l)
   assert.ok(!fs.existsSync(path.join(recRoot, 'recs/dangling.md')) && !fs.existsSync(path.join(recRoot, 'recs/danglingdir')))
   assert.ok(/^wrapper: /m.test(read('elsewhere/dir/wrapped.md')))
+  // The links resolve to what they claim: link.md to a file, linkdir to a directory holding the wrapped record.
+  assert.ok(fs.statSync(path.join(recRoot, 'recs/link.md')).isFile(), 'link.md does not resolve to a file')
+  assert.ok(fs.statSync(path.join(recRoot, 'recs/linkdir')).isDirectory(), 'linkdir does not resolve to a directory')
+  assert.ok(fs.statSync(path.join(recRoot, 'recs/linkdir/wrapped.md')).isFile() && /^wrapper: /m.test(read('recs/linkdir/wrapped.md')))
 })
 
 test('records [1]: readRecords throws on a Records directory that does not exist', () => {
@@ -1864,7 +1919,9 @@ test('records [1]: memberRecords returns every record path an epic Members line 
 
 test('records [1]: memberRecords returns p1\'s declared two-deep path docs/records/x/y/p1.md, p9\'s docs/records/p1.md and E3\'s p3, and none for the pathless p2', () => {
   const model = build(mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/x/y/p1.md\n- phase p9: docs/records/p1.md']]))
-  assert.deepStrictEqual(memberRecords(model).sort(), ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
+  const paths = memberRecords(model).sort()
+  assert.ok(JSON.stringify(paths) === JSON.stringify(['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md']))
+  assert.deepStrictEqual(paths, ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
 })
 
 test('members [1]: with p1 and p2 ordered after each other and p3 after p1, check reports p1 and p2 as ordered on a cycle and not p3, and the whole finding list is those two and p3 named in no Coverage', () => {
@@ -1879,7 +1936,9 @@ test('members [1]: with p1 and p2 ordered after each other and p3 after p1, chec
 
 test('members [1]: memberRecords keeps p2\'s record path without its ordering clause, and the clauses of p4, p5 and p6 read as no path', () => {
   const joint = build(mutate([[E1, '- phase p2\n', '- phase p2: docs/records/p2.md after p1 merged\n- phase p4: after p1 merged\n- phase p5: after p1\n- phase p6: After p1 merged\n']]))
-  assert.deepStrictEqual(memberRecords(joint).sort(), ['docs/records/p1.md', 'docs/records/p2.md', 'docs/records/p3.md'])
+  const paths = memberRecords(joint).sort()
+  assert.ok(JSON.stringify(paths) === JSON.stringify(['docs/records/p1.md', 'docs/records/p2.md', 'docs/records/p3.md']))
+  assert.deepStrictEqual(paths, ['docs/records/p1.md', 'docs/records/p2.md', 'docs/records/p3.md'])
 })
 
 // ---------------------------------------------------------------- trackedRoot: seats and codex jobs are read for the repo the project tracks
@@ -1905,17 +1964,23 @@ test('tracks [1]: trackedRoot throws on a Tracks path that does not exist (ENOEN
   assert.throws(() => trackedRoot(good, file), { message: `${P} is not a directory` })
 })
 
-test('tracks [3: code is a directory, codelink a symlink, nowhere absent, the project file a file, and GOOD has no Tracks line]', () => {
+test('tracks [3: code is a directory, codelink a symlink, nowhere absent, the project file a file, GOOD has no Tracks line, and the tracking root good holds docs/records with p3.md]', () => {
   assert.ok(fs.statSync(code).isDirectory() && fs.lstatSync(path.join(realTmp, 'codelink')).isSymbolicLink())
   assert.ok(!fs.existsSync(path.join(tmp, 'nowhere')) && fs.statSync(path.join(good, P)).isFile() && !/^Tracks:/m.test(GOOD[P]))
+  assert.equal(path.basename(good), 'good')
+  assert.ok(fs.statSync(path.join(good, 'docs/records')).isDirectory() && fs.statSync(path.join(good, 'docs/records/p3.md')).isFile())
 })
 
 test('tracks [1]: readCodex lists a job whose workspaceRoot is the code root for the tracked root, and none for the tracking root', () => {
   const sd = path.join(tmp, 'codex-tracks'), j = path.join(sd, 'code-1', 'jobs'); fs.mkdirSync(j, { recursive: true })
   fs.writeFileSync(path.join(j, 'a.json'), JSON.stringify({ id: 'job-code', status: 'queued', workspaceRoot: code }))
   const m = withTracks('../code')
-  assert.deepStrictEqual(readCodex(noThrow(() => trackedRoot(good, m)), sd), ['job-code queued'])
-  assert.deepStrictEqual(readCodex(good, sd), [])
+  const jobs = readCodex(noThrow(() => trackedRoot(good, m)), sd)
+  assert.ok(JSON.stringify(jobs) === JSON.stringify(['job-code queued']))
+  assert.deepStrictEqual(jobs, ['job-code queued'])
+  const none = readCodex(good, sd)
+  assert.ok(none.length === 0)
+  assert.deepStrictEqual(none, [])
 })
 
 // The selftest ran every tracks clause on the CLI's good tree, which also holds docs/records: the same clauses on a copy of that tree.
@@ -1944,7 +2009,9 @@ test('tracks [1] on a tracking root holding docs/records: readCodex lists the co
   const sd = path.join(tmp, 'codex-tracks-records'), j = path.join(sd, 'code-1', 'jobs'); fs.mkdirSync(j, { recursive: true })
   fs.writeFileSync(path.join(j, 'a.json'), JSON.stringify({ id: 'job-code', status: 'queued', workspaceRoot: code }))
   const m = withTracks('../code')
-  assert.deepStrictEqual(readCodex(noThrow(() => trackedRoot(goodRec, m)), sd), ['job-code queued'])
+  const jobs = readCodex(noThrow(() => trackedRoot(goodRec, m)), sd)
+  assert.ok(JSON.stringify(jobs) === JSON.stringify(['job-code queued']))
+  assert.deepStrictEqual(jobs, ['job-code queued'])
   assert.deepStrictEqual(readCodex(goodRec, sd), [])
 })
 
@@ -2070,14 +2137,18 @@ test('tracks [3: the tracking root holding docs/records has its project file a f
     assert.ok(ROWS.some(([, , w]) => w) && ROWS.some(([, , w]) => !w))
     assert.ok(ROWS.length >= 12)
   })
-  // Each row's record PARSES as the row's name says, read with parseDoc and not with check.
-  const parsedRows = ROWS.map(([name, over]) => {
+  // Each row's record PARSES as the row's name says, read with parseDoc and not with check. Parsed by the first test
+  // that reads it, after the counting tests above have run, as the selftest parsed them after its counting clauses.
+  let parsedRows
+  const parsedOf = () => (parsedRows ??= ROWS.map(([name, over]) => {
     const d = parseDoc(recordOf(over))
     return { name, regs: d.entries.filter((e) => e.type === 'regression').length, rets: d.entries.filter((e) => e.type === 'return').length, ids: new Set(d.entries.map((e) => e.id)).size, entries: d.entries.length }
-  })
-  const named = (n) => parsedRows.find((r) => r.name === n)
+  }))
+  const named = (n) => parsedOf().find((r) => r.name === n)
   test('clause 3ct T-counts: every row parses to one return and to entries with distinct IDs', () => {
-    assert.deepStrictEqual(parsedRows.filter((r) => r.rets !== 1 || r.ids !== r.entries).map((r) => r.name), [])
+    const badParse = parsedOf().filter((r) => r.rets !== 1 || r.ids !== r.entries)
+    assert.ok(badParse.length === 0)
+    assert.deepStrictEqual(badParse.map((r) => r.name), [])
   })
   test('clause 4ct T-counts: the rows naming a regression after, before, and two later regressions parse to 1, 1 and 2 regressions, and the base row to 0', () => {
     assert.equal(named('a regression against the return\'s item comes after it').regs, 1)
@@ -2500,7 +2571,9 @@ walk('S12', S1_DONE, [
     assert.equal(new Set(names).size, names.length)
     assert.deepStrictEqual(STEPS.filter((s) => s.step.want).map((s) => s.name).sort(), rows(HIST_FINDINGS).map(([k]) => k).sort())
   })
-  const findingsOf = (next) => check(build(next), (rel) => Object.hasOwn(next, rel))
+  // The history selftest's walk failed its "the step applies and check runs" clause on a throw from building the model
+  // or from check, so both sit inside doesNotThrow here.
+  const findingsOf = (next) => noThrow(() => check(build(next), (rel) => Object.hasOwn(next, rel)))
   for (const { name, before, next, step } of STEPS) {
     if (step.want) {
       const [rule, file, frag] = step.want
@@ -2592,10 +2665,14 @@ Records: r
 `
 const bareFiles = { [P]: BARE_PROJECT, 'docs/epics/E1.md': '# Epic E1: t\n' }
 test('sweep [3: the bare project has no State, Current epic or Certification target, A names two satisfy epics, E1 has no State and X1 no Baseline or Revision]', () => {
-  assert.ok(!/^(State|Current epic|Certification target):/m.test(BARE_PROJECT))
-  assert.ok(/^- Coverage: satisfy E1; satisfy E2$/m.test(BARE_PROJECT) && /^- Coverage: project-level R9$/m.test(BARE_PROJECT))
+  // The project the status test reads, bareFiles[P], not only its template.
+  const proj = bareFiles[P]
+  assert.equal(typeof proj, 'string')
+  assert.ok(/^# Project: /m.test(proj))
+  assert.ok(!/^(State|Current epic|Certification target):/m.test(proj))
+  assert.ok(/^- Coverage: satisfy E1; satisfy E2$/m.test(proj) && /^- Coverage: project-level R9$/m.test(proj))
   assert.ok(typeof bareFiles['docs/epics/E1.md'] === 'string' && /^# Epic E1: /.test(bareFiles['docs/epics/E1.md']), 'there is no E1 record')
-  assert.ok(!/^State:/m.test(bareFiles['docs/epics/E1.md']) && !/^(Baseline|Revision):/m.test(BARE_PROJECT))
+  assert.ok(!/^State:/m.test(bareFiles['docs/epics/E1.md']) && !/^(Baseline|Revision):/m.test(proj))
 })
 test('sweep: statusLines on the bare project prints project unknown, A unknown (two satisfy epics), B project-level no counting return, E1 unknown, current epic unknown, and X1 obsolete with baseline none and revision none', () => {
   assert.deepStrictEqual(statusLines(build(bareFiles), { records: () => null, seats: () => null, codex: () => null }), [

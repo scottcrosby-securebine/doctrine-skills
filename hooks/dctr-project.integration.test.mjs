@@ -12,7 +12,7 @@
 // error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
 // herdr was called zero times covers every run since the test that last cleared that tripwire, as its title says.
 // The CLI runs come in the selftest's order and number where a test reads them, and a file a run must write or keep is
-// asserted to be a regular file before it is read, so a run that deleted it fails an assertion.
+// asserted to be readable and a regular file before it is read, so a run that deleted or locked it fails an assertion.
 // Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -47,8 +47,19 @@ const spawn = (cmd, args, opts = {}) => {
   return r
 }
 const cli = (...args) => spawn('node', [script, ...args])
-/** A file's text, failing an assertion first when it is not a regular file: a run that deleted or never wrote a file it must write or keep fails a test, never crashes it. */
-const text = (f) => { assert.ok(fs.statSync(f, { throwIfNoEntry: false })?.isFile(), `${f} is not a regular file`); return fs.readFileSync(f, 'utf8') }
+/** A file's text, failing an assertion first when it cannot be read (ENOENT, EACCES or any other error) or is not a
+ *  regular file: a run that deleted, never wrote or locked a file it must write or keep fails a test, never crashes it. */
+const text = (f) => {
+  let st, body, err
+  try { st = fs.statSync(f); if (st.isFile()) body = fs.readFileSync(f, 'utf8') } catch (e) { err = e }
+  assert.ok(err === undefined, `${f} cannot be read (${err?.code ?? err?.message})`)
+  assert.ok(st.isFile(), `${f} is not a regular file`)
+  return body
+}
+/** Whether a path is a regular file, a directory or a symlink: false for any error reading it, so a check after a run fails an assertion, never throws. */
+const isFile = (f) => { try { return fs.statSync(f).isFile() } catch { return false } }
+const isDir = (f) => { try { return fs.statSync(f).isDirectory() } catch { return false } }
+const isLink = (f) => { try { return fs.lstatSync(f).isSymbolicLink() } catch { return false } }
 const writeTree = (root, files) => { for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body) } }
 
 test('the tripwire table names herdr, gh and curl, each a script on the PATH children get', () => {
@@ -293,7 +304,7 @@ test('CLI via a symlink (ORC7-1): node on dctr-project.mjs through a symlinked h
   const projLink = path.join(tmp, 'linked-hooks'); fs.symlinkSync(import.meta.dirname, projLink)
   assert.ok(fs.lstatSync(projLink).isSymbolicLink())
   const rLink = spawn('node', [path.join(projLink, 'dctr-project.mjs')])
-  assert.ok(fs.lstatSync(projLink).isSymbolicLink(), 'the link is still a symlink after the run')
+  assert.ok(isLink(projLink), 'the link is still a symlink after the run')
   assert.equal(rLink.status, 2, rLink.stderr)
   assert.ok(rLink.stderr.includes('usage: node dctr-project.mjs check|status|board'))
   assert.equal(rLink.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
@@ -394,7 +405,7 @@ for (const [name, root, code] of rows(UNREADABLE_TREES)) {
   })
 }
 test('statusFor S-A [3: one tree has no docs/PROJECT.md and the other holds a directory there]', () => {
-  assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && fs.statSync(path.join(unreadable, PROJECT_PATH)).isDirectory())
+  assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && isDir(path.join(unreadable, PROJECT_PATH)))
 })
 test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV empty, called the tripwire herdr zero times', () => {
   assert.ok(!fs.existsSync(trip('herdr')))
@@ -456,11 +467,20 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-/** Every path under a tree, sorted, each with its type, its mode and, for a file, its text: what a run that writes nothing leaves unchanged. */
-const listing = (root) => fs.readdirSync(root, { recursive: true }).map(String).sort().map((rel) => {
-  const f = path.join(root, rel), st = fs.lstatSync(f)
-  return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
-})
+/** Every path under a tree, sorted, each with its type, mode, size, mtime and, for a file, its text: what a run that
+ *  writes nothing leaves unchanged. A path that cannot be read lists its error code, so a run that locked one changes
+ *  the listing and fails the comparison instead of throwing. */
+const listing = (root) => {
+  let rels
+  try { rels = fs.readdirSync(root, { recursive: true }).map(String).sort() } catch (e) { return [['(root)', e.code ?? e.message]] }
+  return rels.map((rel) => {
+    const f = path.join(root, rel)
+    try {
+      const st = fs.lstatSync(f)
+      return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.size, st.mtimeMs, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
+    } catch (e) { return [rel, e.code ?? e.message] }
+  })
+}
 /** Every board.md under a tree. */
 const boards = (root) => fs.readdirSync(root, { recursive: true }).filter((f) => path.basename(String(f)) === 'board.md')
 const refuseTree = (name, edits, prep) => { const d = path.join(tmp, `board-${name}`); writeTree(d, mutate(edits, BOARD)); prep?.(d); return d }
@@ -519,7 +539,7 @@ test('board E15-D17 control [1] and B1 [2]: a State: Open line planted in board.
 
 test('board E15-D16 control [1] and [1]: a third - phase added after the board was written is missing from the stale file, and a rerun writes it with none in record, state and last round', () => {
   fs.appendFileSync(path.join(bt, EPIC), '- phase lane-c\n')
-  assert.ok(fs.statSync(boardFile).isFile(), 'there is no stale board.md')
+  assert.ok(isFile(boardFile), 'there is no stale board.md')
   assert.ok(!/^\| lane-c \|/m.test(text(boardFile)))
   assert.equal((text(path.join(bt, EPIC)).match(/^- phase /gm) ?? []).length, 3)
   const rB3 = cli('board', bt)
@@ -539,7 +559,7 @@ test('board B1 refusal: Records none [1]: board exits 1 naming Records and write
   assert.deepStrictEqual(boards(noneDir), [])
 })
 test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
-  assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && fs.statSync(path.join(noneDir, 'none')).isDirectory())
+  assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && isDir(path.join(noneDir, 'none')))
 })
 
 // Records absent or empty: [name, the line replacing Records, a test the fixture's project text passes].
@@ -554,8 +574,10 @@ for (const [name, edit, shape] of rows(RECORDS_GONE)) {
     assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is absent or empty\n')
     assert.deepStrictEqual(boards(d), [])
   })
-  test(`board B1 refusal: Records ${name} [3: the fixture project has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}]`, () => {
-    assert.ok(shape(text(path.join(d, P))))
+  test(`board B1 refusal: Records ${name} [3: the fixture project, still headed # Project and listing E5 on its roster, has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}]`, () => {
+    const t = text(path.join(d, P))
+    assert.ok(shape(t))
+    assert.ok(/^# Project: /m.test(t) && /^\| E5 \| Lanes \| docs\/epics\/E5\.md \|$/m.test(t), 'the project heading or the E5 roster row is gone')
   })
 }
 
@@ -572,16 +594,19 @@ for (const [name, edit, why] of rows(EPIC_REFUSALS)) {
   })
 }
 
-test('board B1: the malformed argument lists board with two roots and board --x (run twice, the second run\'s stderr read) exit 2 printing the usage line naming board, and board on a tree with no PROJECT.md exits 2 printing the cannot-read line', () => {
+test('board B1: the malformed argument lists board with two roots and board --x (run twice) each exit 2 printing the usage line naming board, and board on a tree with no PROJECT.md exits 2 printing the cannot-read line', () => {
+  const USAGE = 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n'
   const two = cli('board', bt, bt)
   assert.equal(two.status, 2)
-  assert.equal(two.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
-  // Two runs of board --x, as the selftest made them: the first for its exit, the second for its stderr.
+  assert.equal(two.stderr, USAGE)
+  // Two runs of board --x, as the selftest made them: it read the first for its exit and the second for its stderr; each run is held to both.
   const flag = cli('board', '--x')
   assert.equal(flag.status, 2)
+  assert.equal(flag.stderr, USAGE)
   const flag2 = cli('board', '--x')
   assert.ok(flag2.stderr.includes('check|status|board'))
-  assert.equal(flag2.stderr, 'usage: node dctr-project.mjs check|status|board [<repo-root>]\n')
+  assert.equal(flag2.stderr, USAGE)
+  assert.equal(flag2.status, 2)
   const none = cli('board', empty)
   assert.equal(none.status, 2)
   assert.equal(none.stderr, `dctr-project: cannot read docs/PROJECT.md under ${empty} (ENOENT)\n`)
