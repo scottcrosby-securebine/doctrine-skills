@@ -3,8 +3,10 @@
 // so one model of spaces, tabs and panes answers whichever CLI a host calls, in that CLI's measured reply shapes, and
 // logs every call; python3 is the real one behind a wrapper that writes down its arguments.
 //
-// Part A, the seam: each seam method that calls a host CLI, in each host, against the fake (mine, sameHost and the
-// no-ops call none and are tested in hooks/dctr-host.test.mjs), clause 1 a not-found answer or a failed call and what
+// Part A, the seam: self, layout, paneInfo, tabs, tabInfo, the splits, newTab, closePane, closeTab, recorderAlive,
+// typeText, pressEnter, cannotType and gateAnswer, each in each host against the fake (renamePane, renameTab, relabelOwn
+// and run are reached only through the gate launcher in part B; mine, sameHost and the no-ops call no CLI and are
+// tested in hooks/dctr-host.test.mjs), clause 1 a not-found answer or a failed call and what
 // the method makes of it, clause 2 the known-good answer, clause 3 the fixture's own reply read straight from the fake
 // with no seam. Part B, the table: placement, the cap, overflow, focus and close for the seat hook and the gate
 // launcher, every row run once per host and asserted on the model the fake keeps, each host calling only its own CLIs.
@@ -35,14 +37,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-host-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 for (const name of ['herdr', 'herdr-app', 'hc']) {
-  fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec node ${JSON.stringify(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
+  fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec node ${shq(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
   fs.chmodSync(path.join(bin, name), 0o755)
 }
 // The real python3 behind a wrapper that writes down its arguments, so a clause can say what they carried.
 const PY_ARGS = path.join(tmp, 'python-args')
 const realPython = spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8', ...LIMIT })
 if (realPython.error || realPython.status !== 0) throw new Error(`python3 could not be found: ${realPython.error?.message ?? realPython.stderr}`)
-fs.writeFileSync(path.join(bin, 'python3'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${PY_ARGS}'\nexec '${realPython.stdout.trim()}' "$@"\n`, { mode: 0o755 })
+fs.writeFileSync(path.join(bin, 'python3'), `#!/bin/sh\nprintf '%s\\n' "$@" >> ${shq(PY_ARGS)}\nexec ${shq(realPython.stdout.trim())} "$@"\n`, { mode: 0o755 })
 // The fake reads its CLI name from the wrapper's own path, "$0".
 const STATE = path.join(tmp, 'state.json')
 process.env.PATH = `${bin}:${process.env.PATH}`
@@ -56,9 +58,21 @@ let runs = 0
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 
 /** A fresh model: one space S1 whose tab T1 holds the session pane P1 (terminal t1), and a second tab T2 holding P2. */
+/** A change to the fake's model made under the fake's own lock (dctr-host.fake.mjs), read and written whole, so a
+ *  detached `hc rm` from an earlier test can neither save its model over this one nor lose its write to it. */
+const FAKE_LOCK = `${STATE}.lock`
+const editModel = (fn) => {
+  const until = Date.now() + 15000
+  for (;;) {
+    try { fs.mkdirSync(FAKE_LOCK); break } catch { /* held */ }
+    if (Date.now() > until) throw new Error('the fake host lock was held too long')
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  }
+  try { const m = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : null; fs.writeFileSync(STATE, JSON.stringify(fn(m) ?? m)) } finally { fs.rmdirSync(FAKE_LOCK) }
+}
 const fresh = (extra = {}) => {
   // Ids never repeat across fresh models: a remover still waiting from an earlier run must not find this run's terminal.
-  fs.writeFileSync(STATE, JSON.stringify({ n: 1000 * (runs + 1), exec: false, splitFocuses: false, focus: { tab: 'T1', pane: 'P1' },
+  editModel(() => ({ n: 1000 * (runs + 1), exec: false, splitFocuses: false, focus: { tab: 'T1', pane: 'P1' },
     spaces: [{ id: 'S1', name: 'proj', tabs: [{ id: 'T1', name: '1', panes: [{ pane: 'P1', terminal: 't1' }] }, { id: 'T2', name: 'two', panes: [{ pane: 'P2', terminal: 't2' }] }] }],
     terminals: { t1: 'live', t2: 'live' }, ...extra }))
   process.env.DCTR_FAKE_CALLS = path.join(tmp, `calls-${++runs}`)
@@ -158,7 +172,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
       const gets = calls().filter((c) => c.bin === 'hc' && c.args[0] === 'get').length
       const failed = withFail({ 'hc get': 'transport' }, () => look(a)), empty = withFail({ 'hc get': 'empty' }, () => look(a))
       const odd = look(park({ hcGet: { state: 'starting' } }))
-      const done = (() => { const x = park(); const m = model(); m.terminals[x.terminal] = 'finished'; fs.writeFileSync(STATE, JSON.stringify(m)); return look(x) })()
+      const done = (() => { const x = park(); editModel((m) => { m.terminals[x.terminal] = 'finished' }); return look(x) })()
       fresh(); const there = host.paneInfo('P2', 't2'), asked = calls().some((c) => c.bin === 'hc')
       assert.equal(live.exists, true)
       assert.equal(live.parked, true)
@@ -226,7 +240,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     })
   }
   test(`clause 2e/1e ${h}: tabInfo of T2 exists, of T404 does not, and throws on a failed lookup`, () => {
-    assert.equal(v(() => host.tabInfo('T2')).exists, true)
+    assert.equal(host.tabInfo('T2').exists, true)
     assert.equal(v(() => host.tabInfo('T404')).exists, false)
     assert.ok(withFail({ [READ[h].tab]: 'transport' }, () => throws(() => host.tabInfo('T2'))))
   })
@@ -386,7 +400,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
       const alive = tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder))
       const readFail = withFail({ [READ_REC[h]]: 'transport' }, () => tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder)))
       const readEmpty = withFail({ [READ_REC[h]]: 'empty' }, () => tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder)))
-      { const m = model(); m.recorderGone = true; fs.writeFileSync(STATE, JSON.stringify(m)) }
+      { editModel((m) => { m.recorderGone = true }) }
       const shell = tried(() => host.recorderAlive(s.paneId, s.terminal, s.recorder))
       assert.equal(alive, true)
       assert.equal(shell, false)
@@ -414,6 +428,8 @@ for (const [h, host] of Object.entries(HOSTS)) {
     if (h === 'herdr') {
       test('clause 2o herdr: typeText sends exactly [pane send-text, P, text], pressEnter exactly [pane send-keys, P, enter], and cannotType is null', () => {
         typeThenEnter()
+        assert.equal(typed, undefined)
+        assert.equal(entered, undefined)
         assert.equal(JSON.stringify(sent.slice(1)), JSON.stringify([{ bin: 'herdr', args: ['pane', 'send-text', s2.paneId, text] }]))
         assert.equal(JSON.stringify(afterCalls), JSON.stringify([{ bin: 'herdr', args: ['pane', 'send-keys', s2.paneId, 'enter'] }]))
         assert.equal(host.cannotType(), null)
@@ -520,7 +536,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
       const floodBin = path.join(tmp, 'floodbin')
       test('clause 1o9 hc: dctr-attach.py over an hc that floods and will not leave exits 4 within 20 s and hung the stand-in up', () => {
         fs.mkdirSync(floodBin)
-        fs.writeFileSync(path.join(floodBin, 'hc'), `#!/bin/sh\ntrap "echo hup > '${floodBin}/hup'; exit 1" HUP\ntrap '' QUIT\nprintf '\\033[?1004h'\nwhile :; do echo flood flood flood flood flood flood; done\n`, { mode: 0o755 })
+        fs.writeFileSync(path.join(floodBin, 'hc'), `#!/bin/sh\ntrap ${shq(`echo hup > ${shq(path.join(floodBin, 'hup'))}; exit 1`)} HUP\ntrap '' QUIT\nprintf '\\033[?1004h'\nwhile :; do echo flood flood flood flood flood flood; done\n`, { mode: 0o755 })
         const t1 = Date.now()
         const flood = spawnSync('python3', ['-I', path.join(HERE, 'dctr-attach.py'), 't', '80', '24', SEEN.tee, '7'], { input: 'x', encoding: 'utf8', timeout: 25000, killSignal: 'SIGKILL', env: { ...process.env, PATH: `${floodBin}:${process.env.PATH}` } })
         const ms = Date.now() - t1
@@ -567,7 +583,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
         process.env.PATH = bare
         const no = calls().length
         let why, refusal, noEnter
-        try { why = v(() => host.cannotType()); refusal = tried(() => host.typeText('P2', 't2', 'x', SEEN)); noEnter = tried(() => host.pressEnter('P2', 't2', SEEN)) } finally { process.env.PATH = oldPath }
+        try { why = host.cannotType(); refusal = tried(() => host.typeText('P2', 't2', 'x', SEEN)); noEnter = tried(() => host.pressEnter('P2', 't2', SEEN)) } finally { process.env.PATH = oldPath }
         assert.match(typeof why === 'string' ? why : '', /python3/)
         assert.ok(refusal?.nothingTyped)
         assert.match(refusal.threw, /python3/)
@@ -581,12 +597,12 @@ for (const [h, host] of Object.entries(HOSTS)) {
       // A python3 that runs but cannot import what an attach needs (fcntl, pty or termios), as on a host without a pty.
       const noPty = path.join(tmp, 'nopty')
       fs.mkdirSync(noPty, { recursive: true })
-      fs.writeFileSync(path.join(noPty, 'python3'), `#!/bin/sh\ncase "$*" in *fcntl*|*pty*|*termios*) echo 'ModuleNotFoundError' >&2; exit 1;; esac\nexec '${realPython.stdout.trim()}' "$@"\n`, { mode: 0o755 })
+      fs.writeFileSync(path.join(noPty, 'python3'), `#!/bin/sh\ncase "$*" in *fcntl*|*pty*|*termios*) echo 'ModuleNotFoundError' >&2; exit 1;; esac\nexec ${shq(realPython.stdout.trim())} "$@"\n`, { mode: 0o755 })
       test('clause 1o12 hc: with a python3 that cannot import fcntl, pty or termios first on PATH, cannotType names python3', () => {
         const oldPath = process.env.PATH
         process.env.PATH = `${noPty}:${oldPath}`
         let why
-        try { why = v(() => host.cannotType()) } finally { process.env.PATH = oldPath }
+        try { why = host.cannotType() } finally { process.env.PATH = oldPath }
         assert.match(typeof why === 'string' ? why : '', /python3/)
       })
       test('clause 3o12 hc: that python3 exits 1 on import fcntl, on import pty and on import termios, and 0 on import sys, run with no seam', () => {
@@ -598,7 +614,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
         // A terminal of its own: a remover still waiting from an earlier clause may name t1, and would remove it once finished.
         fresh()
         const over = host.splitRight('P1', '/', 'script x', 'lbl')
-        { const m = model(); m.terminals[over.terminal] = 'finished'; fs.writeFileSync(STATE, JSON.stringify(m)) }
+        { editModel((m) => { m.terminals[over.terminal] = 'finished' }) }
         const ended = tried(() => host.recorderAlive(over.paneId, over.terminal, over.recorder)); endedGet = JSON.parse(direct('hc', ['get', over.terminal]).stdout)
         fresh()
         const goneT = tried(() => host.recorderAlive('P1', 't99', 'x'))
@@ -667,8 +683,8 @@ const seatsDir = path.join(tmp, `dctr-${SESSION}`, 'seats')
 /** A side pane in the session's tab, put in the model directly, and a marker naming it, as a seat's was before cut-list
  *  C2 and a gate's is now: what SessionEnd closes and what a gate placement counts. Its pane id is returned. */
 const sidePane = (h, i) => {
-  const m = model(), pane = `F${i}`, terminal = `tf${i}`
-  m.spaces[0].tabs[0].panes.push({ pane, terminal }); m.terminals[terminal] = 'live'; fs.writeFileSync(STATE, JSON.stringify(m))
+  const pane = `F${i}`, terminal = `tf${i}`
+  editModel((m) => { m.spaces[0].tabs[0].panes.push({ pane, terminal }); m.terminals[terminal] = 'live' })
   fs.mkdirSync(seatsDir, { recursive: true })
   fs.writeFileSync(path.join(seatsDir, `dctr-explore-${i}.json`), JSON.stringify({ agent: `dctr-explore-${i}`, agent_id: `a${i}`, role: 'Explore', n: i, tabId: null, paneId: pane, file: path.join(tmp, `a${i}.jsonl`), ...(h === 'hc' ? { host: 'herdr-core', terminal } : {}) }))
   return pane
@@ -683,8 +699,8 @@ const shows = (h, pane, text) => (h === 'hc'
   ? (() => { try { return fs.readFileSync(`${STATE}.${pane}.out`, 'utf8').includes(text) } catch { return false } })()
   : allTabs(model()).some((t) => t.panes.some((x) => x.pane === pane && x.name?.includes(text))))
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const setExec = () => { const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m)) }
-const focusPane = (p) => { const m = model(); m.focus = { tab: allTabs(m).find((t) => t.panes.some((x) => x.pane === p))?.id, pane: p }; fs.writeFileSync(STATE, JSON.stringify(m)) }
+const setExec = () => { editModel((m) => { m.exec = true }) }
+const focusPane = (p) => { editModel((m) => { m.focus = { tab: allTabs(m).find((t) => t.panes.some((x) => x.pane === p))?.id, pane: p } }) }
 
 /** How many split or tab calls (`kind`) this run's model was sent in host `h`, each its own create attempt. */
 const createCalls = (h, kind) => calls().filter((c) => `${c.bin} ${c.args.slice(0, 2).join(' ')}` === CREATE[h][kind]).length
@@ -704,10 +720,10 @@ const countedGate = (h, tag, extra = {}) => {
   return { status: g.status, said: g.said, out, ...ranOnce(out, count) }
 }
 /** Sets `lsJunk` on the model. */
-const junk = (j) => { const m = model(); m.lsJunk = j; fs.writeFileSync(STATE, JSON.stringify(m)) }
+const junk = (j) => { editModel((m) => { m.lsJunk = j }) }
 /** herdr-core's create answering an empty id (`kind` split or tab); the TUI half runs the same row with no fault. */
 const noid = (h, kind) => ({ DCTR_FAKE_FAIL: JSON.stringify(h === 'hc' ? { [CREATE.hc[kind]]: 'noid' } : {}) })
-/** A gate launched with `extra` in its environment, its check waiting on a go file; returns once its result is written.
+/** A gate launched with `extra` in its environment, its check `exit 0`; returns once its result is written.
  *  The gate runs in a split (the column has room) and nobody is looking at it. */
 const gateWith = (h, extra) => {
   setExec()
@@ -731,18 +747,23 @@ const TABLE = [
     } },
   { row: 'a gate in a split beside the session writes exit=3 and its bytes, closes its own unfocused pane, and its marker carries host herdr-core in herdr-core (its terminal removed) and no host key in the TUI',
     run(h) {
-      const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
+      editModel((m) => { m.exec = true })
       const out = path.join(tmp, `gate-${h}.out`)
-      const g = gate(h, ['g', out, '--', 'echo gated; exit 3'])
-      const done = waitFor(() => fs.existsSync(`${out}.result`))
+      // The check waits on a go file, so its pane is still listed when the terminal is read from it: the gate writes its
+      // result before it closes its pane, and a listing read after the result may no longer hold it.
+      const go = path.join(tmp, `gatego-${h}`)
+      const g = gate(h, ['g', out, '--', `until [ -f ${shq(go)} ]; do sleep 0.05; done; echo gated; exit 3`])
+      waitFor(() => markers().some((x) => x.role === 'gate'))
       const marker = markers().find((x) => x.role === 'gate'), pane = marker?.paneId
-      // From the marker: the gate writes its result before it closes its pane, so a listing read now may no longer hold it.
-      const terminal = marker?.terminal
+      waitFor(() => pane && hasPane(model(), pane))
+      const terminal = model().spaces.flatMap((s) => s.tabs).flatMap((t) => t.panes).find((x) => x.pane === pane)?.terminal
+      fs.writeFileSync(go, '')
+      const done = waitFor(() => fs.existsSync(`${out}.result`))
       waitFor(() => pane && !hasPane(model(), pane))
       const removed = h === 'hc' && waitFor(() => model().terminals?.[terminal] === 'removed')
       return { status: g.status, done, out, pane, marker, terminal, removed }
     },
-    check({ status, done, out, pane, marker, removed }, h) {
+    check({ status, done, out, pane, marker, terminal, removed }, h) {
       assert.equal(status, 0)
       assert.ok(done)
       assert.ok(fs.readFileSync(`${out}.result`, 'utf8').startsWith('exit=3'))
@@ -753,6 +774,7 @@ const TABLE = [
       // closed terminal is removed by a child that outlived the gate the close hung up.
       if (h === 'hc') {
         assert.equal(marker?.host, 'herdr-core')
+        assert.equal(marker?.terminal, terminal)
         assert.ok(removed)
       } else {
         assert.ok(marker)
@@ -762,7 +784,7 @@ const TABLE = [
   { row: 'with the column full, a gate takes a tab and closes that tab at completion',
     run(h) {
       fillColumn(h)
-      const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
+      editModel((m) => { m.exec = true })
       const out = path.join(tmp, `gatetab-${h}.out`)
       const g = gate(h, ['g', out, '--', 'true'])
       const tab = markers().find((x) => x.role === 'gate')?.tabId
@@ -823,7 +845,7 @@ const TABLE = [
     run(h) {
       setExec()
       fs.mkdirSync(seatsDir, { recursive: true })
-      const m = model(); m.chmodAfterCreate = seatsDir; fs.writeFileSync(STATE, JSON.stringify(m))
+      editModel((m) => { m.chmodAfterCreate = seatsDir })
       const out = path.join(tmp, `gateonce-${h}.out`), count = path.join(tmp, `gateonce-${h}.count`)
       const g = gate(h, ['g', out, '--', `echo run >> ${shq(count)}`])
       const r = ranOnce(out, count)
@@ -919,9 +941,10 @@ const TABLE = [
       sidePane(h, 1)
       const { paneId: p, terminal } = markerOf(1)
       // The pane went with its program: its terminal is finished, and only the marker's record can name it now.
-      const m = model(); m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== p)
-      if (h === 'hc') m.terminals[terminal] = 'finished'
-      fs.writeFileSync(STATE, JSON.stringify(m))
+      editModel((m) => {
+        m.spaces[0].tabs[0].panes = m.spaces[0].tabs[0].panes.filter((x) => x.pane !== p)
+        if (h === 'hc') m.terminals[terminal] = 'finished'
+      })
       seatHook(h, { hook_event_name: 'SessionEnd' })
       const removed = h !== 'hc' || waitFor(() => model().terminals?.[terminal] === 'removed')
       return { removed, terminal }
@@ -935,11 +958,11 @@ const TABLE = [
   { row: 'a tab gate the user is looking at when it finishes is renamed to end in · exit=4, and stays',
     run(h) {
       fillColumn(h)
-      const m = model(); m.exec = true; fs.writeFileSync(STATE, JSON.stringify(m))
+      editModel((m) => { m.exec = true })
       const out = path.join(tmp, `gatefocus-${h}.out`), go = path.join(tmp, `go-${h}`)
       const g = gate(h, ['g', out, '--', `until [ -f ${shq(go)} ]; do sleep 0.05; done; exit 4`])
       const tab = markers().find((x) => x.role === 'gate')?.tabId
-      const m2 = model(); m2.focus = { tab, pane: panesOf(m2, tab)[0]?.pane }; fs.writeFileSync(STATE, JSON.stringify(m2))
+      editModel((m2) => { m2.focus = { tab, pane: panesOf(m2, tab)[0]?.pane } })
       fs.writeFileSync(go, '')
       const done = waitFor(() => fs.existsSync(`${out}.result`)) && waitFor(() => allTabs(model()).find((t) => t.id === tab)?.name.endsWith('exit=4'))
       return { status: g.status, done, tab }
