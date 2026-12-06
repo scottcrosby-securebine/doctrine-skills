@@ -5,9 +5,9 @@
 // publishNs, ownPidNs, statFields), the marker directories, every cell of openDecision, the marker writers and
 // liveSeatsPartial, and isPaneNotFound. The launcher run as a process, the tripwire herdr, the bwrap namespaces and the
 // fake host are in hooks/dctr-pane.integration.test.mjs. A title names the case its fixture belongs to and that
-// fixture's answer; arguments a title does not name are the test's own. Every return of an export is compared whole,
-// except interactivePanes under this process's own TMPDIR, whose markers belong to the host. Fixture proofs read the
-// fixture without the code under test. The skip conditions (root, no /proc, no namespace identity with an init start
+// fixture's answer; arguments a title does not name are the test's own. Every return of an export is compared whole;
+// ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Tests that share one fixture, as the
+// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, no /proc, no namespace identity with an init start
 // time) are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
 // moves TMPDIR or the umask puts it back in a finally. Every module-scope table, emptied, trips a test.
 
@@ -26,6 +26,8 @@ import {
 } from './dctr-state.mjs'
 import { recorderLine, defaultTeeDir, markerDir, openDecision } from './dctr-pane.mjs'
 
+// What the launcher's tee directory was bound to at import: nothing in this file has moved TMPDIR yet.
+const IMPORT_TEES = path.join(process.env.TMPDIR || os.tmpdir(), 'dctr-pane-logs')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-pane-test-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0
@@ -94,29 +96,25 @@ test('isSideSeat on an interactive pane marker { paneId, tee, label }: true', ()
   assert.equal(isSideSeat(interactive), true)
 })
 
-test(`seatPlacement on ${SIDE_CAP - 1} side seat markers, session pane w1:p1: pane`, () => {
-  assert.equal(seatPlacement(sideSeats(), 'w1:p1'), 'pane')
+test(`seatPlacement on one array of ${SIDE_CAP - 1} side seat markers, session pane w1:p1: pane; on that array plus one interactive pane: tab`, () => {
+  const seats = sideSeats()
+  assert.equal(seatPlacement(seats, 'w1:p1'), 'pane')
+  assert.equal(seatPlacement(seats.concat(interactive), 'w1:p1'), 'tab')
 })
 
-test(`seatPlacement on ${SIDE_CAP - 1} side seat markers plus one interactive pane, session pane w1:p1: tab`, () => {
-  assert.equal(seatPlacement(sideSeats().concat(interactive), 'w1:p1'), 'tab')
-})
+test('interactivePanes under a TMPDIR this file controls, with no marker directory: an array, []', () => underTmp(() => {
+  fs.rmSync(panesDir(), { recursive: true, force: true })
+  const read = interactivePanes()
+  assert.ok(Array.isArray(read))
+  assert.deepStrictEqual(read, [])
+}))
 
-test("interactivePanes under this process's own TMPDIR: an array", () => {
-  // The host's own marker directory, whose contents this file does not own, so only the type is asserted.
-  assert.ok(Array.isArray(interactivePanes()))
-})
+// ---------------------------------------------------------------- the cap and the lock steal
 
-// ---------------------------------------------------------------- round-5 repairs: the cap and the lock steal
-
-const full = () => Array.from({ length: SIDE_CAP }, (_, i) => ({ paneId: `w1:i${i}` }))
-
-test(`seatPlacement on ${SIDE_CAP} interactive pane markers, session pane w1:p1: tab`, () => {
-  assert.equal(seatPlacement(full(), 'w1:p1'), 'tab')
-})
-
-test(`seatPlacement on ${SIDE_CAP - 1} interactive pane markers, session pane w1:p1: pane`, () => {
-  assert.equal(seatPlacement(full().slice(1), 'w1:p1'), 'pane')
+test(`seatPlacement on one array of ${SIDE_CAP} interactive pane markers, session pane w1:p1: tab; on that array less its first: pane`, () => {
+  const full = Array.from({ length: SIDE_CAP }, (_, i) => ({ paneId: `w1:i${i}` }))
+  assert.equal(seatPlacement(full, 'w1:p1'), 'tab')
+  assert.equal(seatPlacement(full.slice(1), 'w1:p1'), 'pane')
 })
 
 test("isSideSeat on a tab session's marker { paneId w9:root, tabId tab1, tee }: false", () => {
@@ -206,14 +204,15 @@ test('breakStaleLock twice on one pid-less lock, no condemned holder: the first 
   assert.ok(noDead())
 })
 
-// ---------------------------------------------------------------- round-7 repairs: the marker directory
+// ---------------------------------------------------------------- the marker directory
 
 test("markerDir and panesDir under the TMPDIR the launcher was imported under: the same directory", () => {
   assert.equal(markerDir(), panesDir())
 })
 
-test('defaultTeeDir: not inside markerDir', () => {
+test('defaultTeeDir: dctr-pane-logs under the TMPDIR the launcher was imported under, not inside markerDir', () => {
   assert.ok(!defaultTeeDir().startsWith(markerDir()), `${defaultTeeDir()} vs ${markerDir()}`)
+  assert.equal(defaultTeeDir(), IMPORT_TEES)
 })
 
 // The marker directory under tmp holding one pane marker and one transcript's state file.
@@ -225,13 +224,9 @@ const doubleCountFixture = () => {
   return md
 }
 
-test('interactivePanes on w1_p1.json beside router.log.state.json: the one marker [{ paneId w1:p1, pid 1 }]', () => underTmp(() => {
-  doubleCountFixture()
-  assert.deepStrictEqual(interactivePanes(), [{ paneId: 'w1:p1', pid: 1 }])
-}))
-
-test('the double-count fixture really holds two .json files, proved without interactivePanes', () => underTmp(() => {
+test('interactivePanes on w1_p1.json beside router.log.state.json: the one marker [{ paneId w1:p1, pid 1 }]; the directory it read really holds two .json files after the call, counted without it', () => underTmp(() => {
   const md = doubleCountFixture()
+  assert.deepStrictEqual(interactivePanes(), [{ paneId: 'w1:p1', pid: 1 }])
   assert.equal(fs.readdirSync(md).filter((f) => f.endsWith('.json')).length, 2)
 }))
 
@@ -266,14 +261,18 @@ test("the foreign-namespace fixture's pid (this process's) answers a signal on t
   assert.doesNotThrow(() => process.kill(Number(LIVE), 0))
 })
 
-test("ownPidNs: the kernel's /proc/self/ns/pid link and its init's start time, the link and an unknown token, or null with no /proc, read here without the lock code", () => {
+test("ownPidNs: the kernel's /proc/self/ns/pid link and its init's start time, the link, @unknown: and a UUID, or null with no /proc, read here without the lock code", () => {
   let procNs = null, initStart = null, procIsOurs = false
   try { procNs = fs.readlinkSync('/proc/self/ns/pid') } catch { /* no /proc */ }
   try { procIsOurs = fs.readlinkSync('/proc/self') === String(process.pid) } catch { /* not ours */ }
   try { const s = fs.readFileSync('/proc/1/stat', 'utf8'); initStart = s.slice(s.lastIndexOf(')') + 2).split(' ')[19] } catch { /* hidden */ }
   const expectNs = procNs === null ? null : procIsOurs && /^\d+$/.test(initStart ?? '') ? `${procNs}@${initStart}` : `${procNs}@unknown:`
   if (expectNs === null) assert.equal(OWN, null)
-  else if (expectNs.endsWith(':')) { assert.ok(OWN.startsWith(expectNs), `${OWN} vs ${expectNs}`); assert.ok(OWN.length > expectNs.length) }
+  else if (expectNs.endsWith(':')) {
+    assert.ok(OWN.startsWith(expectNs), `${OWN} vs ${expectNs}`)
+    assert.ok(OWN.length > expectNs.length)
+    assert.match(OWN, new RegExp(`^${expectNs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`))
+  }
   else assert.equal(OWN, expectNs)
 })
 
@@ -421,7 +420,8 @@ test('breakIfOrphaned on a dead holder in ns pid:[1] aged past both windows, re-
   }
   let raced
   try { raced = breakIfOrphaned(nsLock, STALE) } finally { fs.statSync = realStat }
-  let retakenAge = null; try { retakenAge = Date.now() - realStat(nsLock).mtimeMs } catch { /* broken: asserted above */ }
+  let retakenAge = null
+  try { retakenAge = Date.now() - realStat(nsLock).mtimeMs } catch (e) { if (e.code !== 'ENOENT') throw e }
   assert.equal(swapped, true)
   assert.equal(raced, false)
   assert.ok(fs.existsSync(nsLock))
@@ -431,7 +431,8 @@ test('breakIfOrphaned on a dead holder in ns pid:[1] aged past both windows, re-
 test("acquireLock on a free lock: true, its ns file holds this process's namespace (none with no /proc); lockHolder reads { this pid, that namespace }; releaseLock true and gone", () => {
   fs.rmSync(nsLock, { recursive: true, force: true })
   assert.equal(acquireLock(nsLock), true)
-  let nsFile = null; try { nsFile = fs.readFileSync(path.join(nsLock, 'ns'), 'utf8') } catch { /* no ns file: asserted below */ }
+  let nsFile = null
+  try { nsFile = fs.readFileSync(path.join(nsLock, 'ns'), 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw e }
   assert.equal(nsFile, OWN)
   assert.deepStrictEqual(lockHolder(nsLock), { pid: LIVE, ns: OWN })
   assert.equal(releaseLock(nsLock), true)
@@ -482,7 +483,7 @@ test('HERDR_TIMEOUT_MS: below PLACEMENT_STALE_MS times PIDLESS_STALE_FACTOR, so 
 
 const STAT_LINE = `7 (a) (b c) S 1 ${Array.from({ length: 17 }, (_, i) => i + 5).join(' ')} 424242 99`
 
-test("statFields on a stat line whose command name is '(a) (b c)': split after the last ')', field 3 'S' at [0] and field 22 '424242' at [19]", () => {
+test("statFields on a stat line whose command name is 'a) (b c': split after the last ')', field 3 'S' at [0] and field 22 '424242' at [19]", () => {
   const f = statFields(STAT_LINE)
   assert.equal(f[0], 'S')
   assert.equal(f[19], '424242')
@@ -518,7 +519,7 @@ test('acquireLock under umask 0777: throws; the fixture umask really makes the p
   }
 })
 
-test('acquireLock on a free lock: true; again: false; its pid file reads this pid; releaseLock: true and gone', () => {
+test('acquireLock on a free lock: true; again: false; its pid file reads this pid; releaseLock: true and gone; then on that path re-made with pid 2147483646, releaseLock: false, and it is still there', () => {
   const own = path.join(tmp, 'own.lock')
   fs.rmSync(own, { recursive: true, force: true })
   assert.equal(acquireLock(own), true)
@@ -526,10 +527,6 @@ test('acquireLock on a free lock: true; again: false; its pid file reads this pi
   assert.equal(fs.readFileSync(path.join(own, 'pid'), 'utf8').trim(), String(process.pid))
   assert.equal(releaseLock(own), true)
   assert.ok(!fs.existsSync(own))
-})
-
-test('releaseLock on a lock whose pid is 2147483646: false, and it is still there', () => {
-  const own = path.join(tmp, 'own.lock')
   fs.mkdirSync(own, { recursive: true })
   fs.writeFileSync(path.join(own, 'pid'), '2147483646')
   try {
@@ -544,7 +541,6 @@ test('breakStaleLock on a lock with pid 999999: condemned as 111111 false; conde
   fs.writeFileSync(path.join(rep, 'pid'), '999999')
   assert.equal(breakStaleLock(rep, { pid: '111111', ns: null }), false)
   assert.equal(breakStaleLock(rep, null), false)
-  assert.ok(fs.existsSync(rep))
   assert.ok(fs.existsSync(rep))
   assert.equal(breakStaleLock(rep, { pid: '999999', ns: null }), true)
   assert.ok(!fs.existsSync(rep))
@@ -572,34 +568,21 @@ test('the sideOccupants fixture tables hold their cases', () => {
   assert.equal(OCCUPANTS.length, 2)
 })
 
-test('sideOccupants with no layout (null): null', () => underTmp(() => {
-  occupantFixture()
-  assert.equal(sideOccupants([], null), null)
-}))
-
-const occupantsCase = (title, pred) => test(`sideOccupants on seats sIN, sGONE and tab t1 and markers pIN and pOUT, layout p1, pIN, sIN: [seat sIN, marker pIN], so ${title}`, () => underTmp(() => {
-  occupantFixture()
-  const occ = sideOccupants(SEATS, LAYOUT)
-  assert.deepStrictEqual(occ, OCCUPANTS)
-  assert.ok(pred(occ))
-}))
-occupantsCase('the marker w1:pIN the layout carries is counted', (occ) => occ.some((o) => o.paneId === 'w1:pIN'))
-occupantsCase('the marker w1:pOUT the layout does not carry is not', (occ) => !occ.some((o) => o.paneId === 'w1:pOUT'))
-occupantsCase('the seat w1:sIN the layout carries is counted', (occ) => occ.some((o) => o.paneId === 'w1:sIN'))
-occupantsCase('the stale seat w1:sGONE is not', (occ) => !occ.some((o) => o.paneId === 'w1:sGONE'))
-occupantsCase('the tab seat t1 is not', (occ) => !occ.some((o) => o.tabId === 't1'))
-
-test('sideOccupants on a seat with no paneId { agent reserved }, same markers and layout: [reserved, marker pIN]', () => underTmp(() => {
-  occupantFixture()
-  const occ = sideOccupants([{ agent: 'reserved' }], LAYOUT)
-  assert.deepStrictEqual(occ, [{ agent: 'reserved' }, { paneId: 'w1:pIN' }])
-  assert.ok(occ.some((o) => o.agent === 'reserved'))
-}))
-
-test("sideOccupants with an unparseable marker w1_pBAD.json beside pIN and pOUT: null; the fixture really does not parse", () => underTmp(() => {
+test('sideOccupants over one marker directory holding pIN and pOUT, in the old order: no layout (null) gives null; seats sIN, sGONE and tab t1 with layout p1, pIN, sIN give [seat sIN, marker pIN], so marker pIN and seat sIN are counted and marker pOUT, stale seat sGONE and tab seat t1 are not; a seat with no paneId { agent reserved } gives [reserved, marker pIN]; with an unparseable w1_pBAD.json added, null, and that fixture really does not parse', () => underTmp(() => {
   const md = occupantFixture()
-  fs.writeFileSync(path.join(md, 'w1_pBAD.json'), 'not json at all')
   try {
+    assert.equal(sideOccupants([], null), null)
+    const occ = sideOccupants(SEATS, LAYOUT)
+    assert.deepStrictEqual(occ, OCCUPANTS)
+    assert.ok(occ.some((o) => o.paneId === 'w1:pIN'))
+    assert.ok(!occ.some((o) => o.paneId === 'w1:pOUT'))
+    assert.ok(occ.some((o) => o.paneId === 'w1:sIN'))
+    assert.ok(!occ.some((o) => o.paneId === 'w1:sGONE'))
+    assert.ok(!occ.some((o) => o.tabId === 't1'))
+    const reserved = sideOccupants([{ agent: 'reserved' }], LAYOUT)
+    assert.deepStrictEqual(reserved, [{ agent: 'reserved' }, { paneId: 'w1:pIN' }])
+    assert.ok(reserved.some((o) => o.agent === 'reserved'))
+    fs.writeFileSync(path.join(md, 'w1_pBAD.json'), 'not json at all')
     assert.equal(sideOccupants([], LAYOUT), null)
     assert.throws(() => JSON.parse(fs.readFileSync(path.join(md, 'w1_pBAD.json'), 'utf8')))
   } finally { fs.rmSync(md, { recursive: true, force: true }) }
@@ -664,41 +647,29 @@ test("openDecision's source: no fs call, no read, write, exists, rm or mkdir cal
 
 // ---------------------------------------------------------------- the shared marker writers
 
-const seatDir = () => {
+test("one seat directory, in the old order: writeMarker good.json { agent good, paneId w1:g } leaves that record and no .tmp. sibling; reserveMarker held.json leaves '{}' and a second reservation of it throws; with broken.json ('not json') added, liveSeatsPartial gives seats [good, {}] and unreadable [broken.json], held.json still '{}' and good.json intact; the fixture broken.json really does not parse", () => underTmp(() => {
   const dir = seatsDir('unit-session')
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
-  return dir
-}
-
-test("writeMarker good.json { agent good, paneId w1:g }: the file parses to that record, and no .tmp. sibling is left", () => underTmp(() => {
-  const dir = seatDir()
-  writeMarker(path.join(dir, 'good.json'), { agent: 'good', paneId: 'w1:g' })
-  const rec = JSON.parse(fs.readFileSync(path.join(dir, 'good.json'), 'utf8'))
-  assert.equal(rec.paneId, 'w1:g')
-  assert.deepStrictEqual(rec, { agent: 'good', paneId: 'w1:g' })
-  assert.ok(!fs.readdirSync(dir).some((f) => f.includes('.tmp.')))
-}))
-
-test("reserveMarker held.json: the name exists holding '{}', and a second reservation of it throws", () => underTmp(() => {
-  const dir = seatDir()
-  reserveMarker(path.join(dir, 'held.json'))
-  assert.ok(fs.existsSync(path.join(dir, 'held.json')))
-  assert.equal(fs.readFileSync(path.join(dir, 'held.json'), 'utf8'), '{}')
-  assert.throws(() => reserveMarker(path.join(dir, 'held.json')))
-}))
-
-test("liveSeatsPartial on good.json (written), held.json (reserved) and broken.json ('not json'): seats [good, {}], unreadable [broken.json]; the fixture broken.json really does not parse", () => underTmp(() => {
-  const dir = seatDir()
-  writeMarker(path.join(dir, 'good.json'), { agent: 'good', paneId: 'w1:g' })
-  reserveMarker(path.join(dir, 'held.json'))
-  fs.writeFileSync(path.join(dir, 'broken.json'), 'not json')
-  const partial = liveSeatsPartial('unit-session')
-  assert.equal(partial.seats.length, 2)
-  assert.equal(partial.unreadable.length, 1)
-  assert.ok(partial.unreadable[0].endsWith('broken.json'))
-  assert.deepStrictEqual(partial, { seats: [{ agent: 'good', paneId: 'w1:g' }, {}], unreadable: [path.join(dir, 'broken.json')] })
-  assert.throws(() => JSON.parse(fs.readFileSync(path.join(dir, 'broken.json'), 'utf8')))
-  fs.rmSync(dir, { recursive: true, force: true })
+  try {
+    writeMarker(path.join(dir, 'good.json'), { agent: 'good', paneId: 'w1:g' })
+    const rec = JSON.parse(fs.readFileSync(path.join(dir, 'good.json'), 'utf8'))
+    assert.equal(rec.paneId, 'w1:g')
+    assert.deepStrictEqual(rec, { agent: 'good', paneId: 'w1:g' })
+    assert.ok(!fs.readdirSync(dir).some((f) => f.includes('.tmp.')))
+    reserveMarker(path.join(dir, 'held.json'))
+    assert.ok(fs.existsSync(path.join(dir, 'held.json')))
+    assert.equal(fs.readFileSync(path.join(dir, 'held.json'), 'utf8'), '{}')
+    assert.throws(() => reserveMarker(path.join(dir, 'held.json')))
+    fs.writeFileSync(path.join(dir, 'broken.json'), 'not json')
+    const partial = liveSeatsPartial('unit-session')
+    assert.equal(partial.seats.length, 2)
+    assert.equal(partial.unreadable.length, 1)
+    assert.ok(partial.unreadable[0].endsWith('broken.json'))
+    assert.deepStrictEqual(partial, { seats: [{ agent: 'good', paneId: 'w1:g' }, {}], unreadable: [path.join(dir, 'broken.json')] })
+    assert.equal(fs.readFileSync(path.join(dir, 'held.json'), 'utf8'), '{}')
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'good.json'), 'utf8')), { agent: 'good', paneId: 'w1:g' })
+    assert.throws(() => JSON.parse(fs.readFileSync(path.join(dir, 'broken.json'), 'utf8')))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }))
 
 // ---------------------------------------------------------------- isPaneNotFound

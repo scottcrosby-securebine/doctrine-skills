@@ -3,18 +3,23 @@
 // script(1) recorder (herdr's pane_not_found reply on stderr instead when DCTR_TEST_PROCINFO_GONE is set), fails `pane get` (with herdr's pane_not_found reply on stderr when DCTR_TEST_PANE_GONE is set)
 // and answers layout, split and tab create: type's and profile's refusals each calling herdr zero times, a valid write
 // reaching send-text, a write refused when the recorder lookup answers the pane gone, enter, own and read, the unread window, open's refusal on a lookup that failed, the session id,
-// reopening a pane herdr reports gone, and overflow to a tab with its sweeps. Then the lock's renewal across a slow
-// herdr call, in a sandbox where `bwrap --unshare-pid` runs and on this host otherwise; the launcher through a
-// symlinked hooks directory; and one table over the fake host (hooks/dctr-host.fake.mjs), every row in the herdr TUI
-// and in herdr-core. A title names the case its fixture belongs to and that fixture's answer; arguments a title does
+// reopening a pane herdr reports gone, open from a Codex shell (CODEX_SESSION_ID with no CLAUDE_CODE_SESSION_ID), and
+// overflow to a tab with its sweeps. Then the lock's renewal across a slow herdr call, in a sandbox where
+// `bwrap --unshare-pid` runs and on this host otherwise; the launcher through a symlinked hooks directory; and one table
+// over the fake host (hooks/dctr-host.fake.mjs), every row in the herdr TUI and in herdr-core, which needs python3 (the
+// herdr-core rows type through it). Every child's environment drops the variables the launcher, the tripwire and the
+// fake read (DCTR_*, HERDR_*, HC_*, TERM_PROGRAM, CODEX_SESSION_ID, CLAUDE_CODE_SESSION_ID) unless the test sets them. A
+// file reader here reads a missing file as absent and throws on any other error. A title names the case its fixture belongs to and that fixture's answer; arguments a title does
 // not name are the test's own. Tests of one block run in order on the fixture state the block's earlier tests leave,
 // as the clauses of the selftest they replace did. Fixture proofs read the fixture without the launcher. The skip
 // conditions (bwrap absent, as the probe below reads it) are the old selftest's. Every child this file spawns runs
 // under a timeout that kills it with SIGKILL, and a child that times out, fails to spawn or dies on a signal throws
-// its error rather than failing an assertion, except the bwrap probe, whose failure is the skip, and the python3
-// probe, whose failure to spawn is the fact it asserts, and the opens of the 'within the bound' row, each killed at
-// OPEN_BOUND_MS and its timeout asserted, since the bound is that row's outcome; the fake host's own children are not bounded, and its
-// supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
+// its error rather than failing an assertion, except the bwrap probe, whose failure is the skip, the python3 probe,
+// whose failure to spawn is the fact it asserts, the opens of the 'within the bound' row, each killed at OPEN_BOUND_MS
+// and its timeout asserted, since the bound is that row's outcome, and the killed holder, whose SIGKILL from this file is
+// asserted. Two calls run in this process rather than as a child: the slow tripwire's one herdr call in the released-lock
+// test, through dctr-state's herdr() under its own HERDR_TIMEOUT_MS and SIGTERM, whose error throws; the fake host's own
+// children are not bounded, and its supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
 // that moves TMPDIR puts it back in a finally. Every module-scope table, emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -26,7 +31,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { SIDE_CAP, isSideSeat } from './dctr-naming.mjs'
+import { SIDE_CAP, isSideSeat, shq } from './dctr-naming.mjs'
 import { acquireLock, breakIfOrphaned, herdr, ownPidNs, panesDir, PIDLESS_STALE_FACTOR, releaseLock, stateDir } from './dctr-state.mjs'
 
 // fileURLToPath, not `.pathname`, which percent-encodes: under a path containing a space the launcher's own isMain
@@ -50,6 +55,21 @@ const underTmp = (fn) => async () => {
   try { return await fn() } finally { if (old === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = old }
 }
 const noDead = () => !fs.readdirSync(tmp).some((f) => f.includes('.dead.'))
+// This process's environment less every variable the launcher, the tripwire or the fake host reads, so an inherited one
+// cannot change a child's answer; a test sets what it means on top.
+const SCRUBBED = /^(DCTR_|HERDR_|HC_)|^(TERM_PROGRAM|CODEX_SESSION_ID|CLAUDE_CODE_SESSION_ID)$/
+const scrub = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k]) => !SCRUBBED.test(k)))
+// A file's text, or `absent` when there is no such file; any other error throws.
+const readOr = (f, absent) => { try { return fs.readFileSync(f, 'utf8') } catch (e) { if (e.code === 'ENOENT') return absent; throw e } }
+// A file's mtime, or null when there is no such file; any other error throws.
+const mtimeOr = (f) => { try { return fs.statSync(f).mtimeMs } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
+
+test('scrub on an environment carrying every variable a child reads: only PATH and TMPDIR are left', () => {
+  const planted = { PATH: '/p', TMPDIR: '/t', CODEX_SESSION_ID: 'c', CLAUDE_CODE_SESSION_ID: 's', DCTR_TEST_INJECT: 'i', DCTR_TEST_PANE_GONE: '1',
+    DCTR_TEST_PROCINFO_GONE: '1', DCTR_TEST_HERDR_SLEEP: '9', DCTR_FAKE_FAIL: '{}', DCTR_VIEW_REQUEST_DIR: '/v', HC_TERMINAL_ID: 't1',
+    HERDR_ENV: '1', HERDR_PANE_ID: 'p', HERDR_TAB_ID: 't', HERDR_WORKSPACE_ID: 'w', TERM_PROGRAM: 'herdr' }
+  assert.deepStrictEqual(scrub(planted), { PATH: '/p', TMPDIR: '/t' })
+})
 
 // ---------------------------------------------------------------- the tripwire herdr
 
@@ -58,9 +78,9 @@ const calls = path.join(tmp, 'herdr-calls')
 fs.mkdirSync(bin)
 // The tripwire records every invocation. It ANSWERS `pane process-info` with a live `script` recorder and succeeds on a
 // send, because a tripwire that fails everything makes a good write die in the recorder guard and never reach
-// `send-text`. `pane get` still fails, because the round-5 case needs a lookup that cannot answer.
+// `send-text`. `pane get` still fails, because open's refusal on a lookup that failed needs a lookup that cannot answer.
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/usr/bin/env bash
-echo "$@" >> ${JSON.stringify(calls)}
+echo "$@" >> ${shq(calls)}
 case "$1 $2" in
   "pane process-info")
     # With DCTR_TEST_PROCINFO_GONE, herdr's real reply for a pane that no longer exists: exit 1, the code on stderr.
@@ -84,9 +104,9 @@ case "$1 $2" in
 esac
 `)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
-const herdrCalls = () => { try { return fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).length } catch { return 0 } }
-const herdrSaw = (re) => { try { return re.test(fs.readFileSync(calls, 'utf8')) } catch { return false } }
-const callLog = () => { try { return fs.readFileSync(calls, 'utf8').trim() } catch { return '' } }
+const callLog = () => readOr(calls, '').trim()
+const herdrCalls = () => callLog().split('\n').filter(Boolean).length
+const herdrSaw = (re) => re.test(callLog())
 
 const tee = path.join(tmp, 'session.log')
 const statePath = `${tee}.state.json`
@@ -104,7 +124,7 @@ const goodState = (over = {}) => ({
  *  a key set to undefined in `env` is deleted. */
 function run(args, env = {}) {
   const childEnv = {
-    ...process.env, PATH: `${bin}:${process.env.PATH}`,
+    ...scrub(), PATH: `${bin}:${process.env.PATH}`,
     HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1', HERDR_PANE_ID: 'w1:p1',
     CLAUDE_CODE_SESSION_ID: 'selftest-session', ...env,
   }
@@ -131,29 +151,31 @@ test('the type refusal table holds its eight cases', () => {
   assert.equal(TYPE_REFUSALS.length, 8)
 })
 
-for (const [title, over, text, env, re] of TYPE_REFUSALS) {
-  test(`type on ${title}: exit 1 naming ${re.source}, herdr called zero times`, () => {
-    writeTee('banner\n')
+// The refusals run over one tee, written once by the first, as the old clauses did, so a refusal that changed it fails
+// there and leaves the next case its state.
+TYPE_REFUSALS.forEach(([title, over, text, env, re], i) => {
+  test(`type on ${title}: exit 1 naming ${re.source}, herdr called zero times, the tee unchanged`, () => {
+    if (i === 0) writeTee('banner\n')
     writeState(goodState(over))
     const before = herdrCalls()
     const r = run(['type', tee, text], env)
     assert.equal(r.code, 1, r.err)
     assert.match(r.err, re)
     assert.equal(herdrCalls(), before)
+    assert.equal(fs.readFileSync(tee, 'utf8'), 'banner\n')
   })
-}
+})
 
-test("type twice on owner user: no tee lock is left after the first refusal, and the second names the user's pane", () => {
-  writeTee('banner\n')
+test("type twice on owner user, over the same tee: no tee lock is left after the first refusal, and the second names the user's pane, the tee unchanged", () => {
   writeState(goodState({ owner: 'user' }))
   run(['type', tee, 'uptime'])
   assert.ok(!fs.existsSync(`${tee}.lock`))
   const again = run(['type', tee, 'uptime'])
   assert.match(again.err, /the pane is the user's/)
+  assert.equal(fs.readFileSync(tee, 'utf8'), 'banner\n')
 })
 
-test("profile 'linux' (one word): exit 1, is not one", () => {
-  writeTee('banner\n')
+test("profile 'linux' (one word), over the same tee: exit 1, is not one", () => {
   writeState(goodState({ profile: 'linux' }))
   const r = run(['profile', tee, 'linux'])
   assert.equal(r.code, 1, r.err)
@@ -165,11 +187,10 @@ test("profile 'linux' (one word): exit 1, is not one", () => {
 test('type uptime on a valid session: no guard refusal, herdr called, pane send-text recorded', () => {
   writeTee('banner\n')
   writeState(goodState())
-  const before = herdrCalls()
   fs.writeFileSync(calls, '')
   const r = run(['type', tee, 'uptime'])
   assert.doesNotMatch(r.err, /(no platform profile|unread output|control characters|the pane is the user's|contained session|byte offset|past the end|recorder has exited|cannot read the pane)/)
-  assert.ok(herdrCalls() > 0 || herdrCalls() > before)
+  assert.ok(herdrCalls() > 0)
   assert.ok(herdrSaw(/pane send-text/), 'no send-text recorded')
 })
 
@@ -230,14 +251,13 @@ test('type uptime while the recorder lookup appends ---(more)--- to the tee: exi
 
 test('the inject fixture really grows the tee during a pane process-info lookup, run without the launcher', () => {
   const sizeBefore = fs.statSync(tee).size
-  sp(path.join(bin, 'herdr'), ['pane', 'process-info', '--pane', 'w1:p2'], { env: { ...process.env, DCTR_TEST_INJECT: tee }, stdio: 'ignore' })
+  sp(path.join(bin, 'herdr'), ['pane', 'process-info', '--pane', 'w1:p2'], { env: { ...scrub(), DCTR_TEST_INJECT: tee }, stdio: 'ignore' })
   assert.ok(fs.statSync(tee).size > sizeBefore)
 })
 
 // ---------------------------------------------------------------- the refusal fixtures, proved without the launcher
 
-test("the bad-cursor fixture goodState({ cursor: '0' }) really writes a string cursor", () => {
-  writeTee('banner\n')
+test("the bad-cursor fixture goodState({ cursor: '0' }), over the tee the inject left, really writes a string cursor", () => {
   writeState(goodState({ cursor: '0' }))
   assert.equal(typeof readState().cursor, 'string')
 })
@@ -292,7 +312,7 @@ const runState = (body, args, { proc = true, async = false } = {}) => {
   const script = `import fs from 'node:fs'; import path from 'node:path'; const S = await import(${JSON.stringify(STATE_MODULE)}); const argv = process.argv.slice(1); ${body}`
   const cmd = sandboxed ? 'bwrap' : process.execPath
   const argvFull = sandboxed ? [...BW, ...(proc ? ['--proc', '/proc'] : []), 'node', '--input-type=module', '-e', script, ...args] : ['--input-type=module', '-e', script, ...args]
-  const opts = { encoding: 'utf8', env: { ...process.env, PATH: `${slowbin}:${process.env.PATH}` } }
+  const opts = { encoding: 'utf8', env: { ...scrub(), PATH: `${slowbin}:${process.env.PATH}` } }
   return async ? spawn(cmd, argvFull, { ...opts, ...LIMIT, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }) : sp(cmd, argvFull, opts, 60000)
 }
 // The child's exit as { code, signal }; a failed spawn rejects with its error.
@@ -308,6 +328,12 @@ const HOLDER = `if (!S.acquireLock(argv[0])) process.exit(3)
   process.stdout.write(fs.readFileSync(path.join(argv[0], 'pid'), 'utf8') === String(process.pid) ? 'held' : 'lost')`
 const FAKE = sandboxed ? '' : 'pid:[1]@0'
 
+test('the bwrap argv table holds its ten arguments, --unshare-pid and --die-with-parent among them', () => {
+  assert.equal(BW.length, 10)
+  assert.ok(BW.includes('--unshare-pid'))
+  assert.ok(BW.includes('--die-with-parent'))
+})
+
 test('inside the bwrap sandbox the command is pid 2 and the namespace link reads pid:[N]', { skip: NO_BWRAP }, () => {
   assert.equal(probe.status, 0)
   assert.equal(probePid, '2')
@@ -318,7 +344,7 @@ test("the bwrap sandbox's namespace: not this process's", { skip: NO_BWRAP }, ()
   assert.ok(!OWN || !OWN.startsWith(`${probeNs}@`), `${probeNs} vs ${OWN}`)
 })
 
-test('a holder in another namespace making 24 herdr calls of 0.3s, judged every 40ms at stale 500: its section outlasts two pid-less windows, never broken, it still holds the lock, and the lock mtime moved more than twice', async () => {
+test('a holder in a bwrap pid namespace (without bwrap, one on this host whose ns file names pid:[1]@0) making 24 herdr calls of 0.3s, judged every 40ms at stale 500: its section outlasts two pid-less windows, never broken, it still holds the lock, and the lock mtime moved more than twice', async () => {
   const lk = path.join(tmp, 'renew-live.lock')
   const child = runState(HOLDER, [lk, '24', FAKE], { async: true })
   let out = ''; child.stdout.on('data', (d) => { out += d })
@@ -329,7 +355,7 @@ test('a holder in another namespace making 24 herdr calls of 0.3s, judged every 
   const mtimes = new Set()
   done.then(() => { finished = true }, () => { finished = true })
   while (!finished) {
-    try { mtimes.add(fs.statSync(lk).mtimeMs) } catch { /* gone */ }
+    const m = mtimeOr(lk); if (m !== null) mtimes.add(m)
     if (breakIfOrphaned(lk, STALE)) broken++
     await new Promise((r) => setTimeout(r, 40))
   }
@@ -338,24 +364,24 @@ test('a holder in another namespace making 24 herdr calls of 0.3s, judged every 
   if (end.signal) throw new Error(`the holder died on ${end.signal}`)
   assert.ok(entered)
   assert.ok(section > PIDLESS * 2, `${section}ms vs ${PIDLESS}ms`)
-  assert.ok(entered)
   assert.equal(broken, 0)
   assert.equal(out, 'held')
   assert.ok(mtimes.size > 2, `${mtimes.size} distinct mtimes`)
   fs.rmSync(lk, { recursive: true, force: true }); fs.rmSync(`${lk}.entered`, { force: true })
 })
 
-test('a holder in another namespace killed with SIGKILL mid-section: its lock mtime stands still across a pid-less window, and breakIfOrphaned at stale 500 breaks it within 3s', async () => {
+test('a holder in a bwrap pid namespace (without bwrap, one on this host whose ns file names pid:[1]@0) killed with SIGKILL mid-section: its lock mtime stands still across a pid-less window, and breakIfOrphaned at stale 500 breaks it within 3s', async () => {
   const lk = path.join(tmp, 'renew-dead.lock')
   const child = runState(HOLDER, [lk, '1000', FAKE], { async: true })
   const done = exited(child)
   const entered = await until(() => fs.existsSync(`${lk}.entered`), 20000)
-  child.kill('SIGKILL'); await done
+  child.kill('SIGKILL')
+  const end = await done
+  if (end.signal !== 'SIGKILL') throw new Error(`the holder ended by ${JSON.stringify(end)}, not by this file's SIGKILL`)
   await new Promise((r) => setTimeout(r, 400))
-  let m1 = null, m2 = null
-  try { m1 = fs.statSync(lk).mtimeMs } catch { /* asserted below */ }
+  const m1 = mtimeOr(lk)
   await new Promise((r) => setTimeout(r, PIDLESS + 200))
-  try { m2 = fs.statSync(lk).mtimeMs } catch { /* asserted below */ }
+  const m2 = mtimeOr(lk)
   assert.ok(entered)
   assert.notEqual(m1, null)
   assert.equal(m1, m2)
@@ -376,7 +402,7 @@ test("a lock this process took and released, re-made by pid 2 in pid:[1]@0 and a
     fs.mkdirSync(lk); fs.writeFileSync(path.join(lk, 'ns'), 'pid:[1]@0'); fs.writeFileSync(path.join(lk, 'pid'), '2')
     const t = new Date(Date.now() - 60000); fs.utimesSync(lk, t, t)
     before = fs.statSync(lk).mtimeMs
-    try { herdr(['pane', 'list']) } catch { /* only the renewal matters */ }
+    herdr(['pane', 'list'])
   } finally { process.env.PATH = oldPath; delete process.env.DCTR_TEST_HERDR_SLEEP }
   assert.equal(took, true)
   assert.ok(released)
@@ -444,7 +470,7 @@ test('open with DCTR_SESSION_ID x and no CLAUDE_CODE_SESSION_ID: exit 1, no CLAU
 })
 
 test('the unset fixture really leaves a child without CLAUDE_CODE_SESSION_ID, run without the launcher', () => {
-  const e = { ...process.env }; delete e.CLAUDE_CODE_SESSION_ID
+  const e = scrub()
   const seen = sp(process.execPath, ['-e', 'process.stdout.write(String(process.env.CLAUDE_CODE_SESSION_ID))'], { encoding: 'utf8', env: e }).stdout
   assert.equal(seen, 'undefined')
 })
@@ -484,13 +510,13 @@ test('type with pane process-info answering pane_not_found (DCTR_TEST_PROCINFO_G
 })
 
 test('the process-info gone fixture (DCTR_TEST_PROCINFO_GONE=1) really answers pane process-info with a pane_not_found code on stderr and exit 1, run without the launcher', () => {
-  const r = sp('bash', ['-c', `${bin}/herdr pane process-info --pane w1:p2 2>&1 1>/dev/null`], { encoding: 'utf8', env: { ...process.env, DCTR_TEST_PROCINFO_GONE: '1' } })
+  const r = sp('bash', ['-c', `${shq(path.join(bin, 'herdr'))} pane process-info --pane w1:p2 2>&1 1>/dev/null`], { encoding: 'utf8', env: { ...scrub(), DCTR_TEST_PROCINFO_GONE: '1' } })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /pane_not_found/)
 })
 
 // Only the tripwire's stderr: `2>&1 1>/dev/null` proves the stream as well as the payload.
-const errOnly = (gone) => sp('bash', ['-c', `${bin}/herdr pane get x 2>&1 1>/dev/null || true`], { encoding: 'utf8', env: { ...process.env, DCTR_TEST_PANE_GONE: gone } }).stdout
+const errOnly = (gone) => sp('bash', ['-c', `${shq(path.join(bin, 'herdr'))} pane get x 2>&1 1>/dev/null || true`], { encoding: 'utf8', env: { ...scrub(), DCTR_TEST_PANE_GONE: gone } }).stdout
 
 test('the gone fixture (DCTR_TEST_PANE_GONE=1) really answers pane get with a pane_not_found code on stderr', () => {
   assert.match(errOnly('1'), /pane_not_found/)
@@ -598,7 +624,7 @@ test('dctr-pane.mjs with no arguments through a symlink to the hooks directory: 
 // ---------------------------------------------------------------- both hosts, over the fake host (issue #111, phase B)
 
 const fakeBin = path.join(tmp, 'fakebin'); fs.mkdirSync(fakeBin)
-for (const name of ['herdr', 'herdr-app', 'hc']) fs.writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nexec node ${JSON.stringify(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`, { mode: 0o755 })
+for (const name of ['herdr', 'herdr-app', 'hc']) fs.writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nexec node ${shq(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`, { mode: 0o755 })
 // script(1) in either argument shape, so the recorder does not depend on this host's own with no terminal on its stdin.
 fs.writeFileSync(path.join(fakeBin, 'script'), '#!/bin/sh\nif [ "$2" = -F ]; then f=$3; shift 3; "$@" >> "$f" 2>&1; else sh -c "$4" >> "$5" 2>&1; fi\n', { mode: 0o755 })
 // A PATH carrying every command the rows need except python3.
@@ -630,7 +656,7 @@ const fresh = (h, stacked = 0, extra = {}) => {
   fs.writeFileSync(W.calls, '')
   for (const x of xs) plant(x.pane, { ...TAG[h], tee: `/t/${x.pane}.log` })
 }
-const marker = (paneId) => { try { return JSON.parse(fs.readFileSync(path.join(W.md, `${paneId.replace(':', '_')}.json`), 'utf8')) } catch { return null } }
+const marker = (paneId) => { const t = readOr(path.join(W.md, `${paneId.replace(':', '_')}.json`), null); return t === null ? null : JSON.parse(t) }
 const model = () => JSON.parse(fs.readFileSync(W.state, 'utf8'))
 const allTabs = () => model().spaces.flatMap((x) => x.tabs)
 const panes = (tab) => allTabs().find((t) => t.id === tab)?.panes ?? []
@@ -641,21 +667,22 @@ const creates = () => count(CREATE[W.h].split) + count(CREATE[W.h].tab)
 // assertion, a failed spawn still throws. Without it, sp's 60-second limit throws as everywhere else.
 const OPEN_BOUND_MS = 20000
 const go = (args, { fail = {}, ...env } = {}, bound) => {
-  const e = { ...process.env, PATH: `${fakeBin}:${process.env.PATH}`, ...ENV[W.h], TMPDIR: W.dir, CLAUDE_CODE_SESSION_ID: 'both', DCTR_VIEW_REQUEST_DIR: '',
+  const e = { ...scrub(), PATH: `${fakeBin}:${process.env.PATH}`, ...ENV[W.h], TMPDIR: W.dir, CLAUDE_CODE_SESSION_ID: 'both', DCTR_VIEW_REQUEST_DIR: '',
     DCTR_FAKE_STATE: W.state, DCTR_FAKE_CALLS: W.calls, DCTR_FAKE_OWNER: String(process.pid), DCTR_FAKE_FAIL: JSON.stringify(fail), DCTR_FAKE_TEE: W.tee, DCTR_FAKE_FAIL_IN_PANE: '{}', ...env }
   for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k]
   if (bound) {
     const r = spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', cwd: tmp, env: e, ...LIMIT, timeout: bound })
     const timedOut = r.error?.code === 'ETIMEDOUT'
     if (r.error && !timedOut) throw r.error
+    if (r.status === null && !timedOut) throw new Error(`the launcher died on ${r.signal}`)
     return { code: r.status, out: r.stdout, err: r.stderr, timedOut }
   }
   const r = sp(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', cwd: tmp, env: e }, 60000)
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
-const readState_ = () => { try { return JSON.parse(fs.readFileSync(`${W.tee}.state.json`, 'utf8')) } catch { return null } }
+const readState_ = () => { const t = readOr(`${W.tee}.state.json`, null); return t === null ? null : JSON.parse(t) }
 const putState = (o) => fs.writeFileSync(`${W.tee}.state.json`, JSON.stringify(o))
-const teeText = () => { try { return fs.readFileSync(W.tee, 'utf8') } catch { return null } }
+const teeText = () => readOr(W.tee, null)
 const OLD = 'the last session, which nothing may lose\n'
 /** A session already open in P2, profiled and the agent's, with nothing unread. */
 const ready = (over = {}) => {
@@ -663,9 +690,9 @@ const ready = (over = {}) => {
   putState({ paneId: 'P2', tee: W.tee, label: 'r', owner: 'agent', cursor: 7, profile: 'x'.repeat(120), ...(W.h === 'hc' ? { ...TAG.hc, terminal: 't2', recorder: 'script r' } : {}), ...over })
   if (W.h === 'hc') { const m = model(); m.spaces[0].tabs[1].panes[0].argv = ['sh', '-c', 'script r']; fs.writeFileSync(W.state, JSON.stringify(m)) }
 }
-const typedInto = () => (W.h === 'hc' ? (() => { try { return fs.readFileSync(`${W.state}.t2.typed`, 'utf8') } catch { return null } })() : callsOf().find((c) => c.args[1] === 'send-text')?.args[3] ?? null)
+const typedInto = () => (W.h === 'hc' ? readOr(`${W.state}.t2.typed`, null) : callsOf().find((c) => c.args[1] === 'send-text')?.args[3] ?? null)
 const reap = () => { for (const x of allTabs().flatMap((t) => t.panes)) if (x.pid) try { process.kill(-x.pid, 'SIGKILL') } catch { /* gone */ } }
-const raw = (b, a, fail = {}) => sp(path.join(fakeBin, b), a, { encoding: 'utf8', env: { ...process.env, DCTR_FAKE_STATE: W.state, DCTR_FAKE_CALLS: W.calls, DCTR_FAKE_FAIL: JSON.stringify(fail) } })
+const raw = (b, a, fail = {}) => sp(path.join(fakeBin, b), a, { encoding: 'utf8', env: { ...scrub(), DCTR_FAKE_STATE: W.state, DCTR_FAKE_CALLS: W.calls, DCTR_FAKE_FAIL: JSON.stringify(fail) } })
 const CONNECT = 'echo "it\'s a banner"; sleep 60'
 // Each r in rs exits 1 with stderr matching re.
 const allRefuse = (rs, re) => { for (const r of rs) { assert.equal(r.code, 1, r.err); assert.match(r.err, re) } }
@@ -679,7 +706,7 @@ const TABLE = [
       return go(['open', "r'1", W.tee, CONNECT])
     },
     ok(r, h) {
-      const x = panes('T1')[1], m = marker(x?.pane), s = readState_()
+      const x = panes('T1')[1], m = x ? marker(x.pane) : null, s = readState_()
       const shown = h === 'hc' ? fs.readFileSync(`${W.state}.${x?.pane}.out`, 'utf8').split('\n')[0] === "r'1" : x?.name === "r'1"
       assert.equal(r.code, 0, r.err)
       assert.equal(x?.split, 'right')
@@ -709,7 +736,7 @@ const TABLE = [
       return { five, down, six }
     },
     ok: ({ five, down, six }) => {
-      const tab = allTabs().find((t) => t.name === 'seven'), m = marker(tab?.panes[0].pane)
+      const tab = allTabs().find((t) => t.name === 'seven'), m = tab ? marker(tab.panes[0].pane) : null
       assert.equal(five.code, 0, five.err)
       assert.deepStrictEqual(down, ['down'])
       assert.equal(six.code, 0, six.err)
@@ -720,7 +747,7 @@ const TABLE = [
       assert.equal(readState_().recorder, tab.panes[0].argv?.[2])
       assert.equal(model().focus.pane, 'P1')
     } },
-  { row: 'a contained session, and a shell with no session id, refuse every host subcommand with no host call at all',
+  { row: 'a contained session refuses open, type and enter, and a shell with no session id refuses open, with no host call at all',
     run() {
       ready()
       const c = [['open', 'x', path.join(W.dir, 'c.log'), CONNECT], ['type', W.tee, 'x'], ['enter', W.tee]].map((a) => go(a, { DCTR_VIEW_REQUEST_DIR: W.dir }))
@@ -757,7 +784,7 @@ const TABLE = [
       if (h === 'hc') for (const r of [a, b]) { assert.match(r.err, /may exist all the same/); assert.match(r.err, /first line is "x"/) }
       else assert.match(a.err, /nothing was opened/)
     } },
-  { row: 'a tab made whose pane cannot be named is reported as on screen and recorded nowhere, and no state is written',
+  { row: 'on herdr-core a tab made whose pane cannot be named is reported as on screen and recorded nowhere, and no state is written; the herdr TUI, whose reply names the pane, opens it',
     // herdr-core only: the TUI's reply names its root pane. The TUI half runs the same open with no fault.
     run(h) { fresh(h, SIDE_CAP, h === 'hc' ? { lsJunk: [{ nopane: `P${1000 * (n + 1) + 2}` }] } : {}); return go(['open', 'x', W.tee, CONNECT]) },
     ok: (r, h) => {
@@ -846,7 +873,7 @@ const TABLE = [
       assert.equal(e.code, 0, e.err)
       if (h === 'hc') { assert.equal(then, `${text}\r`); assert.equal(count('hc attach'), 2) } else assert.equal(after, 1)
     } },
-  { row: 'type and enter refuse on unread output, the user\'s pane, no profile, a control character, an exited recorder and a lookup that failed, with nothing sent',
+  { row: 'type and enter refuse on unread output, the user\'s pane, no profile, an exited recorder and a recorder lookup that failed or answered nothing, and type on a control character, with nothing sent',
     run(h) {
       const each = (over, args = [['type', W.tee, 'x'], ['enter', W.tee]], o = {}) => { ready(over); return args.map((a) => go(a, o)) }
       const unread = each({ cursor: 0 }), user = each({ owner: 'user' }), bare_ = each({ profile: undefined }), cr = each({}, [['type', W.tee, 'a\rb']]), lost = each({}, undefined, { fail: { [READ_REC[h]]: 'transport' } }), blank = each({}, undefined, { fail: { [READ_REC[h]]: 'empty' } })
@@ -860,7 +887,7 @@ const TABLE = [
       assert.equal(count(TYPE[W.h]), 0)
       assert.equal(count(ENTER[W.h]), 0)
     } },
-  { row: 'a write whose call failed is reported as maybe sent, is sent once, and leaves the state as it was; only an attach that never happened says nothing was typed',
+  { row: 'a type or enter whose call failed is refused, its call made once, and leaves the state as it was: one failing after its attach (herdr-core) or failing at all (the herdr TUI) says it may have been typed or sent, and one whose attach failed outright on herdr-core says nothing was typed or sent',
     run(h) {
       ready(); const before = fs.readFileSync(`${W.tee}.state.json`, 'utf8')
       const never = go(['type', W.tee, 'x'], { fail: { [TYPE[h]]: 'transport' } }), one = count(TYPE[h])
@@ -882,7 +909,7 @@ const TABLE = [
       assert.equal(keys, three + 1)
       assert.ok(same)
     } },
-  { row: 'output that arrives while the text is being attached is never typed over: nothing is typed, the state is as it was, the next read shows it, and a quiet session is typed into; a transcript that vanishes refuses',
+  { row: 'on herdr-core output that arrives while the text is being attached is never typed over: nothing is typed, the state is as it was, the next read shows it, and a quiet session is typed into; a transcript that vanishes refuses; the herdr TUI, which types in one call, types each',
     // The TUI types in one call, with nothing to attach: its half is the same writes with no fault.
     run(h) {
       ready(); const before = fs.readFileSync(`${W.tee}.state.json`, 'utf8')
@@ -967,7 +994,7 @@ const TABLE = [
         assert.ok(!r.kept)
       }
     } },
-  { row: 'a split answered with no pane id is reported as made and recorded nowhere, naming no tab that was never made',
+  { row: 'a split answered with no pane id is refused, recorded nowhere and names no tab that was never made: the herdr TUI reports it made, herdr-core says it may exist',
     run(h) { return go(['open', 'x', W.tee, CONNECT], { fail: { [CREATE[h].split]: 'noid' } }) },
     ok: (r, h) => {
       assert.equal(r.code, 1, r.err)
@@ -1007,7 +1034,7 @@ const TABLE = [
     },
     ok: (r, h) => {
       assert.ok(!r.out.includes('last session'), r.out)
-      assert.ok(marker(panes('T1')[1]?.pane))
+      assert.ok(panes('T1')[1] && marker(panes('T1')[1].pane))
       if (h === 'hc') {
         assert.equal(r.code, 1, r.err)
         assert.match(r.err, /its recorder has not started/)
@@ -1019,7 +1046,7 @@ const TABLE = [
         assert.equal(teeText(), '')
       }
     } },
-  { row: 'open into a tab whose foreground names the recorder late returns once it does, so a type straight after goes through; the herdr TUI looks up no recorder at open',
+  { row: 'open into a tab whose foreground names the recorder late returns once it does, and own, read, profile and type after it each exit 0; the herdr TUI looks up no recorder at open',
     run(h) {
       const lag = ['none', 'shell', 'shell']
       fresh(h, SIDE_CAP, h === 'hc' ? { lag } : {})
@@ -1084,7 +1111,7 @@ for (const t of TABLE) {
 
 // The python3 row's and the last rows' fixtures, and the fake's own answers the rows stand on, with no launcher.
 test('the no-python3 PATH (the fake bin and the bare bin) really has no python3: its spawn fails ENOENT', () => {
-  const r = spawnSync('python3', ['-V'], { env: { ...process.env, PATH: `${fakeBin}:${bare}` }, timeout: 30000, killSignal: 'SIGKILL' })
+  const r = spawnSync('python3', ['-V'], { env: { ...scrub(), PATH: `${fakeBin}:${bare}` }, timeout: 30000, killSignal: 'SIGKILL' })
   assert.equal(r.error?.code, 'ENOENT')
 })
 
@@ -1112,7 +1139,7 @@ test("the fake's hc get t2 foreground with lag ['none', 'shell'] over sh -c 'scr
 
 test("emptying a transcript with sh's ': >' really moves its modification time and leaves 0 bytes", () => {
   const order = fs.mkdtempSync(path.join(tmp, 'emptied-')), f = path.join(order, 't'); fs.writeFileSync(f, OLD)
-  const ino = fs.statSync(f, { bigint: true }).mtimeNs; sp('sh', ['-c', `: > '${f}'`])
-  assert.notEqual(fs.statSync(f, { bigint: true }).mtimeNs, ino)
+  const mtime = fs.statSync(f, { bigint: true }).mtimeNs; sp('sh', ['-c', ': > "$1"', 'sh', f])
+  assert.notEqual(fs.statSync(f, { bigint: true }).mtimeNs, mtime)
   assert.equal(fs.statSync(f).size, 0)
 })
