@@ -418,11 +418,12 @@ for (const [h, want] of CANONICAL) {
 // counted). A refused request (405, 404, 421, 401) must add none, and an accepted one exactly one.
 const shimBin = path.join(tmp, 'shim-bin'), log = path.join(tmp, 'herdr-shim-calls')
 fs.mkdirSync(shimBin); fs.mkdirSync(log)
-// The lock directory makes the count and the write one step, so overlapping calls never share a name.
-fs.writeFileSync(path.join(shimBin, 'herdr'), `#!/bin/sh\nuntil mkdir ${sq(log + '.lock')} 2>/dev/null; do sleep 0.01; done\nn=$(ls ${sq(log)} | wc -l | tr -d ' '); for a in "$@"; do printf '%s:%s|' "\${#a}" "$a"; done > ${sq(log)}/$(printf %06d "$n")\nrmdir ${sq(log + '.lock')}\necho '{"result":{"snapshot":{"panes":[]}}}'\n`)
+// Each file is named by the count of files before it and the shim's pid: sequential calls sort in call order, and
+// overlapping calls, which can read the same count, never share a name, since no two live shims share a pid.
+fs.writeFileSync(path.join(shimBin, 'herdr'), `#!/bin/sh\nn=$(ls ${sq(log)} | wc -l | tr -d ' '); for a in "$@"; do printf '%s:%s|' "\${#a}" "$a"; done > ${sq(log)}/$(printf %06d "$n").$$\necho '{"result":{"snapshot":{"panes":[]}}}'\n`)
 fs.chmodSync(path.join(shimBin, 'herdr'), 0o755)
 const inHerdr = { HERDR_ENV: '1', PATH: `${shimBin}:${env.PATH}` }
-// One file per call, named by its order, holding each argument as its length, a colon, the argument and |.
+// One file per call, sequential calls sorted by name into call order, holding each argument as its length, a colon, the argument and |.
 const logLines = () => fs.readdirSync(log).sort().map((f) => fs.readFileSync(path.join(log, f), 'utf8'))
 const calls = () => logLines().length
 test('reader fixture, without the server: the herdr shim run alone writes one file per call, each argument as its length, a colon, the argument and | (3:api|8:snapshot| for api snapshot; one entry for an argument holding a newline and one, empty, for no argument), and answers result.snapshot.panes as an empty list', () => {
