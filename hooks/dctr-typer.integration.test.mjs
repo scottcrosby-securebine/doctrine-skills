@@ -95,7 +95,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
   // Past the bound: a failed read, and the stop file, which ends the wait on another claim too.
   if (st.gets > st.bound) {
     save(); fs.mkdirSync(require('path').dirname(st.stopFile), { recursive: true }); fs.writeFileSync(st.stopFile, '')
-    fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify({ args, bound: true }) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1)
+    fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify({ args }) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1)
   }
   if (st.appendAt && st.gets === st.appendAt.n) fs.appendFileSync(st.appendAt.file, st.appendAt.line + '\\n')
   if (st.removeAt && st.gets === st.removeAt.n) { fs.rmSync(st.removeAt.file, { force: true }); logged.removed = true }
@@ -1054,7 +1054,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
   console.log(JSON.stringify({ result: { pane: { pane_id: args[2], agent_status: st.status || 'done', focused: st.gets <= (st.focusedGets || 0), ...(session ? { agent_session: { value: session } } : {}) } } }))
 } else if (args[0] === 'pane' && args[1] === 'read') {
   if (st.readFails) { process.stderr.write('{"error":{"code":"server_error"}}\\n'); process.exit(1) }
-  if ((st.gets || 0) > st.bound) failed()
+  if (st.gets > st.bound) failed()
   // readSeq: what the first reads return, one each, whatever the stage; blankReads: what the first reads after a /clear
   // that took return, one each, before the new chat's composer is drawn; blankStays: what every read after it returns
   // until the resume line.
