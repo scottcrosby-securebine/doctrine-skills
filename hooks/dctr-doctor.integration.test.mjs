@@ -158,8 +158,9 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     fs.writeFileSync(path.join(stub, 'tag'), tag)
     fs.writeFileSync(path.join(bin, 'herdr'), herdrScript.replace('\n', `\nSTUB_DIR='${stub}' STUB_SAVE=${save ? 1 : ''} STUB_ORPHAN=${orphan ? 1 : ''} STUB_TREE=${versionSleep ? '' : 1} STUB_TAG=${tag}\n`), { mode: 0o755 })
     // versionSleep: the stub claude marks that --version started, then holds its answer until the test has signalled the
-    // doctor and written the release file, or for at most versionSleep times ten tenths of a second.
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; i=0; while [ ! -f '${stub}/release' ] && [ $i -lt ${versionSleep * 10} ]; do sleep 0.1; i=$((i+1)); done; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
+    // doctor and written the release file, or for at most versionSleep times ten tenths of a second, then marks that it
+    // answered.
+    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; i=0; while [ ! -f '${stub}/release' ] && [ $i -lt ${versionSleep * 10} ]; do sleep 0.1; i=$((i+1)); done; : > '${stub}/answered'; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
     fs.writeFileSync(path.join(base, 'home', '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'stub', expiresAt: Date.now() + 864e5 } }))
     // A Codex host: a stub codex that answers --version, an API-key login with no token to expire or refresh, and this
     // suite's node, which the doctor runs the Codex install with.
@@ -185,7 +186,7 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     // A versionSleep run is signalled while the stub holds --version; window records what was there at that moment.
     const started = signal && Boolean(await waitFor(() => (versionSleep ? fs.existsSync(path.join(stub, 'versioning')) :
       fs.existsSync(path.join(stub, 'server.pid')) && /pane run/.test(fs.readFileSync(path.join(stub, 'calls'), 'utf8'))), 60000))
-    const window = versionSleep && started ? { roots: fs.readdirSync(tmp).filter((d) => d.startsWith('dctr-doctor-')).length, server: fs.existsSync(path.join(stub, 'server.pid')) } : null
+    const window = versionSleep && started ? { roots: fs.readdirSync(tmp).filter((d) => d.startsWith('dctr-doctor-')).length, server: fs.existsSync(path.join(stub, 'server.pid')), answered: fs.existsSync(path.join(stub, 'answered')) } : null
     // Read before the signal, and before the orphan and tree readings below, which need their setsid and exec done: whether ps shows each pid the stub recorded running one of this run's stub commands.
     // An orphan still between perl and its exec of sleep reads as not owned, so the reading waits for every pid to settle.
     const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag))
@@ -474,6 +475,6 @@ test('RUNS.version, the doctor interrupted with SIGINT while the stub claude ans
   assert.deepEqual(r.roots, [], show(r))
   assert.deepEqual(r.procs, [], show(r))
 })
-test('fixture proof: RUNS.version was signalled with one scratch dir made and the stub server not yet started', () => {
-  assert.deepEqual(ints.version.window, { roots: 1, server: false })
+test('fixture proof: RUNS.version was signalled with one scratch dir made, the stub server not yet started and the stub claude not yet answered --version', () => {
+  assert.deepEqual(ints.version.window, { roots: 1, server: false, answered: false })
 })
