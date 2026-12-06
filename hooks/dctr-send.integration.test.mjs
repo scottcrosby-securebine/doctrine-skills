@@ -1,12 +1,12 @@
 // node:test suite driving hooks/dctr-send.mjs, the sender (E15 Messages), end to end as the process its callers run:
-// send, report, wake and wake-all on fixture runs. A fixture is an orchestrator repo whose project file names the
+// send, report, wake and wake-all on fixture runs. fixture() builds an orchestrator repo whose project file names the
 // Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
 // PATH shim that logs each call (among its fields argv and DCTR_CALLER, and on a pane read of a fixture that sets
 // listDir the claims it can see) as it answers it, except a typing call
-// made under a reply delay (runDelayMs), which it logs before the delay; a call killed before its line is written
+// other than /exit and the --resume line made under a reply delay (runDelayMs), which it logs before the delay; a call killed before its line is written
 // leaves none. The shim plays the lane's pane, changing on a
 // given pane read what that read reports or a file it appends to, and taking a given time over each read where a case
-// asks. Each defect case (a warned session, another claim, a claim or claim directory that cannot be read, a failed or
+// asks. A test may then take a piece away as its case: the lane's .git, lane.log, or the kickoff chain. Each defect case (a warned session, another claim, a claim or claim directory that cannot be read, a failed or
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
 // its known-good twin, and a sender that types nothing fails the twins that assert typing. TMPDIR is each fixture's own directory, so
 // the claims and restore files live there. The tests whose titles start "clause 3" prove, without running the sender,
@@ -17,12 +17,12 @@
 // whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
 // 30 s or 60 s and then resolves with code null and killed true: a test asserting an exit code of 0 or 1 then fails,
-// and the exit-code assertion of a test asserting only a non-zero code (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b)
-// accepts it, so whether such a test fails on a kill rests on its other assertions; a
+// and an assertion that a refused run's code is only non-zero (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b) accepts it,
+// so whether such a test fails on that run's kill rests on its other assertions; a
 // failed spawn rejects. Every other child this file spawns itself has a timeout. Through sp a timeout or failed spawn
 // throws; gitOf, which the clause 3l proofs run, returns spawnSync's result instead, so a gitOf call that times out
-// fails the next assertion on its result (that it ran without error, or its status or output), and a "times out"
-// row asserts ETIMEDOUT; git absent
+// fails the next assertion on its result that reads its error or status, while one reading only its output passes
+// if git printed that output before the kill; a "times out" row asserts ETIMEDOUT; git absent
 // from PATH is asserted as ENOENT, and the 1.5 s git shim probe asserts its own timeout. The git
 // that handoffLanded runs in this process is bounded only where a test passes it timeoutMs, and the shims' own
 // children are not bounded. Files go under a temp directory this file makes and removes. Every module-scope table, emptied, trips a
@@ -121,7 +121,7 @@ const write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, stdio: 'ignore', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' }, ...LIMIT })
 const kickoff = (h) => `# memory\n\n## Next Session Kickoff\n\nhandoff: ${h} | state: open\n`
 /** Run fn with TMPDIR set to the fixture's, as the sender's own process has it. */
-const at = (fx, fn) => { const was = process.env.TMPDIR; process.env.TMPDIR = fx.T; try { return fn() } finally { process.env.TMPDIR = was } }
+const at = (fx, fn) => { const was = process.env.TMPDIR; process.env.TMPDIR = fx.T; try { return fn() } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was } }
 
 let n = 0
 function fixture({ status = 'idle', session = 'S', laneRecord = '- State: Open\n', laneLog, shim = {} } = {}) {
@@ -502,7 +502,7 @@ test('clause 2p: a wake reads again before each line: the pane reporting another
   }
 })
 
-test('clause 2q: a wake whose every pane read takes 6 s exits 0 no sooner than 9.5 s and by 10.8 s, typing nothing, its reads bounded by the time left (SS5)', async () => {
+test('clause 2q: a wake whose shim takes 6 s over every pane read exits 0 no sooner than 9.5 s and by 10.8 s, typing nothing, its reads bounded by the time left (SS5)', async () => {
   const r = await sender(slowShim, ['wake', 'a'])
   assert.equal(r.code, 0, show(slowShim, r))
   assert.ok(r.took >= 9500, `${r.took} ms`)
@@ -521,7 +521,7 @@ test('clause 2r: a handed-off pane busy until 8 s after the test sets it, just b
   assert.deepEqual(typed(late), THREE, `${r.took} ms`)
 })
 
-test('clause 2t: a wake on a handed-off pane whose every git call takes 15 s exits 0 by 10.8 s and types no /clear, its git calls bounded by the time left (SC3)', async () => {
+test('clause 2t: a wake on a handed-off pane whose git shim takes 15 s over every call exits 0 by 10.8 s and types no /clear, its git calls bounded by the time left (SC3)', async () => {
   const r = await sender(slowGit, ['wake', 'a'], { env: { PATH: `${slowGit.bin}:${slowGitBin}:${process.env.PATH}` } })
   assert.equal(r.code, 0, show(slowGit, r))
   assert.ok(r.took <= 10800, `${r.took} ms`)
@@ -875,7 +875,7 @@ test('clause 2y2: the nudge of a later wake on that busy fixture, now idle, remo
   assert.deepEqual(pendingOf(pFail), [])
 })
 
-test('clause 2y3: a marker another send writes after this send listed its markers, while its nudge is typed, survives that nudge, and this send\'s own marker does not; exit 0, the nudge typed once, one held file (E15-D254)', async () => {
+test('clause 2y3: a marker the typing shim writes after this send listed its markers, while its nudge is typed, as a later send would, survives that nudge, and this send\'s own marker does not; exit 0, the nudge typed once, one held file (E15-D254)', async () => {
   // A second send's marker written while the first send's nudge is being typed: the shim writes it on that typing call,
   // after the first send listed its markers.
   const pRace = fixture()
@@ -1031,7 +1031,7 @@ test('clause 2x5c: a pane whose agent session is an empty string, or null, has n
 const retries = wakeFx({ p: { failGets: 4 }, q: {}, r: { empty: true } }, { limits: [`${L(1)} p account 2026-11-09T12:00:00Z`, `${L(2)} q account 2026-11-09T12:00:00Z`, `${L(3)} r account 2026-11-09T12:00:00Z`] })
 at(retries, () => write(path.join(autoCycleDir(), `other.${paneToken(retries.pane.q)}.claim`), JSON.stringify({ pid: process.pid, pane: retries.pane.q })))
 let rRetry1, rRetry2
-test('clause 2x6: retries, each every interval and naming its reading (failed, empty): p, whose read fails four times, is woken once with its restart and nudge after four retry p failed lines; q (another claim) and r ({}) each get exactly one unwoken line after the window, nothing typed, and no pane read or typing call reaches them after it, in that run or a second one; r\'s retry names empty and q has at most 13 retries (E15-D233)', async () => {
+test('clause 2x6: retries, each naming its reading (failed, empty): p, whose read fails four times, is woken once with its restart and nudge after four retry p failed lines; q (another claim) and r ({}) each get exactly one unwoken line after the window, nothing typed, and no pane read or typing call reaches them after it, in that run or a second one; r\'s retry names empty and q has at most 13 retries (E15-D233)', async () => {
   const retryEnv = { env: { DCTR_WAKEALL_RETRY_MS: '100', DCTR_WAKEALL_WINDOW_MS: '1000' } }
   rRetry1 = await wakeAll(retries, retryEnv); rRetry2 = await wakeAll(retries, retryEnv)
   const unwokenAt = (r) => Date.parse(evLines(retries).find((l) => l.split(' ')[1] === 'unwoken' && l.split(' ')[2] === r)?.split(' ')[0] ?? 'x')
@@ -1125,7 +1125,7 @@ test('clause 2x11: a second wake-all while the first holds wake-all.lock inside 
   assert.equal(fs.existsSync(path.join(locked.run, 'wake-all.lock')), false)
 })
 
-test('clause 2x16: a wake-all whose lock stops naming it after its pane read types nothing, says so and exits non-zero, the lock still holding the line written onto it (WB30)', async () => {
+test('clause 2x16: a wake-all whose lock stops naming it during its first pane read types nothing, says so and exits non-zero, the lock still holding the line written onto it (WB30)', async () => {
   // WB30: the shim's first pane read writes a line onto the lock, so it no longer reads as this wake-all's.
   const stolen = wakeFx({ a: {} }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`] })
   setShim(stolen, { onFirstRead: { file: path.join(stolen.run, 'wake-all.lock'), line: 'taken' } })
