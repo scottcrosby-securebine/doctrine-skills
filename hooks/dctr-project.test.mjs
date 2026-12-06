@@ -12,18 +12,23 @@
 // wrappers), the port asserts doesNotThrow at that call alone, the fixture's model built outside it, because not
 // throwing was part of that clause; the history walk's try also held the step's edits and the model's build, so there all
 // three sit inside it.
-// The calls whose throw that selftest caught and ignored, the second evaluations its clause messages made (boardRows of
-// the two-lane board, readCodex on the healthy state dir, trackedRoot on the relative, absolute and no-Tracks models),
-// are made the same way. Every other unit call is bare, so a crash stays a crash. Where that selftest asserted several things on
-// one call's result (parseDoc of the known-good project, readRecords over the records fixture, boardRows of the
-// two-lane board, statusLines in T-status 1 to 5 and 7), the tests share that one result, made by the first of them to
-// run, and read it at the point the selftest did. Where that selftest compared JSON.stringify of a value, the port
-// keeps that comparison beside its deep one. Fixture proofs ("[3: ...]") read the fixture text or the disk and call
-// no export; one that runs after a unit call on its tree reads the disk through afterRun, so an error there fails an
+// The calls whose throw that selftest caught and ignored, and the second evaluations its clause messages made (boardRows
+// of each board fixture, boardText of the piped input, readCodex on the healthy and the three broken state dirs,
+// memberRecords on its two models, trackedRoot on the relative, absolute and no-Tracks models, and formatFinding over
+// each finding list it printed), are made as it made them, before the assertion its clause made: a throw it caught is
+// caught and ignored, and one it did not catch is not. Every other unit call is bare, so a crash stays a crash. A
+// per-rule fixture whose edits cannot apply fails the selftest's "<case> — fixture builds" assertion. Where that
+// selftest asserted several things on one call's result (parseDoc of the known-good project, readRecords over the
+// records fixture, boardRows of the two-lane board, statusLines in T-status 1 to 5 and 7), the tests share that one
+// result, made by the first of them to run, and read it at the point the selftest did. Where that selftest compared
+// JSON.stringify of a value, the port keeps that comparison beside its deep one. Fixture proofs ("[3: ...]") read the
+// fixture text or the disk and call no export; a per-rule, sweep or known-good fixture's proof also holds every file its
+// edits do not name to its base, and a history step's proof every file the step does not edit to the files before it.
+// A proof that runs after a unit call on its tree reads the disk through afterRun, so an error there fails an
 // assertion, while a read before any unit call stays bare. Where that selftest guarded a result before reading into it
-// (?., ?? [], x &&), the port asserts the result is there, or reads boardRows' as no rows, so a missing result fails an
-// assertion. Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it
-// asserts.
+// (?., ?? [], x &&), the port asserts the result is there, or reads boardRows' as no rows, and asserts readRecords'
+// open and unknown lists are lists before reading into them, so a missing result fails an assertion. Every module-scope
+// table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand termHost its HC_TERMINAL_ID; kept from the selftest's hygiene.
 delete process.env.HC_TERMINAL_ID
@@ -269,6 +274,15 @@ const mutate = (edits, base = GOOD) => {
   }
   return files
 }
+/** The selftest's clause message printed each finding of a list through formatFinding before the clause read it: the same
+ *  calls, their text unread, made only on a list (where the selftest's would have thrown, the assertion after fails). */
+const printed = (found) => { if (Array.isArray(found)) found.map(formatFinding) }
+/** A fixture proof's frame: the fixture holds its base's paths and no other, and every file its edits do not name is the
+ *  base's, byte for byte, so the defect a proof reads in the named files sits on the base it names. */
+const restIsBase = (files, base, named) => {
+  assert.deepStrictEqual(Object.keys(files).sort(), Object.keys(base).sort(), 'the fixture holds other paths than its base')
+  for (const k of Object.keys(base)) if (!named.includes(k)) assert.ok(files[k] === base[k], `${k} is not its base's`)
+}
 
 // ---------------------------------------------------------------- parseDoc (T-parse)
 
@@ -446,16 +460,20 @@ const GFM_ROWS = mutate([[PROJECT_PATH, '| E1 | Export | docs/epics/E1.md |', 'E
   [PROJECT_PATH, '| #12 | member E1 |', '  #12 | member E1 |']])
 const KNOWN_GOOD = [
   ['an item removed by a done-means-change ruling after a return that named it', REMOVED,
-    (f) => !/^### D2$/m.test(f[E1]) && /^- D2: FAIL/m.test(f[E1]) && /Kind: done-means-change\nItems: D2$/m.test(f[E1]) && f[E1].indexOf('- D2: FAIL') < f[E1].indexOf('### E1-R2 ruling')],
+    (f) => !/^### D2$/m.test(f[E1]) && /^- D2: FAIL/m.test(f[E1]) && /Kind: done-means-change\nItems: D2$/m.test(f[E1]) && f[E1].indexOf('- D2: FAIL') < f[E1].indexOf('### E1-R2 ruling'), EXAMPLE, [E1]],
   ['an item split by a done-means-change ruling after a return that named it', SPLIT,
-    (f) => !/^### D1$/m.test(f[E1]) && /^### D1a$/m.test(f[E1]) && /^### D1b$/m.test(f[E1]) && f[E1].indexOf('- D1: PASS') < f[E1].indexOf('### E1-R2 ruling') && /Items: D1, D1a, D1b$/m.test(f[E1])],
-  ['a return recorded after that split, on the baseline written before it, naming the retired ID', lateReturn('E1-R1'), lateReturnShape('E1-R1')],
+    (f) => !/^### D1$/m.test(f[E1]) && /^### D1a$/m.test(f[E1]) && /^### D1b$/m.test(f[E1]) && f[E1].indexOf('- D1: PASS') < f[E1].indexOf('### E1-R2 ruling') && /Items: D1, D1a, D1b$/m.test(f[E1]), EXAMPLE, [E1],
+    // EXAMPLE's epic, split, with no return after E1-X2.
+    (f) => f[E1].startsWith('# Epic E1: CSV export\n') && !/^### E1-X3 /m.test(f[E1]) && /^### E1-X2 return/m.test(f[E1])],
+  ['a return recorded after that split, on the baseline written before it, naming the retired ID', lateReturn('E1-R1'), lateReturnShape('E1-R1'), EXAMPLE, [E1]],
   ['a Superseded satisfy epic\'s chain end reopened after the owner ruled it the satisfy epic', REOPENED_RULED,
-    (f) => /^- Coverage: satisfy E3; contribute E1$/m.test(f[PROJECT_PATH]) && /^State: Open$/m.test(f[E3]) && /^Item: D3$/m.test(f[E3]) && /^State: Superseded$/m.test(f['docs/epics/E2.md'])],
+    (f) => /^- Coverage: satisfy E3; contribute E1$/m.test(f[PROJECT_PATH]) && /^State: Open$/m.test(f[E3]) && /^Item: D3$/m.test(f[E3]) && /^State: Superseded$/m.test(f['docs/epics/E2.md']), GOOD, [PROJECT_PATH, E3],
+    // E2's supersede ruling names E3, so E3 is the chain end the owner ruled.
+    (f) => /^Kind: supersede\nSuccessor: E3$/m.test(f['docs/epics/E2.md'])],
   ['table rows with no leading or closing pipe and up to three leading spaces', GFM_ROWS,
-    (f) => /^E1 \| Export \| docs\/epics\/E1\.md$/m.test(f[PROJECT_PATH]) && /^ {3}\| E2 \| Import v1 \| docs\/epics\/E2\.md$/m.test(f[PROJECT_PATH]) && /^ {2}#12 \| member E1 \|$/m.test(f[PROJECT_PATH])],
+    (f) => /^E1 \| Export \| docs\/epics\/E1\.md$/m.test(f[PROJECT_PATH]) && /^ {3}\| E2 \| Import v1 \| docs\/epics\/E2\.md$/m.test(f[PROJECT_PATH]) && /^ {2}#12 \| member E1 \|$/m.test(f[PROJECT_PATH]), GOOD, [PROJECT_PATH]],
   ['a roster row whose Title cell carries an escaped pipe', mutate([[PROJECT_PATH, '| E1 | Export | docs/epics/E1.md |', '| E1 | Export \\| CSV | docs/epics/E1.md |']]),
-    (f) => f[PROJECT_PATH].includes('| E1 | Export \\| CSV | docs/epics/E1.md |')],
+    (f) => f[PROJECT_PATH].includes('| E1 | Export \\| CSV | docs/epics/E1.md |'), GOOD, [PROJECT_PATH]],
   // A `note` ruling after the counting return of a Done epic: legal, and it voids nothing. Written as
   // a `baseline` ruling the same decision would become the current baseline and stop that return
   // counting, which is the defect the Kind exists to prevent, so the epic staying Done with zero
@@ -465,10 +483,12 @@ const KNOWN_GOOD = [
   ['an obsolete return with no Combined check result line, under a counting one that has it', mutate([[E1,
     '### Y0 return, 2026-09-03T10:00:00Z\nBaseline: R1\nRevision: 000aaa\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n',
     '### Y0 return, 2026-09-03T10:00:00Z\nBaseline: R1\nRevision: 000aaa\nSeat: reviewer-b\n']]),
-    (f) => { const t = f[E1], y0 = t.slice(t.indexOf('### Y0 return'), t.indexOf('### R2 ruling')); return !/Combined check result:/.test(y0) && /^Certification target: def456$/m.test(t) && /Combined check result: PASS/.test(t.slice(t.indexOf('### Y1 return'))) }],
+    (f) => { const t = f[E1], y0 = t.slice(t.indexOf('### Y0 return'), t.indexOf('### R2 ruling')); return !/Combined check result:/.test(y0) && /^Certification target: def456$/m.test(t) && /Combined check result: PASS/.test(t.slice(t.indexOf('### Y1 return'))) }, GOOD, [E1]],
   ['an Open epic whose counting return records a FAILED combined check', mutate([[PROJECT_PATH, 'State: Done', 'State: Ruled'], [E1, 'State: Done', 'State: Open'],
     [E1, 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS,', 'Revision: def456\nSeat: reviewer-b\nCombined check result: FAIL,']]),
-    (f) => /^State: Open$/m.test(f[E1]) && /^State: Ruled$/m.test(f[PROJECT_PATH]) && /^Combined check result: FAIL, evidence: \S/m.test(f[E1])],
+    (f) => /^State: Open$/m.test(f[E1]) && /^State: Ruled$/m.test(f[PROJECT_PATH]) && /^Combined check result: FAIL, evidence: \S/m.test(f[E1]), GOOD, [PROJECT_PATH, E1],
+    // The project file is GOOD's but for its State line, Ruled.
+    (f) => /^State: Ruled$/m.test(f[PROJECT_PATH]) && f[PROJECT_PATH].replace(/^State: .*$/m, '') === GOOD[PROJECT_PATH].replace(/^State: .*$/m, '')],
   // Two more boundaries, each a SIBLING of one already pinned: the fixtures above varied one thing at
   // a time, so an implementation wrong in a neighbouring way passed them. Here a return stops counting
   // by REGRESSION alone, with its Baseline and Revision both still current, and a return that never
@@ -477,7 +497,9 @@ const KNOWN_GOOD = [
     [PROJECT_PATH, 'State: Done', 'State: Ruled'], [E1, 'State: Done', 'State: Open'],
     [E1, 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n'],
     [E1, 'Revision: def456\nSeat: reviewer-b\n- D1: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n- D1: PASS, evidence: tests/export.test.mjs:12\n\n### G9 regression, 2026-09-07T10:00:00Z\nItem: D1\nFound by: exit pass\n> seam broke\n']]),
-    (f) => { const t = f[E1], y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/Combined check result:/.test(y1) && /^Baseline: R2$/m.test(y1) && /^Revision: def456$/m.test(y1) && /^Certification target: def456$/m.test(t) && t.indexOf('### G9 regression') > t.indexOf('### Y1 return') }],
+    (f) => { const t = f[E1], y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/Combined check result:/.test(y1) && /^Baseline: R2$/m.test(y1) && /^Revision: def456$/m.test(y1) && /^Certification target: def456$/m.test(t) && t.indexOf('### G9 regression') > t.indexOf('### Y1 return') }, GOOD, [PROJECT_PATH, E1],
+    // The project file is GOOD's but for its State line, Ruled.
+    (f) => /^State: Ruled$/m.test(f[PROJECT_PATH]) && f[PROJECT_PATH].replace(/^State: .*$/m, '') === GOOD[PROJECT_PATH].replace(/^State: .*$/m, '')],
   // The FOURTH condition of `counts`, its `!target || target === 'none'` guard, isolated: an epic with
   // no `Certification target:` header at all and a return with no `Revision:` field. Without the guard
   // those two undefineds compare equal, the return counts, and its missing combined line is reported —
@@ -486,7 +508,7 @@ const KNOWN_GOOD = [
   ['a return whose epic has no certification target, with no Combined check result line', mutate([[
     'docs/epics/E2.md', 'State: Superseded\nCertification target: none\n', 'State: Superseded\n'],
     ['docs/epics/E2.md', '> replaced by v2\n', '> replaced by v2\n\n### R2 ruling, 2026-09-02T10:00:00Z\nKind: baseline\nItems: D2\nBy: owner\n> approved: the combined check is none.\n\n### Z9 return, 2026-09-03T10:00:00Z\nBaseline: R2\nSeat: reviewer-g\n- D2: PASS, evidence: tests/import.test.mjs:1\n']]),
-    (f) => { const t = f['docs/epics/E2.md'], z9 = t.slice(t.indexOf('### Z9 return')); return !/^Certification target:/m.test(t) && /^Baseline: R2$/m.test(z9) && !/^Revision:/m.test(z9) && !/Combined check result:/.test(z9) && /### R2 ruling[^\n]*\nKind: baseline/.test(t) }],
+    (f) => { const t = f['docs/epics/E2.md'], z9 = t.slice(t.indexOf('### Z9 return')); return !/^Certification target:/m.test(t) && /^Baseline: R2$/m.test(z9) && !/^Revision:/m.test(z9) && !/Combined check result:/.test(z9) && /### R2 ruling[^\n]*\nKind: baseline/.test(t) }, GOOD, ['docs/epics/E2.md']],
   // All four of `counts`'s conditions have a fixture isolating them, so no implementation dropping any
   // one of them passes this suite, and `T-counts` below catches a narrowing of any
   // other shape. This one: the Revision is the current target and no
@@ -498,7 +520,7 @@ const KNOWN_GOOD = [
       // R1 is NOT the current baseline, which is the whole property this fixture isolates: a later
       // done-means-change ruling stands after it, so `currentBaseline` is R2 and Y4's Baseline is stale.
       const stale = /### R2 ruling[^]*?Kind: done-means-change/.test(later) && later.indexOf('### R2 ruling') > later.indexOf('### R1 ruling')
-      return /^State: Done$/m.test(t) && /^Certification target: def456$/m.test(t) && /^Baseline: R1$/m.test(y4) && /^Revision: def456$/m.test(y4) && stale && !/Combined check result:/.test(y4) && !/ regression,/.test(t) }],
+      return /^State: Done$/m.test(t) && /^Certification target: def456$/m.test(t) && /^Baseline: R1$/m.test(y4) && /^Revision: def456$/m.test(y4) && stale && !/Combined check result:/.test(y4) && !/ regression,/.test(t) }, GOOD, [E1]],
   // The third way a return stops counting, isolated like the other two: its Baseline is still current
   // and no regression follows it, but a pass has opened on a NEWER revision. A skip condition missing
   // the revision test alone passes every other fixture here.
@@ -506,41 +528,53 @@ const KNOWN_GOOD = [
     [PROJECT_PATH, 'State: Done', 'State: Ruled'], [E1, 'State: Done', 'State: Open'],
     [E1, 'Certification target: def456', 'Certification target: 999zzz'],
     [E1, 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n']]),
-    (f) => { const t = f[E1], y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && /^Certification target: 999zzz$/m.test(t) && /^Baseline: R2$/m.test(y1) && /^Revision: def456$/m.test(y1) && !/Combined check result:/.test(y1) && !/ regression,/.test(t) }],
+    (f) => { const t = f[E1], y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && /^Certification target: 999zzz$/m.test(t) && /^Baseline: R2$/m.test(y1) && /^Revision: def456$/m.test(y1) && !/Combined check result:/.test(y1) && !/ regression,/.test(t) }, GOOD, [PROJECT_PATH, E1],
+    // The project file is GOOD's but for its State line, Ruled.
+    (f) => /^State: Ruled$/m.test(f[PROJECT_PATH]) && f[PROJECT_PATH].replace(/^State: .*$/m, '') === GOOD[PROJECT_PATH].replace(/^State: .*$/m, '')],
   ['a later return that does not count, carrying a FAILED combined check, under a Done epic', mutate([[E1,
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n',
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n\n### Y3 return, 2026-09-09T10:00:00Z\nBaseline: R1\nRevision: 000aaa\nSeat: reviewer-e\nCombined check result: FAIL, evidence: tests/seam.test.mjs:3\n- D1: PASS, evidence: tests/export.test.mjs:12\n']]),
-    (f) => { const t = f[E1]; return /^State: Done$/m.test(t) && t.indexOf('### Y3 return') > t.indexOf('### Y1 return') && /^Combined check result: FAIL/m.test(t) && /^Certification target: def456$/m.test(t) && /### Y3 return[\s\S]*?^Revision: 000aaa$/m.test(t) }],
+    (f) => { const t = f[E1]; return /^State: Done$/m.test(t) && t.indexOf('### Y3 return') > t.indexOf('### Y1 return') && /^Combined check result: FAIL/m.test(t) && /^Certification target: def456$/m.test(t) && /### Y3 return[\s\S]*?^Revision: 000aaa$/m.test(t) }, GOOD, [E1]],
   ['ordering clauses with and without a record path, and two phases after one predecessor', mutate([
     [E1, '- Coverage: p1: satisfy, p2: preserve', '- Coverage: p1: satisfy, p2: preserve, p3: preserve'],
     [E1, '- phase p1: docs/records/p1.md\n- phase p2\n', '- phase p1: docs/records/p1.md\n- phase p2: docs/records/p2.md after p1 merged\n- phase p3: after p1 merged\n']]),
-    (f) => /^- phase p2: \S+ after p1 merged$/m.test(f[E1]) && /^- phase p3: after p1 merged$/m.test(f[E1])],
+    (f) => /^- phase p2: \S+ after p1 merged$/m.test(f[E1]) && /^- phase p3: after p1 merged$/m.test(f[E1]), GOOD, [E1]],
   ['a note ruling whose Items name a live item', mutate([[E1,
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n',
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n\n### R5 ruling, 2026-09-06T13:00:00Z\nKind: note\nItems: D1\nBy: owner\n> the slow-path finding on D1 is closed\n']]),
-    (f) => /Kind: note\nItems: D1\n/.test(f[E1]) && /^### D1$/m.test(f[E1])],
+    (f) => /Kind: note\nItems: D1\n/.test(f[E1]) && /^### D1$/m.test(f[E1]), GOOD, [E1],
+    // The done-means-change ruling R2 is still answered by its impact ruling.
+    (f) => /^Kind: impact\nItems: D1$/m.test(f[E1])],
   ['a note ruling written after the counting return of a Done epic', mutate([[E1,
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n',
     'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n- D1: PASS, evidence: tests/export.test.mjs:12\n\n### R4 ruling, 2026-09-06T12:00:00Z\nKind: note\nBy: owner\n> shipped at the alarm with the slow-path defect open\n']]),
-    (f) => /Kind: note\n/.test(f[E1]) && f[E1].indexOf('Kind: note') > f[E1].indexOf('### Y1 return') && /^State: Done$/m.test(f[E1])],
+    (f) => /Kind: note\n/.test(f[E1]) && f[E1].indexOf('Kind: note') > f[E1].indexOf('### Y1 return') && /^State: Done$/m.test(f[E1]), GOOD, [E1]],
 ]
 
 // ---------------------------------------------------------------- check on the known-good projects (clause 2)
 
 test('T-check good: check on the known-good project (Done, a Done epic, a Superseded epic with a Done successor, a project-level item) returns no finding', () => {
-  assert.deepStrictEqual(run(GOOD), [])
+  const found = run(GOOD)
+  printed(found)
+  assert.deepStrictEqual(found, [])
 })
 
 test('T-check good: check on the Done worked example (end-state item ES1, Done means item D1) returns no finding', () => {
-  assert.deepStrictEqual(run(EXAMPLE), [])
+  const found = run(EXAMPLE)
+  printed(found)
+  assert.deepStrictEqual(found, [])
 })
 
-for (const [name, files, shape] of rows(KNOWN_GOOD)) {
-  test(`known good: ${name} [3: the fixture has that shape]`, () => {
+for (const [name, files, shape, base, named, more] of rows(KNOWN_GOOD)) {
+  test(`known good: ${name} [3: the fixture has that shape, and every file its edits leave alone is its base's]`, () => {
+    restIsBase(files, base, named)
     assert.ok(shape(files))
+    if (more) assert.ok(more(files), 'the fixture lacks the rest of that shape')
   })
   test(`known good: ${name} [2: check returns no finding]`, () => {
-    assert.deepStrictEqual(run(files), [])
+    const found = run(files)
+    printed(found)
+    assert.deepStrictEqual(found, [])
   })
 }
 
@@ -555,6 +589,8 @@ const endState = (t) => { const i = t.indexOf('\n## End state\n'); if (i < 0) re
 /** The text of one entry, from its heading to the next ### heading. */
 const entryOf = (t, heading) => { const i = t.indexOf(heading); if (i < 0) return ''; const j = t.indexOf('\n### ', i + heading.length); return t.slice(i, j < 0 ? undefined : j) }
 const LONG = 'R2' + 'a'.repeat(25)
+/** The project's roster has the row `| id | <title> | file |` and that record is headed Epic id, so check reads the file as id's. */
+const rostered = (f, id, file) => new RegExp(`^\\| ${id} \\| [^|\\n]+ \\| ${file.replace(/\./g, '\\.')} \\|$`, 'm').test(txt(f, P)) && txt(f, file).startsWith(`# Epic ${id}:`)
 /** GOOD with one more ruling, R3, after the project return. */
 const addRuling = (body) => [[P, '- ES3: PASS, evidence: docs/PROJECT.md:78\n', `- ES3: PASS, evidence: docs/PROJECT.md:78\n\n### R3 ruling, 2026-09-11T10:00:00Z\n${body}By: owner\n> ruled\n`]]
 const CASES = [
@@ -596,10 +632,12 @@ const CASES = [
     defect: (f) => /^- D3: PASS, evidence:$/m.test(txt(f, 'docs/epics/E3.md')) },
   { name: 'evidence — an epic Dropped without a drop ruling', rule: 'evidence', frag: 'no drop ruling', at: 'docs/epics/E2.md',
     edits: [['docs/epics/E2.md', 'State: Superseded', 'State: Dropped'], [P, 'satisfy E2; contribute E1', 'satisfy E3']],
-    defect: (f) => /^State: Dropped$/m.test(txt(f, 'docs/epics/E2.md')) && !/^Kind: drop$/m.test(txt(f, 'docs/epics/E2.md')) },
+    was: (f) => /^State: Dropped$/m.test(txt(f, 'docs/epics/E2.md')) && !/^Kind: drop$/m.test(txt(f, 'docs/epics/E2.md')),
+    defect: (f) => /^State: Dropped$/m.test(txt(f, 'docs/epics/E2.md')) && !/^Kind: drop$/m.test(txt(f, 'docs/epics/E2.md')) && rostered(f, 'E2', 'docs/epics/E2.md') },
   { name: 'evidence — an epic Superseded whose Successor is not on the roster', rule: 'evidence', frag: 'Successor', at: 'docs/epics/E2.md',
     edits: [['docs/epics/E2.md', 'Successor: E3', 'Successor: E9'], [P, 'satisfy E2; contribute E1', 'satisfy E3']],
-    defect: (f) => /^Successor: E9$/m.test(txt(f, 'docs/epics/E2.md')) && !/^\| E9 \|/m.test(txt(f, P)) },
+    was: (f) => /^Successor: E9$/m.test(txt(f, 'docs/epics/E2.md')) && !/^\| E9 \|/m.test(txt(f, P)),
+    defect: (f) => /^Successor: E9$/m.test(txt(f, 'docs/epics/E2.md')) && !/^\| E9 \|/m.test(txt(f, P)) && rostered(f, 'E2', 'docs/epics/E2.md') },
   { name: 'evidence — a project with no end-state item', rule: 'evidence', frag: 'no end-state item', at: P,
     edits: [[P, '## End state\n', '## End state\n\n## Parked\n']],
     defect: (f) => { const t = txt(f, P); const s = t.slice(t.indexOf('## End state'), t.indexOf('## Parked')); return !/^### /m.test(s) } },
@@ -646,7 +684,8 @@ const CASES = [
   { name: 'coverage — a Superseded chain that loops never reaches Done', rule: 'coverage', frag: 'it loops back to E2, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it', at: P,
     edits: [['docs/epics/E3.md', 'State: Done', 'State: Superseded'], ['docs/epics/E3.md', 'Kind: baseline', 'Kind: supersede\nSuccessor: E2'], [P, 'State: Done\nCurrent', 'State: Proposed\nCurrent']],
     was: (f) => /^Successor: E2$/m.test(txt(f, 'docs/epics/E3.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')),
-    defect: (f) => /^Successor: E2$/m.test(txt(f, 'docs/epics/E3.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Superseded$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Superseded$/m.test(txt(f, 'docs/epics/E3.md')) },
+    defect: (f) => /^Successor: E2$/m.test(txt(f, 'docs/epics/E3.md')) && /^Successor: E3$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Superseded$/m.test(txt(f, 'docs/epics/E2.md')) && /^State: Superseded$/m.test(txt(f, 'docs/epics/E3.md'))
+      && /^- Coverage: satisfy E2; contribute E1$/m.test(endState(txt(f, P))) && rostered(f, 'E2', 'docs/epics/E2.md') && rostered(f, 'E3', 'docs/epics/E3.md') },
   { name: 'coverage — project-level naming no project-level ruling that lists the item', rule: 'coverage', frag: 'project-level ruling', at: P,
     edits: [[P, '- Coverage: project-level R2', '- Coverage: project-level R1']],
     was: (f) => /^- Coverage: project-level R1$/m.test(txt(f, P)) && /### R1 ruling[^\n]*\nKind: baseline/.test(txt(f, P)),
@@ -723,7 +762,7 @@ const CASES = [
     edits: [[P, 'State: Done', 'State: Ruled'], ['docs/epics/E1.md', 'State: Done', 'State: Open'],
       ['docs/epics/E1.md', 'Revision: def456\nSeat: reviewer-b\nCombined check result: PASS, evidence: tests/export.test.mjs:12\n', 'Revision: def456\nSeat: reviewer-b\n']],
     was: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/^Combined check result:/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) },
-    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = entryOf(t, '### Y1 return'), toEnd = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/^Combined check result:/m.test(toEnd) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(toEnd) && y1.length > 0 && !/^Combined check result:/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) && /^Baseline: R2$/m.test(y1) && !/ regression,/.test(t) } },
+    defect: (f) => { const t = txt(f, 'docs/epics/E1.md'), y1 = entryOf(t, '### Y1 return'), toEnd = t.slice(t.indexOf('### Y1 return')); return /^State: Open$/m.test(t) && !/^Combined check result:/m.test(toEnd) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(toEnd) && y1.length > 0 && !/^Combined check result:/m.test(y1) && /^Certification target: def456$/m.test(t) && /^Revision: def456$/m.test(y1) && /^Baseline: R2$/m.test(y1) && !/ regression,/.test(t) && rostered(f, 'E1', 'docs/epics/E1.md') } },
   { name: 'reference — a note ruling whose Items name an item its file does not define', rule: 'reference', frag: 'note ruling R5 Items names "D9"', at: 'docs/epics/E1.md',
     edits: [['docs/epics/E1.md', '### R3 ruling, 2026-09-04T11:00:00Z', '### R5 ruling, 2026-09-04T10:30:00Z\nKind: note\nItems: D9\nBy: owner\n> a finding ruled closed\n\n### R3 ruling, 2026-09-04T11:00:00Z']],
     defect: (f) => /Kind: note\nItems: D9\n/.test(txt(f, 'docs/epics/E1.md')) && !/^### D9$/m.test(txt(f, 'docs/epics/E1.md')) },
@@ -1215,16 +1254,19 @@ test('CASES and FINDINGS name the same cases, once each', () => {
 
 /** A case's files: its edits on its base, and the files it nullifies present but unreadable. */
 const caseFiles = (c) => { const files = mutate(c.edits, c.base ?? GOOD); for (const n of c.nullify ?? []) files[n] = null; return files }
+/** A case's files, an edit that cannot apply failing the selftest's own "<case> — fixture builds" assertion, not throwing. */
+const builtFiles = (c) => { let files; assert.doesNotThrow(() => { files = caseFiles(c) }, `${c.name} — fixture builds`); return files }
 
 for (const c of rows(CASES)) {
-  test(`${c.name} [3: the fixture carries the defect and its base does not]`, () => {
-    const files = caseFiles(c)
+  test(`${c.name} [3: the fixture carries the defect and its base does not, and every file its edits leave alone is the base's]`, () => {
+    const files = builtFiles(c)
+    restIsBase(files, c.base ?? GOOD, [...c.edits.map(([f]) => f), ...(c.nullify ?? [])])
     assert.ok(c.defect(files), 'the fixture text does not carry the defect')
     assert.ok(!c.defect(c.base ?? GOOD), 'the base already carries the defect')
     if (c.was) assert.ok(c.was(files) && !c.was(c.base ?? GOOD), 'the selftest\'s own predicate: the fixture does not carry the defect, or its base does')
   })
   test(`${c.name} [1: check returns a ${c.rule} finding on ${c.at} holding ${JSON.stringify(c.frag)} at a real line, and its whole finding list is the recorded one]`, () => {
-    const files = caseFiles(c)
+    const files = builtFiles(c)
     const found = run(files)
     const hit = found.filter((f) => f.rule === c.rule && f.path === c.at && f.message.includes(c.frag))
     assert.ok(hit.length > 0, `wanted ${c.rule} on ${c.at} containing ${JSON.stringify(c.frag)}; got ${found.map(formatFinding).join(' | ') || 'nothing'}`)
@@ -1271,7 +1313,9 @@ for (const to of rows(RENAMES)) {
     const files = renameE1(to)
     const model = build(files), exists = existsIn(files), found = noThrow(() => check(model, exists))
     const lines = linesNoThrow(files, { records: () => null, seats: () => null, codex: () => null })
-    // The selftest read found after statusLines returned, so a finding added to it later is still seen.
+    // The selftest read found after statusLines returned, so a finding added to it later is still seen, and its clause
+    // message printed found first.
+    printed(found)
     assert.ok(found.length === 0)
     assert.deepStrictEqual(found, [])
     assert.ok(lines.includes(`  ${to} Done`))
@@ -1456,6 +1500,9 @@ const EPIC = 'docs/epics/E5.md'
  *  null or undefined reads as no rows, as the selftest's `rows ?? []` read it, so a missing result fails an assertion. */
 const rowsNoThrow = (files) => { const m = build(files); return noThrow(() => boardRows(m, (rel) => (Object.hasOwn(files, rel) ? files[rel] : null))) ?? [] }
 /** Rows compared whole and as the selftest compared them, serialised, so the key order counts too. */
+/** boardRows over the files once more, its model built inside the same try, every throw caught and ignored: the second
+ *  evaluation the selftest's clause message made, whose result it only printed. */
+const rowsAgain = (files) => { try { boardRows(build(files), (rel) => (Object.hasOwn(files, rel) ? files[rel] : null)) } catch {} }
 const sameRows = (got, want) => { assert.deepStrictEqual(got, want); assert.equal(JSON.stringify(got), JSON.stringify(want)) }
 /** The selftest's own comparison: the one row named, serialised alone, so a row's toJSON is called as it called it. */
 const sameRow = (rs, name, want) => assert.ok(JSON.stringify(rs.find((r) => r.phase === name)) === JSON.stringify(want), name)
@@ -1469,10 +1516,10 @@ let boardRowsFirst
 
 test('board B2 and B3: boardRows on the two-lane board gives lane-a (Open, r2 at bbb222) then lane-b (none, none), and the issue member no row, read after a second boardRows call on that board', () => {
   const rs = boardRowsFirst = rowsNoThrow(BOARD)
+  // The selftest evaluated boardRows on the board again here (its clause message, a throw caught and ignored), then read the first rows.
+  rowsAgain(BOARD)
   assert.ok(JSON.stringify(rs.map((r) => r.phase)) === '["lane-a","lane-b"]')
   assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-a', 'lane-b'])
-  // The selftest evaluated boardRows on the board again here (its clause message, a throw caught and ignored), then read the first rows.
-  { const m = build(BOARD); try { boardRows(m, (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null)) } catch {} }
   sameRow(rs, 'lane-a', ROW_A)
   sameRow(rs, 'lane-b', ROW_B)
   sameRows(rs, [ROW_A, ROW_B])
@@ -1507,6 +1554,8 @@ test('board B3 [3: lane-b is readable and has no state and no round line]', () =
 const NOREC = mutate([[EPIC, '- issue #7\n', '- issue #7\n- phase lane-c\n']], BOARD)
 test('board B3: a phase whose Members line names no record (lane-c) gets none in record, state and last round', () => {
   const rs = rowsNoThrow(NOREC)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(NOREC)
   sameRow(rs, 'lane-c', { phase: 'lane-c', record: 'none', state: 'none', round: 'none' })
   sameRows(rs, [ROW_A, { phase: 'lane-c', record: 'none', state: 'none', round: 'none' }, ROW_B])
 })
@@ -1517,6 +1566,8 @@ test('board B3 [3: that fixture has a - phase line with no record path]', () => 
 const UNREAD = (() => { const f = { ...BOARD }; delete f[`${REC}/lane-b.md`]; return f })()
 test('board B3: a record the reader returns null for (lane-b) gets unknown in state and last round', () => {
   const rs = rowsNoThrow(UNREAD)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(UNREAD)
   sameRow(rs, 'lane-b', { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' })
   sameRows(rs, [ROW_A, { phase: 'lane-b', record: `${REC}/lane-b.md`, state: 'unknown', round: 'unknown' }])
 })
@@ -1538,6 +1589,8 @@ const ROWS_ZY = [{ phase: 'lane-z', record: `${REC}/lane-z.md`, state: 'Open', r
 
 test('board B2 and B3: with E4 (its own phase) first on the roster and E5 current, boardRows gives only E5\'s lane-z (Open, none) then lane-y (none, r3 at ccc333), in Members order', () => {
   const mrows = rowsNoThrow(MULTI)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(MULTI)
   assert.equal(mrows.length, 2)
   assert.ok(!mrows.some((r) => r.phase === 'other-x'))
   assert.ok(JSON.stringify(mrows.map((r) => r.phase)) === '["lane-z","lane-y"]')
@@ -1594,7 +1647,11 @@ test('board B4 [3: the expected header names the four cells in B3 order and the 
 
 const PIPED = [{ phase: 'a|b', record: 'x|y.md', state: 'none', round: 'none' }]
 test('board B4: boardText escapes a | in the phase and in the record cell as \\|, keeping four cells', () => {
-  assert.equal(boardText(PIPED), `${HEAD}\n${SEPR}\n| a\\|b | x\\|y.md | none | none |\n`)
+  const t = boardText(PIPED)
+  // The selftest's clause message called boardText on that input again.
+  boardText(PIPED)
+  assert.ok(t.split('\n').includes('| a\\|b | x\\|y.md | none | none |'))
+  assert.equal(t, `${HEAD}\n${SEPR}\n| a\\|b | x\\|y.md | none | none |\n`)
 })
 test('board B4 [3: that input carries a raw | in two cells]', () => {
   assert.ok(PIPED[0].phase.includes('|') && !PIPED[0].phase.includes('\\|') && PIPED[0].record.includes('|'))
@@ -1622,7 +1679,9 @@ const STATE_CASES = [
 ]
 for (const [name, recText, want, shape] of rows(STATE_CASES)) {
   test(`board B3 state: ${name} [1: boardRows gives the one row with state ${want} and last round none]`, () => {
-    const rs = rowsNoThrow(solo(recText))
+    const files = solo(recText), rs = rowsNoThrow(files)
+    // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+    rowsAgain(files)
     assert.ok(JSON.stringify(rs[0]) === JSON.stringify({ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }))
     sameRows(rs, [{ phase: 'solo', record: `${REC}/solo.md`, state: want, round: 'none' }])
   })
@@ -1634,20 +1693,35 @@ for (const [name, recText, want, shape] of rows(STATE_CASES)) {
 // The record a row reads is the one its Members line declares, never one guessed from Records and the phase name.
 const DECLARED = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase lane-a: archive/custom.md\n`, 'archive/custom.md': 'state: Blocked\n' }
 test('board B3: a row reads the record its Members line declares (archive/custom.md, Blocked), not <Records>/lane-a.md beside it', () => {
-  sameRows(rowsNoThrow(DECLARED), [{ phase: 'lane-a', record: 'archive/custom.md', state: 'Blocked', round: 'none' }])
+  const rs = rowsNoThrow(DECLARED)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(DECLARED)
+  assert.ok(JSON.stringify(rs) === JSON.stringify([{ phase: 'lane-a', record: 'archive/custom.md', state: 'Blocked', round: 'none' }]))
+  sameRows(rs, [{ phase: 'lane-a', record: 'archive/custom.md', state: 'Blocked', round: 'none' }])
 })
-test('board B3 [3: lane-a declares archive/custom.md (state Blocked) while a different <Records>/lane-a.md sits beside it and no <Records>/custom.md exists]', () => {
-  assert.ok(/^- phase lane-a: archive\/custom\.md$/m.test(DECLARED[EPIC]) && /^state: Blocked$/m.test(DECLARED['archive/custom.md']))
-  assert.ok(Object.hasOwn(DECLARED, `${REC}/lane-a.md`) && !/Blocked\n?$/.test(DECLARED[`${REC}/lane-a.md`]) && !Object.hasOwn(DECLARED, `${REC}/custom.md`))
+/** The declared-record proof on a board fixture, read from the fixture alone: its own Records header names <Records>. */
+const declaredProof = (f) => {
+  assert.ok(/^- phase lane-a: archive\/custom\.md$/m.test(f[EPIC]) && /^state: Blocked$/m.test(f['archive/custom.md']))
+  assert.ok(Object.hasOwn(f, `${REC}/lane-a.md`) && !/Blocked\n?$/.test(f[`${REC}/lane-a.md`]) && !Object.hasOwn(f, `${REC}/custom.md`))
+  // The project makes E5, at docs/epics/E5.md, the current epic, and its own Records header is the <Records> those paths sit under.
+  const project = f[P]
+  assert.equal(typeof project, 'string')
+  assert.ok(/^Current epic: E5$/m.test(project) && /^\| E5 \| [^|\n]+ \| docs\/epics\/E5\.md \|$/m.test(project) && /^# Epic E5: /.test(f[EPIC]))
+  const records = project.match(/^Records: (.*)$/m)?.[1]
+  assert.equal(typeof records, 'string', 'the project has no Records line')
+  assert.ok(Object.hasOwn(f, `${records}/lane-a.md`) && !Object.hasOwn(f, `${records}/custom.md`), `<Records> is ${records}`)
   // The two records end on different states, so reading the conventional one would give another row: each is a string,
   // the declared one's last state line is state: Blocked and the conventional one's last state line names no Blocked.
-  const declared = DECLARED['archive/custom.md'], conventional = DECLARED[`${REC}/lane-a.md`]
+  const declared = f['archive/custom.md'], conventional = f[`${records}/lane-a.md`]
   assert.equal(typeof declared, 'string')
   assert.equal(typeof conventional, 'string')
   const lastState = (t) => t.split('\n').filter((l) => STATE_RE.test(l)).at(-1)
   assert.equal(lastState(declared), 'state: Blocked')
   assert.equal(typeof lastState(conventional), 'string', 'the conventional record has no state line')
   assert.ok(!/Blocked/i.test(lastState(conventional)), 'the conventional record also ends Blocked')
+}
+test('board B3 [3: with E5 current at docs/epics/E5.md, lane-a declares archive/custom.md (state Blocked) while a different <Records>/lane-a.md, <Records> read from the project\'s Records line, sits beside it and no <Records>/custom.md exists]', () => {
+  declaredProof(DECLARED)
 })
 
 // The current epic found by its roster row: not last on the roster, at a non-canonical path, and with a
@@ -1664,6 +1738,8 @@ const EPICS = [
 for (const [name, files, shape] of rows(EPICS)) {
   test(`board B2: ${name} [1: boardRows gives the current epic's own rows, lane-z then lane-y]`, () => {
     const rs = rowsNoThrow(files)
+    // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+    rowsAgain(files)
     assert.ok(JSON.stringify(rs.map((r) => r.phase)) === '["lane-z","lane-y"]')
     assert.deepStrictEqual(rs.map((r) => r.phase), ['lane-z', 'lane-y'])
     sameRows(rs, ROWS_ZY)
@@ -1682,7 +1758,9 @@ const ROUNDS = [
 ]
 for (const [name, recText, want, shape] of rows(ROUNDS)) {
   test(`board B3 round: ${name} [1: boardRows gives the one row with state none and last round ${want}]`, () => {
-    const rs = rowsNoThrow(solo(recText))
+    const files = solo(recText), rs = rowsNoThrow(files)
+    // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+    rowsAgain(files)
     assert.equal(rs[0]?.round, want)
     sameRows(rs, [{ phase: 'solo', record: `${REC}/solo.md`, state: 'none', round: want }])
   })
@@ -1708,6 +1786,8 @@ test('board B4 [3: the Members line puts a | in the phase and record, and the re
 const DUPS = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase ghost-b: after twin-a merged\n- phase ghost-a\n- phase twin-b: ${REC}/shared.md\n- phase twin-a: ${REC}/shared.md\n`, [`${REC}/shared.md`]: 'state: Open\n' }
 test('board B2: two recordless phases and two phases declaring one record give four rows, one per Members line, in Members order', () => {
   const rs = rowsNoThrow(DUPS)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(DUPS)
   assert.ok(JSON.stringify(rs.map((r) => [r.phase, r.record, r.state])) ===
     JSON.stringify([['ghost-b', 'none', 'none'], ['ghost-a', 'none', 'none'], ['twin-b', `${REC}/shared.md`, 'Open'], ['twin-a', `${REC}/shared.md`, 'Open']]))
   sameRows(rs, [
@@ -1723,6 +1803,8 @@ test('board B2 [3: that epic has four - phase lines, the first ordered and recor
 const DUPNAME = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase dup: ${REC}/d1.md\n- phase dup: ${REC}/d2.md\n`, [`${REC}/d1.md`]: 'state: Open\n', [`${REC}/d2.md`]: 'state: Blocked\n' }
 test('board B2: two Members lines with one phase name give two rows, each reading its own record, Open then Blocked', () => {
   const rs = rowsNoThrow(DUPNAME)
+  // The selftest's clause message evaluated boardRows on this fixture again, a throw caught and ignored.
+  rowsAgain(DUPNAME)
   assert.ok(JSON.stringify(rs.map((r) => [r.phase, r.record, r.state])) === JSON.stringify([['dup', `${REC}/d1.md`, 'Open'], ['dup', `${REC}/d2.md`, 'Blocked']]))
   sameRows(rs, [
     { phase: 'dup', record: `${REC}/d1.md`, state: 'Open', round: 'none' }, { phase: 'dup', record: `${REC}/d2.md`, state: 'Blocked', round: 'none' }])
@@ -1767,6 +1849,9 @@ const CODEX_THROWS = [
 ]
 test('codex [1]: readCodex throws on a jobs path that is a file (ENOTDIR), a job file that is a directory (EISDIR) and a job file that does not parse (SyntaxError)', () => {
   for (const [name, sd, err] of rows(CODEX_THROWS)) assert.throws(() => readCodex(good, sd), err, name)
+  // The selftest's clause message read each state dir a second time (a throw caught and ignored), so the status test
+  // below reads the jobs-path-is-a-file dir for the third time, as the selftest's did.
+  for (const [, sd] of CODEX_THROWS) try { readCodex(good, sd) } catch {}
 })
 
 test('codex [3: the fixtures carry their defects on disk]', () => {
@@ -1816,8 +1901,16 @@ const recMembers2 = [path.join(rel, 'dangling.md')]
 const readRec = () => readRecords(recRoot, rel, recMembers)
 /** The one readRecords result over recMembers that every records test below reads, as the selftest's one rec: the first records test makes the call. */
 let recFirst
-const firstRec = () => { assert.ok(recFirst, 'the first readRecords call returned nothing'); return recFirst }
-const openOf = (rec) => rec.open.map((r) => `${r.name}: ${r.line}`)
+const firstRec = () => {
+  assert.ok(recFirst, 'the first readRecords call returned nothing')
+  assert.ok(Array.isArray(recFirst.open) && Array.isArray(recFirst.unknown), 'the first readRecords result has no open or no unknown list')
+  return recFirst
+}
+/** The open rows as <name>: <line>, failing an assertion first when the result holds no list of row objects. */
+const openOf = (rec) => {
+  assert.ok(Array.isArray(rec.open) && rec.open.every((r) => r !== null && typeof r === 'object'), 'readRecords gave no list of open rows')
+  return rec.open.map((r) => `${r.name}: ${r.line}`)
+}
 const REC_WHOLE = {
   open: [
     { name: 'Phase member deep', line: '- State: Blocked. Q2 open' },
@@ -1903,6 +1996,7 @@ test('records [1]: a dangling link the walk finds and a Members line also names 
   assert.deepStrictEqual(rows(recMembers2), [path.join(rel, 'dangling.md')])
   const rec2 = noThrow(() => readRecords(recRoot, rel, recMembers2))
   assert.ok(rec2, 'the second readRecords call returned nothing')
+  assert.ok(Array.isArray(rec2.unknown), 'the second readRecords result has no unknown list')
   assert.equal(rec2.unknown.filter((u) => u === path.join(rel, 'dangling.md')).length, 1)
   assert.deepStrictEqual(rec2.unknown, REC_WHOLE.unknown.filter((u) => u !== path.join(rel, 'sub/deep/missing.md')))
 })
@@ -1957,20 +2051,24 @@ test('records [1]: readRecords throws on a Records directory that does not exist
 
 // ---------------------------------------------------------------- memberRecords and ordering cycles
 
-test('records [1]: memberRecords returns every record path an epic Members line names, once each (p1 and p9 share one), and none for a phase with no path', () => {
-  const model = build(mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/p1.md\n- phase p8: docs/records/x/y/p1.md\n- phase p9: docs/records/p1.md']]))
-  assert.deepStrictEqual(memberRecords(model).sort(), ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
-})
-
 test('records [1]: memberRecords returns p1\'s declared two-deep path docs/records/x/y/p1.md, p9\'s docs/records/p1.md and E3\'s p3, and none for the pathless p2', () => {
   const model = build(mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/x/y/p1.md\n- phase p9: docs/records/p1.md']]))
   const paths = memberRecords(model).sort()
   assert.ok(JSON.stringify(paths) === JSON.stringify(['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md']))
   assert.deepStrictEqual(paths, ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
+  // The selftest's clause message called memberRecords on that model again; its result is not read.
+  memberRecords(model)
+})
+
+// After the selftest's own p1 fixture above, which met the deep path first: here a phase p8 declares it beside p1 and p9.
+test('records [1]: memberRecords returns every record path an epic Members line names, once each (p1 and p9 share one), and none for a phase with no path', () => {
+  const model = build(mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/p1.md\n- phase p8: docs/records/x/y/p1.md\n- phase p9: docs/records/p1.md']]))
+  assert.deepStrictEqual(memberRecords(model).sort(), ['docs/records/p1.md', 'docs/records/p3.md', 'docs/records/x/y/p1.md'])
 })
 
 test('members [1]: with p1 and p2 ordered after each other and p3 after p1, check reports p1 and p2 as ordered on a cycle and not p3, and the whole finding list is those two and p3 named in no Coverage', () => {
   const leadIn = run(mutate([[E1, '- phase p1: docs/records/p1.md\n- phase p2\n', '- phase p1: after p2 merged\n- phase p2: after p1 merged\n- phase p3: after p1 merged\n']]))
+  printed(leadIn)
   for (const n of ['p1', 'p2']) assert.ok(leadIn.some((f) => f.message.startsWith(`phase ${n} of epic E1 is ordered after`)), n)
   assert.ok(!leadIn.some((f) => f.message.startsWith('phase p3 of epic E1 is ordered after')))
   assert.deepStrictEqual(leadIn, [
@@ -1982,6 +2080,8 @@ test('members [1]: with p1 and p2 ordered after each other and p3 after p1, chec
 test('members [1]: memberRecords keeps p2\'s record path without its ordering clause, and the clauses of p4, p5 and p6 read as no path', () => {
   const joint = build(mutate([[E1, '- phase p2\n', '- phase p2: docs/records/p2.md after p1 merged\n- phase p4: after p1 merged\n- phase p5: after p1\n- phase p6: After p1 merged\n']]))
   const paths = memberRecords(joint).sort()
+  // The selftest's clause message called memberRecords on that model again; its result is not read.
+  memberRecords(joint)
   assert.ok(JSON.stringify(paths) === JSON.stringify(['docs/records/p1.md', 'docs/records/p2.md', 'docs/records/p3.md']))
   assert.deepStrictEqual(paths, ['docs/records/p1.md', 'docs/records/p2.md', 'docs/records/p3.md'])
 })
@@ -2016,8 +2116,10 @@ test('tracks [2]: with no Tracks line trackedRoot returns the tracking root\'s r
 })
 
 test('tracks [1]: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
-  const nowhere = withTracks('../nowhere'), file = withTracks(P)
+  // Each model is built just before its call, in the selftest's order.
+  const nowhere = withTracks('../nowhere')
   assert.throws(() => trackedRoot(good, nowhere), { code: 'ENOENT' })
+  const file = withTracks(P)
   assert.throws(() => trackedRoot(good, file), { message: `${P} is not a directory` })
 })
 
@@ -2053,12 +2155,14 @@ test('tracks [1] on a tracking root holding docs/records: trackedRoot resolves a
 
 test('tracks [2] on a tracking root holding docs/records: with no Tracks line trackedRoot returns that root\'s real path, not its docs/records', () => {
   const model = build(GOOD)
-  assert.equal(noThrow(() => trackedRoot(goodRec, model)), fs.realpathSync(goodRec))
+  assert.equal(noThrow(() => trackedRoot(goodRec, model)), afterRun(fs.realpathSync, goodRec))
 })
 
 test('tracks [1] on a tracking root holding docs/records: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
-  const nowhere = withTracks('../nowhere'), file = withTracks(P)
+  // Each model is built just before its call, in the selftest's order.
+  const nowhere = withTracks('../nowhere')
   assert.throws(() => trackedRoot(goodRec, nowhere), { code: 'ENOENT' })
+  const file = withTracks(P)
   assert.throws(() => trackedRoot(goodRec, file), { message: `${P} is not a directory` })
 })
 
@@ -2275,7 +2379,7 @@ function walk(prefix, files, steps) {
     const name = `${prefix} ${s.name}`
     let next
     try { next = [s.ops].flat(2).reduce((f, op) => op(f), files) } catch (applyErr) { STEPS.push({ name, before: files, step: s, applyErr }); return files }
-    STEPS.push({ name, before: files, next, step: s })
+    STEPS.push({ name, before: files, next, step: s, edited: Object.keys(next).filter((k) => next[k] !== files[k]) })
     if (s.then) walk(name + ' >', next, s.then)
     if (!s.branch) files = next
   }
@@ -2350,7 +2454,8 @@ const S5_BOTH_OPEN = walk('S5', S1_OPEN, [
 walk('S5', S5_BOTH_OPEN, [
   { name: 'owner supersedes satisfy epic E1 by E2 while E2 is Open (ER3)', want: ['coverage', P, 'the fix is a coverage ruling naming E2'],
     ops: [state(E1, 'Superseded'), rule(E1, 'E1-R2', 'supersede', 'Successor: E2\n')],
-    shape: (f) => /^State: Superseded$/m.test(f[E1]) && /^Successor: E2$/m.test(f[E1]) && /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]),
+    was: (f) => /^State: Superseded$/m.test(f[E1]) && /^Successor: E2$/m.test(f[E1]) && /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]),
+    shape: (f) => /^State: Superseded$/m.test(f[E1]) && /^Successor: E2$/m.test(f[E1]) && /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^- Coverage: satisfy E1$/m.test(endState(f[P])),
     prior: (f) => typeof f[E1] === 'string' && !/^State: Superseded$/m.test(f[E1]) && /^State: Open$/m.test(f[E2]) },
   { name: 'illegal: a coverage ruling with no Items', branch: true, want: ['reference', P, 'coverage ruling P-R2 has no Items'],
     ops: [sub(P, '- Coverage: satisfy E1\n', '- Coverage: satisfy E2\n'), rule(P, 'P-R2', 'coverage')], shape: (f) => /Kind: coverage\nBy:/.test(f[P]) },
@@ -2364,7 +2469,8 @@ const S6_SUPERSEDED = walk('S6', S5_BOTH_OPEN, [
 walk('S6', S6_SUPERSEDED, [
   { name: 'owner drops the Done successor E2 (ER6)', want: ['coverage', P, 'it ends at E2, which is Dropped, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it'],
     ops: [state(E2, 'Dropped'), rule(E2, 'E2-R2', 'drop')],
-    shape: (f) => /^State: Dropped$/m.test(f[E2]) && /^Successor: E2$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(f[P]) },
+    was: (f) => /^State: Dropped$/m.test(f[E2]) && /^Successor: E2$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(f[P]),
+    shape: (f) => /^State: Dropped$/m.test(f[E2]) && /^Successor: E2$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^State: Superseded$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(endState(f[P])) },
   { name: 'illegal: reassigning the item to the Dropped chain end', branch: true, want: ['coverage', P, 'satisfy epic E2 is Dropped'],
     ops: reassign('E1', 'E2', 'P-R2'), shape: (f) => /^- Coverage: satisfy E2$/m.test(f[P]) && /^State: Dropped$/m.test(f[E2]) },
   { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling on ES1 and its Coverage moved to it',
@@ -2373,7 +2479,8 @@ walk('S6', S6_SUPERSEDED, [
 walk('S6b', S5_BOTH_OPEN, [
   { name: 'owner supersedes E1 by E2 and E2 back by E1', want: ['coverage', P, 'it loops back to E1, so nothing on it can reach Done and the fix is a new epic on the roster and a coverage ruling naming it'],
     ops: [state(E1, 'Superseded'), rule(E1, 'E1-R2', 'supersede', 'Successor: E2\n'), state(E2, 'Superseded'), rule(E2, 'E2-R2', 'supersede', 'Successor: E1\n')],
-    shape: (f) => /^Successor: E2$/m.test(f[E1]) && /^Successor: E1$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) },
+    was: (f) => /^Successor: E2$/m.test(f[E1]) && /^Successor: E1$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]),
+    shape: (f) => /^Successor: E2$/m.test(f[E1]) && /^Successor: E1$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^State: Superseded$/m.test(f[E1]) && /^State: Superseded$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(endState(f[P])) },
   { name: 'illegal: reassigning the item to an epic on the loop', branch: true, want: ['coverage', P, 'satisfy epic E2 is Superseded'],
     ops: reassign('E1', 'E2', 'P-R2'), shape: (f) => /^- Coverage: satisfy E2$/m.test(f[P]) && /^Successor: E1$/m.test(f[E2]) },
   { name: 'the prescribed fix: new epic E3 on the roster and a coverage ruling on ES1 and its Coverage moved to it',
@@ -2385,12 +2492,16 @@ walk('S7', S6_SUPERSEDED, [
   { name: 'project return passes and the project moves Done', ops: [hdr(P, 'Certification target', 'b1'), ret(P, 'P-X1', 'P-R1', 'b1', ['ES1: PASS']), state(P, 'Done')] },
   { name: 'a failed project pass is recorded and the project leaves Done', ops: [state(P, 'Ruled'), hdr(P, 'Certification target', 'b2'), ret(P, 'P-X2', 'P-R1', 'b2', ['ES1: FAIL'])] },
   { name: 'illegal: E2 reopened by a regression before the coverage ruling', branch: true, want: ['coverage', P, 'the fix is a coverage ruling naming E2'],
-    ops: [reg(E2, 'E2-G1', 'D3'), state(E2, 'Open')], shape: (f) => /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^Item: D3$/m.test(f[E2]),
+    ops: [reg(E2, 'E2-G1', 'D3'), state(E2, 'Open')], was: (f) => /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^Item: D3$/m.test(f[E2]),
+    shape: (f) => /^State: Open$/m.test(f[E2]) && /^- Coverage: satisfy E1$/m.test(f[P]) && /^Item: D3$/m.test(f[E2]) && /^State: Superseded$/m.test(f[E1]) && /^Successor: E2$/m.test(f[E1]) && /^- Coverage: satisfy E1$/m.test(endState(f[P])),
     then: [{ name: 'the prescribed fix: a coverage ruling on ES1 and its Coverage moved to E2', ops: reassign('E1', 'E2', 'P-R2') }] },
   { name: 'step 5: the coverage ruling on ES1 first, its Coverage moved to the chain end E2', ops: reassign('E1', 'E2', 'P-R2') },
   { name: "step 5: a regression against E2's Done means item and E2 reopened", ops: [reg(E2, 'E2-G1', 'D3'), state(E2, 'Open')] },
   { name: 'illegal: project Done on a passing return while E2 is reopened', branch: true, want: ['evidence', P, 'epic E2 is Open'],
-    ops: [hdr(P, 'Certification target', 'b3'), ret(P, 'P-X3', 'P-R1', 'b3', ['ES1: PASS']), state(P, 'Done')], shape: (f) => /^State: Done$/m.test(f[P]) && /^State: Open$/m.test(f[E2]) },
+    ops: [hdr(P, 'Certification target', 'b3'), ret(P, 'P-X3', 'P-R1', 'b3', ['ES1: PASS']), state(P, 'Done')], was: (f) => /^State: Done$/m.test(f[P]) && /^State: Open$/m.test(f[E2]),
+    // The passing return is there: the project's last return is P-X3 on b3, the certification target, with ES1: PASS.
+    shape: (f) => /^State: Done$/m.test(f[P]) && /^State: Open$/m.test(f[E2]) && lastReturn(f[P]) >= 0 && /^### P-X3 return, [^\n]*\nBaseline: P-R1\nRevision: b3\n[^]*^- ES1: PASS, /m.test(f[P].slice(lastReturn(f[P])))
+      && /^Certification target: b3$/m.test(f[P]) && /^- Coverage: satisfy E2$/m.test(endState(f[P])) },
   { name: 'a new pass on E2 and Done', ops: [hdr(E2, 'Certification target', 'c2'), ret(E2, 'E2-X2', 'E2-R1', 'c2', ['D3: PASS']), state(E2, 'Done')] },
   { name: 'project return and Done: the coverage ruling voided no return, so P-R1 is still the baseline', ops: [hdr(P, 'Certification target', 'b3'), ret(P, 'P-X3', 'P-R1', 'b3', ['ES1: PASS']), state(P, 'Done')] },
 ])
@@ -2633,17 +2744,24 @@ walk('S12', S1_DONE, [
   // The history selftest's walk failed its "the step applies and check runs" clause on a throw from applying the step's
   // edits, building the model or check, so all three sit inside one doesNotThrow here: the edits' error, kept by the walk,
   // is rethrown there.
+  /** A step proof's frame: the files after the step are the files before it plus those its edits wrote, and every file
+   *  its edits did not write is as it was before the step, so the defect a proof reads sits on the history it names. */
+  const stepFrame = ({ before, next, edited }) => {
+    assert.deepStrictEqual(Object.keys(next).sort(), [...new Set([...Object.keys(before), ...edited])].sort(), 'the step holds other paths')
+    for (const k of Object.keys(before)) if (!edited.includes(k)) assert.ok(next[k] === before[k], `${k} changed though the step does not edit it`)
+  }
   const findingsOf = ({ next, applyErr }) => {
     let found
     assert.doesNotThrow(() => { if (applyErr) throw applyErr; found = check(build(next), (rel) => Object.hasOwn(next, rel)) }, 'the step applies and check runs')
     return found
   }
   for (const st of STEPS) {
-    const { name, before, next, step } = st
+    const { name, before, next, step, edited } = st
     if (step.want) {
       const [rule, file, frag] = step.want
       // A step whose edits did not apply has no files to prove: its [1] test fails on that, as the selftest's walk did.
-      if (!st.applyErr) test(`${name} [3: the files carry the defect and the files before the step do not${step.prior ? ', E1 not yet Superseded and E2 Open before it' : ''}]`, () => {
+      if (!st.applyErr) test(`${name} [3: the files carry the defect and the files before the step do not${step.prior ? ', E1 not yet Superseded and E2 Open before it' : ''}, and every file the step does not edit is as it was before it]`, () => {
+        stepFrame(st)
         assert.ok(step.shape(next), 'the step text does not carry the defect')
         assert.ok(!step.shape(before), 'the files before the step already did')
         // Where the port narrowed a shape, the history selftest's own shape is held too, before and after.
@@ -2661,7 +2779,9 @@ walk('S12', S1_DONE, [
       })
     } else {
       test(`${name} [2: check returns no finding]`, () => {
-        assert.deepStrictEqual(findingsOf(st), [])
+        const found = findingsOf(st)
+        printed(found)
+        assert.deepStrictEqual(found, [])
       })
     }
   }
@@ -2701,7 +2821,8 @@ const SWEEP = [
     defect: (f) => /^## End state\n- Outcome: stray$/m.test(f[P]), want: [["docs/PROJECT.md", 33, "item", "## End state line \"- Outcome: stray\" is not ### <item ID> or, under an item, - <Outcome|Type|Check|Control|Evidence|Coverage>: <value>"]] },
 ]
 for (const c of rows(SWEEP)) {
-  test(`sweep: ${c.name} [3: the fixture carries that shape and GOOD does not]`, () => {
+  test(`sweep: ${c.name} [3: the fixture carries that shape and GOOD does not, and every file its edits leave alone is GOOD's]`, () => {
+    restIsBase(mutate(c.edits), GOOD, c.edits.map(([f]) => f))
     assert.ok(c.defect(mutate(c.edits)))
     assert.ok(!c.defect(GOOD))
   })

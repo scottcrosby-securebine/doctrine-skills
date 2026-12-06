@@ -1,12 +1,13 @@
 // node:test suite driving hooks/dctr-project.mjs as a process: the CLI's check, status and board subcommands over
 // fixture trees written under a temp directory this file makes and removes, run through a symlinked hooks directory,
-// with no arguments and with malformed ones; statusFor in process beside the status the CLI prints for the same tree;
+// with no arguments and with malformed ones; statusFor in process beside the status the CLI prints for the same tree,
+// and then its throw on an unreadable project in that same process;
 // status piped from a 30,000-epic roster; status contained, in herdr-core with leaked HERDR_* variables, and inside
 // herdr against an empty snapshot reply; board on a git repo (git check-ignore on the file it writes), and its
 // refusals on fixture trees beside that repo; and status reading seats and codex jobs for the Tracks root through a
 // herdr stub. herdr, gh and curl on PATH are tripwires that record a call; the Tracks run alone puts a herdr stub on
-// PATH in their place. The pure exports, and statusFor's throw on an unreadable project, are tested in
-// dctr-project.test.mjs.
+// PATH in their place. The pure exports, and statusFor's throw on an unreadable project with no call before it, are
+// tested in dctr-project.test.mjs.
 //
 // Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails to spawn throws its
 // error rather than failing an assertion. Tests run in file order and share the tripwire files: a test asserting
@@ -355,7 +356,7 @@ test('CLI status lists a record an epic Members line names two levels below Reco
   assert.ok(!stDeep.some((l) => l.includes('stray')))
 })
 
-test('CLI status [3: that record sits two levels below Records and only the Members line names it]', () => {
+test('CLI status [3: that record sits two levels below Records, its last state line is state: Open, and only the Members line of the rostered epic E1 names it]', () => {
   const e1 = text(path.join(deepM, 'docs/epics/E1.md'))
   assert.ok(/^- phase p1: docs\/records\/a\/b\/p1\.md$/m.test(e1))
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
@@ -364,6 +365,10 @@ test('CLI status [3: that record sits two levels below Records and only the Memb
   assert.ok(/^Records: docs\/records$/m.test(text(path.join(deepM, P))), 'the project does not name docs/records as its Records')
   assert.ok(isFile(path.join(deepM, 'docs/records/a/b/p1.md')), 'the record path is not a regular file')
   assert.ok(/^state: Open$/m.test(text(path.join(deepM, 'docs/records/a/b/p1.md'))))
+  // Status reaches that Members line only through the roster: the project lists E1 at docs/epics/E1.md, that record is
+  // headed Epic E1, and the deep record's last state line, the one status reads, is state: Open.
+  assert.ok(/^\| E1 \| [^|\n]+ \| docs\/epics\/E1\.md \|$/m.test(text(path.join(deepM, P))) && /^# Epic E1: /.test(e1), 'the roster does not give E1 that record')
+  assert.equal(text(path.join(deepM, 'docs/records/a/b/p1.md')).split('\n').filter((l) => /^\s*-?\s*\**state:/i.test(l)).at(-1), 'state: Open')
   const stray = text(path.join(deepM, 'docs/records/a/b/stray.md'))
   assert.ok(/^wrapper: /m.test(stray) && /^state: Open$/m.test(stray), 'stray.md is not a wrapped Open record')
   for (const f of [P, 'docs/epics/E1.md', 'docs/epics/E2.md', 'docs/epics/E3.md']) assert.ok(!/stray/.test(text(path.join(deepM, f))), `${f} names stray.md`)
@@ -406,7 +411,9 @@ test('statusFor S-A [3: two CLI status runs on the good tree print, the first an
 const UNREADABLE_TREES = [['no docs/PROJECT.md', empty, 'ENOENT'], ['a docs/PROJECT.md that is a directory', unreadable, 'EISDIR']]
 for (const [name, root, code] of rows(UNREADABLE_TREES)) {
   const want = `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`
-  test(`statusFor S-A [1: CLI status on ${name} exits 2, prints that line alone on stderr and nothing on stdout]`, () => {
+  test(`statusFor S-A [1: on ${name}, after the in-process calls above returned lines, statusFor throws an Error whose message is that one line, and CLI status exits 2, printing that line alone on stderr and nothing on stdout]`, () => {
+    // In process first, as the selftest called it after its successful calls on the good and deep-member trees.
+    withEnv(() => assert.throws(() => statusFor(root), (e) => e instanceof Error && e.message === want))
     const printed = cli('status', root)
     assert.equal(printed.status, 2)
     assert.equal(printed.stderr, `${want}\n`)
@@ -476,12 +483,12 @@ const MISHEAD = mutate([[EPIC, '# Epic E5: Lanes', '# Epic E9: Lanes']], BOARD)
 const STATE_RE = /^\s*-?\s*\**state:/i
 const HEAD = '| phase | record | state | last round |', SEPR = '|---|---|---|---|'
 const BOARD_TEXT = `${HEAD}\n${SEPR}\n| lane-a | ${REC}/lane-a.md | Open | r2 at bbb222 |\n| lane-b | ${REC}/lane-b.md | none | none |\n`
-/** The tree's root itself, then every path under it, sorted, each with its type, mode, size, mtime and, for a file, its
+/** The tree's root itself, then every path under it, sorted, each with its type, mode, size, mtime, ctime and, for a file, its
  *  text: what a run that writes nothing leaves unchanged. Taken before a run it is a plain read, so a fixture that cannot
  *  be read throws; taken after one, through `listingAfter`, any error fails an assertion. */
 const entry = (f, rel) => {
   const st = fs.lstatSync(f)
-  return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.size, st.mtimeMs, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
+  return [rel, st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other', st.mode, st.size, st.mtimeMs, st.ctimeMs, st.isFile() ? fs.readFileSync(f, 'utf8') : null]
 }
 const listing = (root) => [entry(root, '.'), ...fs.readdirSync(root, { recursive: true }).map(String).sort().map((rel) => entry(path.join(root, rel), rel))]
 /** A read after a run: any error fails an assertion naming the tree, so a run that removed or locked a path fails a test, never crashes it. */
@@ -505,7 +512,10 @@ test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire c
   assert.equal(rB.status, 0, rB.stdout + rB.stderr)
   assert.equal(bText.split('\n').filter((l) => /^\| lane-/.test(l)).length, 2)
   assert.ok(/^\| lane-a \|/m.test(bText) && /^\| lane-b \|/m.test(bText))
-  assert.equal(bText, boardText(boardRows(build(BOARD), (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null))))
+  // boardText of boardRows over the same tree, evaluated twice as the selftest's clause and its message did.
+  const want = boardText(boardRows(build(BOARD), (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null)))
+  boardText(boardRows(build(BOARD), (rel) => (Object.hasOwn(BOARD, rel) ? BOARD[rel] : null)))
+  assert.equal(bText, want)
   assert.equal(bText.split('\n')[0], HEAD)
   assert.equal(bText.split('\n')[1], SEPR)
   assert.equal(bText, BOARD_TEXT)
@@ -567,6 +577,8 @@ test('board B1 refusal: Records none [1]: board exits 1 naming Records and write
 test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
   assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && isDir(path.join(noneDir, 'none')))
   assert.doesNotThrow(() => fs.accessSync(path.join(noneDir, 'none'), fs.constants.W_OK), 'the directory named none is not writable')
+  // Creating board.md there needs search permission on the directory as well as write.
+  assert.doesNotThrow(() => fs.accessSync(path.join(noneDir, 'none'), fs.constants.W_OK | fs.constants.X_OK), 'the directory named none cannot be written into')
 })
 
 // Records absent or empty: [name, the line replacing Records, a test the fixture's project text passes].
