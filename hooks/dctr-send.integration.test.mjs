@@ -1,21 +1,23 @@
 // node:test suite driving hooks/dctr-send.mjs, the sender (E15 Messages), end to end as the process its callers run:
 // send, report, wake and wake-all on fixture runs. A fixture is an orchestrator repo whose project file names the
 // Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
-// PATH shim that logs every call (argv, DCTR_CALLER, the claims it can see) and plays the lane's pane, changing on a
+// PATH shim that logs each call it answers (argv, DCTR_CALLER, the claims it can see; a call killed before it answers is not logged) and plays the lane's pane, changing on a
 // given pane read what that read reports or a file it appends to, and taking a given time over each read where a case
 // asks. Each defect case (a warned session, another claim, a claim or claim directory that cannot be read, a failed or
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
-// its known-good twin, so a sender that types nothing passes none of them. TMPDIR is each fixture's own directory, so
+// its known-good twin, and a sender that types nothing fails the twins that assert typing. TMPDIR is each fixture's own directory, so
 // the claims and restore files live there. The tests whose titles start "clause 3" prove, without running the sender,
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
 // them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
 // assertions are that clause's conjuncts in that clause's order; the in-process clauses 2s and 3i are in
 // hooks/dctr-send.test.mjs. Four tests are new and port no clause: 2a3 (a role name holding / or .), 2f2 (a reading
 // whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
-// nothing beyond those inputs. Every child process this file spawns is bounded by a timeout that kills it with
-// SIGKILL: a sender or wake-all that times out, and a spawn that fails, throw rather than fail an assertion, except
-// where a test asserts the timeout itself (a git shim still running after 1.5 s); the shims' own children are not
-// bounded. Files go under a temp directory this file makes and removes. Every module-scope table, emptied, trips a
+// nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
+// 30 s or 60 s and then resolves with code null and killed true, which fails the test's exit-code assertion; a failed
+// spawn rejects. Every other child this file spawns itself has a timeout, and a timeout or failed spawn throws, except
+// where a test asserts it (a git shim still running after 1.5 s, git absent from PATH failing with ENOENT). The git
+// that handoffLanded runs in this process is bounded only where a test passes it timeoutMs, and the shims' own
+// children are not bounded. Files go under a temp directory this file makes and removes. Every module-scope table, emptied, trips a
 // test. The tests share fixtures and run in file order: a clause 3 test reads the fixture, and where it says so the
 // shim log, that an earlier clause 2 test left.
 
@@ -144,7 +146,7 @@ const nudged = (pane = PANE) => [`${pane}|${NUDGE}`]
 const THREE = [`${PANE}|/clear`, `${PANE}|${RESUME_LINE}`, `${PANE}|${NUDGE}`]
 
 const SCRUB = /^(DCTR_|HERDR_|CLAUDE_)/
-/** The sender as a process, killed with SIGKILL past 30 s; a kill or a failed spawn rejects. */
+/** The sender as a process, killed with SIGKILL past 30 s; a kill resolves with code null and killed true, a failed spawn rejects. */
 function sender(fx, args, { env = {}, cwd = fx.own } = {}) {
   const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !SCRUB.test(k)))
   Object.assign(e, { PATH: `${fx.bin}:${process.env.PATH}`, TMPDIR: fx.T, DCTR_ROLE: 'orchestrator', DCTR_RUN: fx.run, DCTR_CALLER: 'orchestrator' }, env)
@@ -157,8 +159,7 @@ function sender(fx, args, { env = {}, cwd = fx.own } = {}) {
     const kill = setTimeout(() => { killed = true; c.kill('SIGKILL') }, 30000)
     c.on('close', (code) => {
       clearTimeout(kill)
-      if (killed) reject(new Error(`the sender ${args.join(' ')} ran past 30 s and was killed`))
-      else resolve({ code, out: out.trim(), err: err.trim(), pid: c.pid, took: Date.now() - t0, end: Date.now() })
+      resolve({ code, killed, out: out.trim(), err: err.trim(), pid: c.pid, took: Date.now() - t0, end: Date.now() })
     })
   })
 }
@@ -382,7 +383,7 @@ test('clause 2i: report: one inbox file per kind named <stamp>.<that sender\'s p
     assert.ok(m, f)
     assert.equal(Number(m[1]), pids[m[2]], f)
   }
-  assert.notEqual(bogus.code, 0)
+  assert.equal(bogus.code, 1)
   assert.equal(inbox().length, 3)
   assert.equal(fs.readFileSync(held(body)[0], 'utf8'), BODY)
   assert.equal(fs.readFileSync(path.join(body.run, 'inbox', reportFile), 'utf8'), BODY)
@@ -453,7 +454,7 @@ test('clause 2l: wake types no /clear when the handoff predates the warning, the
   }
 })
 
-test('clause 2m: two sends in the same instant: both exit 0 and both messages kept (D7)', async () => {
+test('clause 2m: two sends started at once: both exit 0 and both messages kept (D7)', async () => {
   const burst = fixture({ status: 'working' })
   const [b1, b2] = await Promise.all([sender(burst, ['send', 'a', 'first']), sender(burst, ['send', 'a', 'second'])])
   assert.equal(b1.code, 0, show(burst, b1))
@@ -906,8 +907,8 @@ function wakeFx(roles, { limits = [], events = [], shim = {} } = {}) {
   setShim(fx, { panes })
   return fx
 }
-/** wake-all as a shell runs it: `clean` under env -i with PATH and HOME alone; otherwise with an orchestrator's
- *  environment whose TMPDIR is not the run's. Killed with SIGKILL past 60 s; a kill or a failed spawn rejects. */
+/** wake-all as a shell runs it: `clean` under env -i with PATH and HOME alone, before WAKE_ENV and env are added; otherwise with an orchestrator's
+ *  environment whose TMPDIR is not the run's. Killed with SIGKILL past 60 s; a kill resolves with code null and killed true, a failed spawn rejects. */
 function wakeAll(fx, { env = {}, clean = false } = {}) {
   const e = clean ? { PATH: `${fx.bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: fx.dir } : Object.fromEntries(Object.entries(process.env).filter(([k]) => !SCRUB.test(k)))
   if (!clean) Object.assign(e, { PATH: `${fx.bin}:${process.env.PATH}`, TMPDIR: path.join(fx.dir, 'elsewhere'), DCTR_ROLE: 'orchestrator', DCTR_CALLER: 'orchestrator' })
@@ -920,8 +921,7 @@ function wakeAll(fx, { env = {}, clean = false } = {}) {
     const kill = setTimeout(() => { killed = true; c.kill('SIGKILL') }, 60000)
     c.on('close', (code) => {
       clearTimeout(kill)
-      if (killed) return reject(new Error('wake-all ran past 60 s and was killed'))
-      resolve({ code, out, err: err.trim(), pid: c.pid, took: Date.now() - t0, words: out.split('\n').map((l) => /^dctr-send: wake-all (\S+) (\S+)$/.exec(l)).filter(Boolean).map((m) => `${m[1]} ${m[2]}`) })
+      resolve({ code, killed, out, err: err.trim(), pid: c.pid, took: Date.now() - t0, words: out.split('\n').map((l) => /^dctr-send: wake-all (\S+) (\S+)$/.exec(l)).filter(Boolean).map((m) => `${m[1]} ${m[2]}`) })
     })
   })
 }
@@ -967,7 +967,7 @@ test('clause 2x13: that wake-all reads each pane under a claim of its own naming
   assert.deepEqual(claims(sel), [])
 })
 
-test('clause 2x3: wake-all under env -i with PATH and HOME alone: exit 0, every call tagged sender:watcher, a typer\'s claim under <run>/tmpdir holds a\'s wake through two retries, and a\'s restart and nudge come only after the claim is removed; b is restarted and nudged (E15-D232)', async () => {
+test('clause 2x3: wake-all under env -i with PATH, HOME and the two wake-all timing overrides alone: exit 0, every call tagged sender:watcher, a typer\'s claim under <run>/tmpdir holds a\'s wake through two retries, and a\'s restart and nudge come only after the claim is removed; b is restarted and nudged (E15-D232)', async () => {
   // E15-D232: from a bare shell, the claims read under <run>/tmpdir.
   const bare = wakeFx({ a: {}, b: {} }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`, `${L(2)} b account 2026-11-09T12:00:00Z`] })
   const typerClaim = at(bare, () => path.join(autoCycleDir(), `typer.${paneToken(PANE)}.claim`))
@@ -1044,15 +1044,15 @@ test('clause 2x7: the first of those runs prints p woken, q unwoken and r unwoke
   assert.equal(rRetry2.code, 0)
 })
 
-test('clause 2x6b: a role whose record cannot be read, retried with a 200 ms interval over a 1000 ms window: between 2 and 7 retry u record lines, then exactly one unwoken line, nothing typed', async () => {
+test('clause 2x6b: a role whose record cannot be read, retried with a 200 ms interval over a 1000 ms window: between 1 and 7 retry u record lines naming L(1), then one unwoken u line naming L(1), nothing typed', async () => {
   // A record retry makes no pane call, so only the retry interval spaces its tries.
   const noRecord = wakeFx({ u: {} }, { limits: [`${L(1)} u account 2026-11-09T12:00:00Z`] })
   fs.rmSync(path.join(noRecord.dir, 'lane-u', 'docs', 'records', 'u.md'))
   const r = await wakeAll(noRecord, { env: { DCTR_WAKEALL_RETRY_MS: '200', DCTR_WAKEALL_WINDOW_MS: '1000' } })
   const retries = evWords(noRecord).filter((w) => w.startsWith('retry u '))
-  assert.ok(retries.length >= 2 && retries.length <= 7, `${retries.length} retries: ${wshow(noRecord, r)}`)
-  assert.deepEqual([...new Set(retries)], [`retry u ${L(1)} record`])
-  assert.equal(evWords(noRecord).filter((w) => w.startsWith('unwoken u ')).length, 1)
+  // At least one retry even if the process is suspended past the window after its first; at most what 200 ms spacing allows.
+  assert.ok(retries.length >= 1 && retries.length <= 7, `${retries.length} retries: ${wshow(noRecord, r)}`)
+  assert.deepEqual(evWords(noRecord).filter((w) => /^(retry|unwoken) u /.test(w)), [...retries.map(() => `retry u ${L(1)} record`), `unwoken u ${L(1)}`])
   assert.equal(typedTo(noRecord, 'u').length, 0)
 })
 
@@ -1293,7 +1293,7 @@ test('clause 2x14: a wake-all.lock whose pid has exited is replaced and the run 
   assert.equal(shimLog(torn).length, 0)
 })
 
-test('clause 2x15: with neither override set, wake-all retries a working pane every 30000 ms and writes unwoken after 20 such waits, the 600000 ms window, exiting 1 (E15 Recovery, XS-35)', async () => {
+test('clause 2x15: with both overrides set empty, wake-all retries a working pane every 30000 ms and writes unwoken after 20 such waits, the 600000 ms window, exiting 1 (E15 Recovery, XS-35)', async () => {
   // WB27: a preload makes every long wait instant and moves Date.now on by it, logging each, so the defaults run in milliseconds.
   const clockLog = path.join(tmp, 'clock.log'), preload = path.join(tmp, 'clock.mjs')
   write(preload, `import fs from 'node:fs'
@@ -1350,11 +1350,15 @@ test('clause 2z: wake on a handed-off pane whose restore file names the new sess
 const NEVER_HELD = '20261118T000000000Z.2.md'
 const NEVER = [['quick reads', {}], ['reads after /clear taking 6 s', { delayAfterClearMs: 6000 }]]
 test('clause 2z2: wake on a handed-off pane whose restore file never names the new session, its reads quick or cut off by the time left: exit 0, no woke line printed, /clear the one line typed and never the resume line, the held message and its pending marker as they were, and the wake ending by itself 9.5 s to 13 s after /clear (E15-D276)', async () => {
+  // Both wakes run before either fixture is judged, so a late change to the first during the second is seen.
+  const ran = []
   for (const [label, extra] of rows(NEVER)) {
     const fx = fixture({ laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n', shim: { clearSession: 'S-next', restoreAfterGets: 1e9, ...extra } })
     handed(fx, { latch: ['S'], warnedAt: H - 60000, handoffAt: H, session: 'S', transcript: clean })
     write(path.join(fx.run, 'held/a', NEVER_HELD), 'held before'); write(path.join(fx.run, 'pending/a', NEVER_HELD), '')
-    const r = await sender(fx, ['wake', 'a'])
+    ran.push([label, fx, await sender(fx, ['wake', 'a'])])
+  }
+  for (const [label, fx, r] of ran) {
     const clearAt = shimLog(fx).find((e) => e.typed?.text === '/clear')?.t
     const detail = `${label}: ${r.end - (clearAt ?? NaN)} ms after /clear; ${show(fx, r)}; pending ${JSON.stringify(pendingOf(fx))}`
     // From the /clear's typing call the resume line's wait runs its own WAKE_GIVE_UP_MS and then ends.
@@ -1598,7 +1602,7 @@ const stAll = (cwd) => rg(['-C', cwd, 'status', '--porcelain', '--untracked-file
 const tracked = (cwd, p) => rg(['-C', cwd, 'ls-files', '--error-unmatch', p]).status === 0
 const repoOnlyEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null' }
 
-test('clause 3l: without the sender, each class row carries its one defect (GIT_DIR naming nothing makes git print the phrase with a path, the removed-gitdir row\'s .git a file naming a gitdir that does not exist, which git refuses, the GIT_DIR rows\' handoff uncommitted in the lane, and clean against the other repository), the ceiling row\'s git prints the whole no-repository message inside the lane with the handoff uncommitted, the HEAD row\'s .git a directory without HEAD that git rejects, the nested HEAD row\'s git answering from the enclosing repository with the handoff committed and clean, the ceiling control\'s git printing the whole no-repository message from the handoff\'s directory and its shim printing it at the toplevel only under the ceiling, the no-repository lane has no .git above it, the boundary control\'s .git is in place and its shim prints the stop real git prints at /dev unless GIT_DISCOVERY_ACROSS_FILESYSTEM is set, each symlink row\'s lane path has no .git above it while the handoff\'s physical directory sits in a repository where it is modified, the GIT_CONFIG row\'s handoff untracked and ignored only under the inherited entry, the memory-link row\'s memory file a link git calls clean to a file it calls modified, the file-link row\'s lane path has no .git above it while its handoff is a link to a file modified in its repository, each user-rule row\'s handoff untracked, ignored under that user\'s HOME and not under the repository\'s rules alone, the repository-ignore control\'s handoff untracked and ignored by the repository\'s rules alone, the file-link control\'s handoff a link into its own repository with link, target and memory file tracked and clean, each outside-link row\'s handoff a link tracked in the lane to a file with no .git above it, with only the memory file modified or only the link retargeted, the second-repository memory row\'s link and handoff clean in the lane and the file it reaches modified in its own repository, the closed-directory row\'s memory link clean while its target is modified and its real path refused with EACCES, the missing-target row\'s memory link tracked and clean while its real path is refused with ENOENT, each outside-link control\'s link tracked in a clean lane to a file with no .git above it, the docs-link row\'s lane calling its docs link modified while both repositories it has named hold the handoff committed and clean, the docs-link control\'s lane tracking docs as a clean link to a repository holding the handoff committed and clean, each chain row\'s links each a link, the lane and the last repository clean with every file tracked and only the middle repository calling its link modified, the chain control\'s links and files all tracked in clean repositories, the untracked-link row\'s plain status empty while one listing every untracked file names the link, neither tracked nor ignored, the retargeted memory row\'s lane calling only its tracked memory link modified, which reaches a file with no .git above it, the linked control\'s lane path has no .git above it and its repository is clean with both files tracked, and the control\'s handoff is tracked, committed after the warning and landed through the shim, with no turn since', () => {
+test('clause 3l: without the sender, each class row carries its one defect (GIT_DIR naming nothing makes git print the phrase with a path, the removed-gitdir row\'s .git a file naming a gitdir that does not exist, which git refuses, the GIT_DIR rows\' handoff uncommitted in the lane, and clean against the other repository), the ceiling row\'s git prints the whole no-repository message inside the lane with the handoff uncommitted, the HEAD row\'s .git a directory without HEAD that git rejects, the nested HEAD row\'s git answering from the enclosing repository with the handoff committed and clean, the ceiling control\'s git printing the whole no-repository message from the handoff\'s directory and its shim printing it at the toplevel only under the ceiling, the no-repository lane has no .git above it, the boundary control\'s .git is in place and its shim prints the stop real git prints at /dev unless GIT_DISCOVERY_ACROSS_FILESYSTEM is set, each symlink row\'s lane path has no .git above it while the handoff\'s physical directory sits in a repository where it is modified, the GIT_CONFIG row\'s handoff untracked and ignored only under the inherited entry, the memory-link row\'s memory file a link git calls clean to a file it calls modified, the file-link row\'s lane path has no .git above it while its handoff is a link to a file modified in its repository, each user-rule row\'s handoff untracked, ignored under that user\'s HOME and not under the repository\'s rules alone, the repository-ignore control\'s handoff untracked and ignored by the repository\'s rules alone, the file-link control\'s handoff a link into its own repository with link, target and memory file tracked and clean, each outside-link row\'s handoff a link tracked in the lane to a file with no .git above it, with only the memory file modified or only the link retargeted, the second-repository memory row\'s link and handoff clean in the lane and the file it reaches modified in its own repository, the closed-directory row\'s memory link clean while its target is modified and its real path refused with EACCES, the missing-target row\'s memory link tracked and clean while its real path is refused with ENOENT, each outside-link control\'s link tracked in a clean lane to a file with no .git above it, the docs-link row\'s lane calling its docs link modified while both repositories it has named hold the handoff committed and clean, the docs-link control\'s lane tracking docs as a clean link to a repository holding the handoff committed and clean, each chain row\'s links each a link, the lane and the last repository clean with every file tracked and only the middle repository calling its link modified, the chain control\'s links and files all tracked in clean repositories, the untracked-link row\'s plain status empty while one listing every untracked file names the link, neither tracked nor ignored, the retargeted memory row\'s lane calling only its tracked memory link modified, which reaches a file with no .git above it, the linked control\'s lane path has no .git above it and its repository is clean with both files tracked, and the control\'s handoff is tracked and committed after the warning as its shim reads it, and landed as handoffLanded reads it with the git on the test\'s PATH, with no turn since', () => {
   rows(SUBARGS)
   for (const [label, fx] of rows(classFxs)) {
     const m = /^(the \w+(?: file)?) (absent|empty|unreadable)$/.exec(label)
@@ -1838,7 +1842,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
   // Under the ceiling the control's git prints the whole no-repository message from the handoff's directory, and its
   // shim prints that message at the toplevel too, while without the ceiling the shim reaches git's answer there.
   const underCeiling = rg(['-C', path.dirname(ceilingFx.handoff), ...SUBARGS['rev-parse']], { env: { ...process.env, LC_ALL: 'C', ...ceilingFx.env } })
-  const shimCeil = (env) => sp(path.join(ceilingFx.gitBin, 'git'), ['-C', ceilingFx.lane, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: '', ...env } })
+  const shimCeil = (env) => sp(path.join(ceilingFx.gitBin, 'git'), ['-C', ceilingFx.lane, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_CEILING_DIRECTORIES: '', ...env } })
   const shimCeilStop = shimCeil(ceilingFx.env), shimCeilClear = shimCeil({})
   assert.equal(underCeiling.status, 128, CLEARS[3])
   assert.equal(underCeiling.stderr.trim(), 'fatal: not a git repository (or any of the parent directories): .git', CLEARS[3])
@@ -1849,7 +1853,7 @@ test('clause 3l: without the sender, each class row carries its one defect (GIT_
   assert.equal(handoffLanded({ handoffPath: ceilingFx.handoff, memoryPath: memory(ceilingFx), warnedAt: latchOf(ceilingFx, 'S') }), true, CLEARS[3])
   // The boundary control's .git is where the walk finds it, its shim prints the stop real git prints at a mount point,
   // first line, and only GIT_DISCOVERY_ACROSS_FILESYSTEM lets it through to git's answer.
-  const shimRev = (env) => sp(path.join(boundaryFx.gitBin, 'git'), ['-C', path.dirname(boundaryFx.handoff), 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', env: { ...process.env, GIT_DISCOVERY_ACROSS_FILESYSTEM: '', ...env } })
+  const shimRev = (env) => sp(path.join(boundaryFx.gitBin, 'git'), ['-C', path.dirname(boundaryFx.handoff), 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_DISCOVERY_ACROSS_FILESYSTEM: '', ...env } })
   const shimBoundary = shimRev({}), shimAcross = shimRev({ GIT_DISCOVERY_ACROSS_FILESYSTEM: '1' })
   const realBoundary = rg(['-C', '/dev', 'rev-parse', '--is-inside-work-tree'], { env: { ...process.env, LC_ALL: 'C' } })
   assert.equal(fs.existsSync(path.join(boundaryFx.lane, '.git', 'HEAD')), true, CLEARS[2])
@@ -1979,8 +1983,7 @@ test('clause 3x: without the sender, the failing pane exits 1 twice then reads i
 
 // L12, without the sender: the restart shim's /exit leaves no agent session and its --resume line brings the session
 // back idle; exitIgnored keeps the session, resumeAs brings another, resumeFails none.
-const PLAYS = [[{}, [0, 'unknown:-', 0, 'idle:S-a']], [{ exitIgnored: true }, [0, 'working:S-a', 0, 'idle:S-a']], [{ resumeAs: 'S-other' }, [0, 'unknown:-', 0, 'idle:S-other']],
-  [{ resumeFails: true }, [0, 'unknown:-', 0, 'unknown:-']], [{ exitBare: true }, [0, 'working:-', 0, 'idle:S-a']]]
+const PLAYS = [{}, { exitIgnored: true }, { resumeAs: 'S-other' }, { resumeFails: true }, { exitBare: true }]
 test('clause 3x2: without the sender, the restart shim reads no agent after /exit and S-a idle after the --resume line; exitIgnored still reads S-a, resumeAs reads S-other, resumeFails no agent, exitBare working with no agent_session property at all, exitOdd unknown with session value 42; the unsafe fixture\'s pane reads idle on S-a;touch x; typeFailText fails the nudge alone; the swap fixture reads S-a three times and S-T on the fourth read', () => {
   const play = (shim) => {
     const fx = wakeFx({ a: { busy: 3 } }, { shim }), h = (...a) => shimRun(fx, ...a)
@@ -1988,13 +1991,14 @@ test('clause 3x2: without the sender, the restart shim reads no agent after /exi
     const e = h('pane', 'run', fx.pane.a, '/exit'), afterExit = read(), s = h('pane', 'run', fx.pane.a, 'sh x --resume S-a')
     return [e.status, afterExit, s.status, read()]
   }
-  for (const [shim, want] of rows(PLAYS)) assert.deepEqual(play(shim), want, JSON.stringify(shim))
+  const got = rows(PLAYS).map(play)
   const u = wakeFx({ a: { session: 'S-a;touch x' } }), uRead = getPane(u, u.pane.a)
   const nf = wakeFx({ a: {} }, { shim: { typeFailText: NUDGE } }), nfRun = (t) => shimRun(nf, 'pane', 'run', nf.pane.a, t).status
   const nfGot = [nfRun('/exit'), nfRun(NUDGE)]
   const raw = (shim) => { const fx = wakeFx({ a: {} }, { shim }); shimRun(fx, 'pane', 'run', fx.pane.a, '/exit'); return getPane(fx, fx.pane.a) }
   const bareRaw = raw({ exitBare: true }), oddRaw = raw({ exitOdd: true })
   const sw = wakeFx({ a: {} }, { shim: { events: [{ n: 4, session: 'S-T' }] } }), swGets = [1, 2, 3, 4].map(() => getPane(sw, sw.pane.a).agent_session.value)
+  assert.deepEqual(got, [[0, 'unknown:-', 0, 'idle:S-a'], [0, 'working:S-a', 0, 'idle:S-a'], [0, 'unknown:-', 0, 'idle:S-other'], [0, 'unknown:-', 0, 'unknown:-'], [0, 'working:-', 0, 'idle:S-a']])
   assert.equal(uRead.agent_status, 'idle')
   assert.equal(uRead.agent_session.value, 'S-a;touch x')
   assert.deepEqual(nfGot, [0, 1])
@@ -2005,7 +2009,7 @@ test('clause 3x2: without the sender, the restart shim reads no agent after /exi
   assert.equal(oddRaw.agent_session?.value, 42)
 })
 
-test('clause 3y: without the sender, the shim answers a /clear with success and only then writes its line onto the lock; another line leaves the lock alone (WC2)', () => {
+test('clause 3y: without the sender, the shim answers a /clear with success and writes its line onto the lock; another line leaves the lock alone (WC2)', () => {
   const fx = wakeFx({ a: {} })
   const lk = path.join(fx.run, 'wake-all.lock'); write(lk, 'pid 1\nns -\ntoken \n')
   setShim(fx, { onType: { text: '/clear', file: lk, line: 'taken' } })
@@ -2078,14 +2082,16 @@ test('clause 3z3: without the sender, the warned fixture names S in a warned lin
 test('clause 3z4: without the sender, 2z5\'s shim reads working twice then idle, the record naming no warned session until the read that returns idle has run and naming S (or, in the twin, S9 and not S) once it has (E15-D277)', () => {
   // 2z5's fixtures: the pane working on the first two reads and idle on the third, no warned line until the third has
   // run, and the line naming S (or S9) once it has.
+  const proof = []
   for (const named of ['S', 'S9']) {
     const fx = lateWarnFx(named)
     const get = () => getPane(fx).agent_status
     const warnedNow = () => sessionWarned(parseRecord(fs.readFileSync(fx.record, 'utf8')).entries, named) !== null
     const w0 = warnedNow(), s1 = get(), w1 = warnedNow(), s2 = get(), w2 = warnedNow(), s3 = get(), w3 = warnedNow()
     const otherNone = sessionWarned(parseRecord(fs.readFileSync(fx.record, 'utf8')).entries, named === 'S' ? 'S9' : 'S') === null
-    assert.deepEqual([named, w0, s1, w1, s2, w2, s3, w3, otherNone], [named, false, 'working', false, 'working', false, 'idle', true, true])
+    proof.push([named, w0, s1, w1, s2, w2, s3, w3, otherNone])
   }
+  assert.deepEqual(proof, [['S', false, 'working', false, 'working', false, 'idle', true, true], ['S9', false, 'working', false, 'working', false, 'idle', true, true]])
 })
 
 test('clause 3z5: without the sender, 2z6\'s pane reads working on every read, and its record names S in a warned line from the start (E15-D277)', () => {
@@ -2101,6 +2107,7 @@ test('clause 3z6: without the sender, 2z7\'s record names the late session in a 
   // on S-next with its restore file naming it), the resume line, then three reads, working twice then idle, the last
   // being read RW_READ. The record names no warned S-next (nor S-other) until read RW_READ has run, and names it once it
   // has. The old session S is handed off.
+  const rwProof = []
   for (const named of ['S-next', 'S-other']) {
     const fx = resumedWarnFx(named), herdr = (...a) => shimRun(fx, ...a)
     const get = () => getPane(fx)
@@ -2111,7 +2118,8 @@ test('clause 3z6: without the sender, 2z7\'s record names the late session in a 
     herdr('pane', 'run', PANE, RESUME_LINE); const afterResume = warnedNow()
     const late = [], seen = []
     for (let k = 0; k < 3; k++) { late.push(get().agent_status); seen.push(warnedNow()) }
-    const got = [named, beforeAll, afterClear, reads, ready, rf, afterResume, late, seen, handoffLanded({ handoffPath: fx.handoff, memoryPath: memory(fx), warnedAt: latchOf(fx, 'S') })]
-    assert.deepEqual(got, [named, false, false, ['working', 'working', 'idle'], 'S-next', 'S-next', false, ['working', 'working', 'idle'], [false, false, true], true])
+    rwProof.push([named, beforeAll, afterClear, reads, ready, rf, afterResume, late, seen, handoffLanded({ handoffPath: fx.handoff, memoryPath: memory(fx), warnedAt: latchOf(fx, 'S') })])
   }
+  const rwWant = (named) => [named, false, false, ['working', 'working', 'idle'], 'S-next', 'S-next', false, ['working', 'working', 'idle'], [false, false, true], true]
+  assert.deepEqual(rwProof, [rwWant('S-next'), rwWant('S-other')])
 })

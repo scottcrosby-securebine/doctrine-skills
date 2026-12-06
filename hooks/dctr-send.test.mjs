@@ -99,8 +99,10 @@ function failLaterReads(file) {
   return [count, () => { fs.readFileSync = real }]
 }
 
+// The claim file clause 2s hands paneClaimHeld, which clause 3i reads again after it.
+let twiceFile
 test('clause 2s: a live claim on w1:p1 whose file reads cleanly once and fails on any later read: paneClaimHeld counts it held, reading it once', () => fresh(() => {
-  const file = path.join(autoCycleDir(), 'other.claim')
+  const file = twiceFile = path.join(autoCycleDir(), 'other.claim')
   write(file, JSON.stringify({ pid: process.pid, pane: PANE }))
   const [count, undo] = failLaterReads(file)
   let held
@@ -109,16 +111,15 @@ test('clause 2s: a live claim on w1:p1 whose file reads cleanly once and fails o
   assert.equal(count.reads, 1)
 }))
 
-test('clause 3i: without paneClaimHeld, the claim file parses on its first read and fails with EIO on its second', () => fresh(() => {
-  const file = path.join(autoCycleDir(), 'other.claim')
-  write(file, JSON.stringify({ pid: process.pid, pane: PANE }))
+test('clause 3i: without paneClaimHeld, the claim file clause 2s passed parses on its first read and fails with EIO on its second', () => {
+  const file = twiceFile
   const [, undo] = failLaterReads(file)
   try {
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid)
     assert.throws(() => fs.readFileSync(file, 'utf8'), { code: 'EIO' })
   } finally { undo() }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid)
-}))
+})
 
 // ---------------------------------------------------------------- restoreFile, restored, stateDir
 
@@ -250,13 +251,14 @@ test('parseLimits on an account, a model and an other line and a line outside th
 })
 
 const EVENTS = ['2026-11-09T05:00:00.000Z woken b 2026-11-09T04:00:02.000Z', '2026-11-09T05:00:01.000Z held a x.md', '2026-11-09T05:00:02.000Z skip x 2026-11-09T04:00:01.000Z no-agent', '2026-11-09T05:00:03.000Z retry y 2026-11-09T04:00:02.000Z working']
-test('parseWakeLines on a woken, a held, a skip and a retry line: the three wake-all lines whole with their line index, the held line skipped; no text gives none', () => {
+test('parseWakeLines on a woken, a held, a skip and a retry line: the three wake-all lines whole with their line index, the held line skipped; undefined, and the null readText gives for a missing events.log, give none', () => {
   assert.deepEqual(parseWakeLines(rows(EVENTS).join('\n') + '\n'), [
     { at: '2026-11-09T05:00:00.000Z', word: 'woken', role: 'b', limit: '2026-11-09T04:00:02.000Z', rest: '', index: 0 },
     { at: '2026-11-09T05:00:02.000Z', word: 'skip', role: 'x', limit: '2026-11-09T04:00:01.000Z', rest: 'no-agent', index: 2 },
     { at: '2026-11-09T05:00:03.000Z', word: 'retry', role: 'y', limit: '2026-11-09T04:00:02.000Z', rest: 'working', index: 3 },
   ])
   assert.deepEqual(parseWakeLines(undefined), [])
+  assert.deepEqual(parseWakeLines(null), [])
 })
 
 /** Run fn with the given variables set (undefined unsets) and cwd, as the sender's own process has them. */
@@ -299,7 +301,7 @@ test('appendRecordLine of a relay line onto a record that ends with and without 
 
 // ---------------------------------------------------------------- the run lock wake-all holds
 
-test('takeRunLock on <run>/wake-all.lock: taken once and refused a second time; ownsRunLock true until a line is written onto the lock, then false; releaseRunLock leaves a lock that names another', () => {
+test('takeRunLock on <run>/wake-all.lock: taken once and refused a second time; ownsRunLock true until a line is written onto the lock, then false; releaseRunLock leaves that lock, and leaves a whole lock naming another live pid', () => {
   const lock = path.join(tmp, `run${++n}`, 'wake-all.lock'); fs.mkdirSync(path.dirname(lock))
   assert.equal(takeRunLock(lock), true)
   assert.equal(takeRunLock(lock), false)
@@ -308,6 +310,10 @@ test('takeRunLock on <run>/wake-all.lock: taken once and refused a second time; 
   assert.equal(ownsRunLock(lock), false)
   releaseRunLock(lock)
   assert.equal(fs.existsSync(lock), true)
+  const other = `pid ${process.ppid}\nns -\ntoken \n`
+  fs.writeFileSync(lock, other)
+  releaseRunLock(lock)
+  assert.equal(fs.readFileSync(lock, 'utf8'), other)
 })
 
 test('takeRunLock on a wake-all.lock naming a pid no process holds: replaced and owned, and releaseRunLock removes it; on an empty wake-all.lock: refused, the lock left as it was', () => {
