@@ -18,7 +18,7 @@
 // where the block's label says, `none found in the searched paths`; the two are never the same line.
 //
 // Pure functions (parseDoc, modelFrom, check, formatFinding, statusLines, boardRows, boardText, memberRecords) are exported for
-// hooks/dctr-project.selftest.mjs. The readers at the bottom are the only I/O. statusFor(root) is the status command's
+// hooks/dctr-project.test.mjs. The readers at the bottom are the only I/O. statusFor(root) is the status command's
 // wiring, exported for hooks/dctr-page.mjs.
 //
 // Rules: state, evidence, roster, coverage, item, entry, reference, impact, issues, pointer, id, members.
@@ -171,7 +171,7 @@ const currentBaseline = (doc) => doc.entries.filter((e) => e.type === 'ruling' &
  *
  *  Every way a return can stop counting is a way the combined-check rule can be narrowed with no suite
  *  noticing, and this repo's own review found the first four ONE AT A TIME, each after a repair had
- *  called the family closed. `T-counts` in `dctr-project.selftest.mjs` is the regression test that came
+ *  called the family closed. `T-counts` in `dctr-project.test.mjs` is the regression test that came
  *  out of that: a table that fixes an epic record, changes one thing per row, and asserts for each row
  *  whether the return counts.
  *
