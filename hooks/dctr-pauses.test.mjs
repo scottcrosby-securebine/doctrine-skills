@@ -2,9 +2,11 @@
 // tmp dir, no process, no herdr, no file read. Each title of a test that calls an export names the input it hands the
 // export and the answer it asserts; R17_WHY's title names its keys, its values written out in the test, and PAUSES'
 // names its codes, each code's action written out in the test; each "table holds at least one case" title names the
-// fixture table it checks. A row of the cycleDecision, notifyDecision and seatLive tables names what it sets over its
-// table's default facts (FACTS, NOTIFY_FACTS, LIVE_OPTS) and takes every other fact from them. Every return is
-// compared whole. Record fixtures are record lines read through parseRecord, as the hooks read a record, and every
+// fixture table it checks. A table row's title names the case its fixture is, and the answer it states is that
+// fixture's answer: the row holds every argument, and an argument the title does not name is the row's own (a session
+// start or turn end not named is 0). A row of the cycleDecision, notifyDecision and seatLive tables names what it sets
+// over its table's default facts (FACTS, NOTIFY_FACTS, LIVE_OPTS) and takes every other fact from them. Every return
+// is compared whole. Record fixtures are record lines read through parseRecord, as the hooks read a record, and every
 // test over one first asserts that each of its lines parses as a record form. Every call passes every argument and
 // key its production caller passes: cycleDecision the facts hooks/dctr-cycle.mjs builds, its three lazy facts as
 // functions whose calls the test records, notifyDecision and seatLive their callers' keys, promptGate the five fields
@@ -204,13 +206,13 @@ for (const [name, reason, want] of table('PAUSE_ACTION', PAUSE_ACTION)) {
 // ---------------------------------------------------------------- the paused line, the message, the token, the toast
 
 const PAUSED_LINE = [
-  ['a reason and no session', ['x happened', null], '- auto-cycle paused: x happened', { reason: 'x happened', session: null }],
-  ['a reason and session s1', [R8, 's1'], `- auto-cycle paused: ${R8} [session s1]`, { reason: R8, session: 's1' }],
-  ['a reason holding a newline and session s1', ['Claude API error: a\n  b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
-  ['a reason holding a lone carriage return', ['Claude API error: a\rb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
-  ['a reason holding U+2028', ['Claude API error: a\u2028b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
-  ['a reason holding U+2029', ['Claude API error: a \u2029 b', null], '- auto-cycle paused: Claude API error: a b', { reason: 'Claude API error: a b', session: null }],
-  ['a reason holding CRLF', ['Claude API error: a\r\nb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
+  ['the reason "x happened" and no session', ['x happened', null], '- auto-cycle paused: x happened', { reason: 'x happened', session: null }],
+  ['R8\'s reason and session s1', [R8, 's1'], `- auto-cycle paused: ${R8} [session s1]`, { reason: R8, session: 's1' }],
+  ['the reason "Claude API error: a", a newline, "  b" and session s1', ['Claude API error: a\n  b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
+  ['the reason "Claude API error: a", a carriage return, "b" and session s1', ['Claude API error: a\rb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
+  ['the reason "Claude API error: a", U+2028, "b" and session s1', ['Claude API error: a\u2028b', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
+  ['the reason "Claude API error: a ", U+2029, " b" and no session', ['Claude API error: a \u2029 b', null], '- auto-cycle paused: Claude API error: a b', { reason: 'Claude API error: a b', session: null }],
+  ['the reason "Claude API error: a", CRLF, "b" and session s1', ['Claude API error: a\r\nb', 's1'], '- auto-cycle paused: Claude API error: a b [session s1]', { reason: 'Claude API error: a b', session: 's1' }],
 ]
 for (const [name, args, line, parsed] of table('PAUSED_LINE', PAUSED_LINE)) {
   test(`pausedLine: ${name} is ${show(line)}, one record line that parses back as reason ${show(parsed.reason)} and session ${show(parsed.session)}`, () => {
@@ -279,11 +281,11 @@ const BLOCK = (why) => ({ act: 'block', reason: `doctrine auto-cycle: not sent, 
 const PROMPT_GATE = [
   ['an unmarked prompt in an unmarked payload, no restore file', { prompt: 'hello', session: 's1', pane: 'p1', restored: null, raw: payload('hello') }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
   ['a marked string prompt in the session the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's1', raw: payload(MARKED) }, { act: 'pass', reason: "the session the auto-cycle's /clear started" }],
-  ['a marked string prompt in another session than the restore file names', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's0', raw: payload(MARKED) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
+  ['a marked string prompt in session s1, the restore file naming s0', { prompt: MARKED, session: 's1', pane: 'p1', restored: 's0', raw: payload(MARKED) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
   ['a marked string prompt with no pane', { prompt: MARKED, session: 's1', pane: null, restored: null, raw: payload(MARKED) }, BLOCK('this session has no herdr pane')],
   ['a marked string prompt in a pane, with no session id', { prompt: MARKED, session: undefined, pane: 'p1', restored: 's1', raw: JSON.stringify({ prompt: MARKED }) }, BLOCK('the prompt names no session')],
   ['a marked string prompt in a pane, with a session id and no restore file', { prompt: MARKED, session: 's1', pane: 'p1', restored: null, raw: payload(MARKED) }, BLOCK("no session was started in this pane by the auto-cycle's /clear")],
-  ['an unmarked string prompt whose payload carries the mark in another field, in another session than the restore file names', { prompt: 'hi', session: 's1', pane: 'p1', restored: 's0', raw: payload('hi', { note: RESUME_MARK }) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
+  ['an unmarked string prompt whose payload carries the mark in another field, in session s1, the restore file naming s0', { prompt: 'hi', session: 's1', pane: 'p1', restored: 's0', raw: payload('hi', { note: RESUME_MARK }) }, BLOCK("the auto-cycle's /clear started session s0 in this pane, not this one")],
   ['a marked prompt that is not a string, in the session the restore file names', { prompt: [{ type: 'text', text: MARKED }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: MARKED }]) }, BLOCK('the payload is marked but its prompt is not text the gate can read')],
   ['an unmarked prompt that is not a string, in an unmarked payload', { prompt: [{ type: 'text', text: 'hi' }], session: 's1', pane: 'p1', restored: 's1', raw: payload([{ type: 'text', text: 'hi' }]) }, { act: 'pass', reason: 'not a line the auto-cycle typed' }],
 ]
@@ -365,8 +367,8 @@ const PAUSE_STANDS = [
   ['R1 standing behind a ready line, a new R1', [L.warned('s1'), L.paused(R1), L.ready], 0, R1, 0, 's1', true],
   ['R1 standing, a new R8', [L.warned('s1'), L.paused(R1)], 0, R8, 0, 's1', true],
   ['nothing standing, a new R8', [L.warned('s1'), L.ready], 0, R8, 0, 's1', false],
-  ['R9 tagged s1 at line 2, turn end at line 2, a new R9 for session s1', [L.warned('s1'), L.paused(R9, 's1')], 0, 'Claude API error: timeout', 2, 's1', false],
-  ['R9 tagged s1 at line 2, turn end at line 1, a new R9 for session s1', [L.warned('s1'), L.paused(R9, 's1')], 0, 'Claude API error: timeout', 1, 's1', true],
+  ['R9 tagged s1 at line 2, session start 0, turn end at line 2, a new R9 for session s1', [L.warned('s1'), L.paused(R9, 's1')], 0, 'Claude API error: timeout', 2, 's1', false],
+  ['R9 tagged s1 at line 2, session start 0, turn end at line 1, a new R9 for session s1', [L.warned('s1'), L.paused(R9, 's1')], 0, 'Claude API error: timeout', 1, 's1', true],
   ['R1 at line 2, turn end at line 2, a new R1', [L.warned('s1'), L.paused(R1)], 0, R1, 2, 's1', true],
   ['R2 resolved by an Open line, a new R2', [L.warned('s1'), L.paused(R2), L.open], 0, R2, 0, 's1', false],
   ['R9 tagged s2 standing, a new R9 for session s1', [L.warned('s1'), L.paused(R9, 's2')], 0, R9, 0, 's1', false],
@@ -428,11 +430,11 @@ for (const [name, lines, key, sessions, want] of table('PAUSED_SINCE_CLAIM', PAU
 // [case, record lines, the paused line's number, startLine, want]
 const PAUSE_ACTION_AT = [
   ['R1 after a warned line', [L.warned('s1'), L.paused(R1)], 2, 0, 'delete it, then /clear and type resume'],
-  ['the skills\' question after a warned line, session start 0', [L.warned('s1'), L.paused(QUESTION)], 2, 0, 'answer in the pane, then /clear and type resume'],
+  ['the skills\' question right after a warned line, session start 0', [L.warned('s1'), L.paused(QUESTION)], 2, 0, 'answer in the pane, then /clear and type resume'],
   ['the skills\' question after an on line and no warned line', [L.on, L.paused(QUESTION)], 2, 0, 'answer in the pane'],
   ['the skills\' question after a warned line at line 1, session start 2', [L.warned('s1'), L.ready, L.paused(QUESTION)], 3, 2, 'answer in the pane'],
   ['the skills\' question after a cycle line that follows a warned line', [L.warned('s1'), L.cycle(1, 'ab12'), L.paused(QUESTION)], 3, 0, 'answer in the pane'],
-  ['Codex\'s API error after a warned line, session start 0', [L.warned('s1'), L.paused('Codex API error: overloaded', 's1')], 2, 0, 'retry in the pane, then /clear and type resume'],
+  ['Codex\'s API error right after a warned line, session start 0', [L.warned('s1'), L.paused('Codex API error: overloaded', 's1')], 2, 0, 'retry in the pane, then /clear and type resume'],
   ['Codex\'s API error with no anchor before it', [L.paused('Codex API error: overloaded', 's1')], 1, 0, 'retry in the pane'],
   ['Claude\'s API error after a warned line', [L.warned('s1'), L.paused(R9, 's1')], 2, 0, 'retry in the pane'],
 ]
@@ -447,11 +449,11 @@ for (const [name, lines, line, start, want] of table('PAUSE_ACTION_AT', PAUSE_AC
 
 // [case, record lines, startLine, sessionId, want]
 const AUTOCYCLE_TOKEN = [
-  ['R1 standing', [L.on, L.warned('s1'), L.paused(R1)], 0, 's1', `auto-cycle paused·${R1.slice(0, 40)}`],
+  ['R1 the only pause, standing', [L.on, L.warned('s1'), L.paused(R1)], 0, 's1', `auto-cycle paused·${R1.slice(0, 40)}`],
   ['R1 then R5 standing', [L.on, L.warned('s1'), L.paused(R1), L.paused(R5)], 0, 's1', `auto-cycle paused·${R5}`],
   ['cycle 3 under cap 10, nothing standing', [L.on, L.cycle(3, 'ab12'), L.ready], 0, 's1', 'auto-cycle on·cycle 3 of 10'],
   ['cycle 3 under a later cap 20', [L.on, L.cycle(3, 'ab12'), L.on20], 0, 's1', 'auto-cycle on·cycle 3 of 20'],
-  ['no cycle line and no on line', [L.open], 0, 's1', 'auto-cycle on·cycle 0 of 10'],
+  ['a record holding only an Open state line', [L.open], 0, 's1', 'auto-cycle on·cycle 0 of 10'],
   ['only R8 tagged s2 standing, for session s1', [L.on, L.warned('s1'), L.paused(R8, 's2')], 0, 's1', 'auto-cycle on·cycle 0 of 10'],
   ['only R8 tagged s2 standing, no session', [L.on, L.warned('s1'), L.paused(R8, 's2')], 0, null, `auto-cycle paused·${R8}`],
 ]
@@ -480,7 +482,7 @@ const REPO_OF = [
   ['a file two folders under a .git', '/a/b/c/rec.md', ['/a/.git'], '/a'],
   ['a file beside a .git', '/a/b/rec.md', ['/a/b/.git', '/a/.git'], '/a/b'],
   ['a file with no .git above it', '/a/b/c/rec.md', [], '/a/b/c'],
-  ['a path with .. in it that resolves to a file two folders under a .git', '/a/b/../c/rec.md', ['/a/.git'], '/a'],
+  ['a path with .. in it that resolves to a file one folder under a .git', '/a/b/../c/rec.md', ['/a/.git'], '/a'],
 ]
 for (const [name, file, paths, want] of table('REPO_OF', REPO_OF)) {
   test(`repoOf: ${name}: ${want}`, () => assert.equal(repoOf(file, has(...paths)), want))
@@ -517,7 +519,7 @@ const NO_PAUSING = { blocked: null, alarm: null, question: null }
 // [case, record lines, want]
 const PAUSING = [
   ['an Open state line', [L.open], NO_PAUSING],
-  ['a Blocked state line', [L.blocked], { ...NO_PAUSING, blocked: 'State: Blocked on q1' }],
+  ['the state line "State: Blocked on q1"', [L.blocked], { ...NO_PAUSING, blocked: 'State: Blocked on q1' }],
   ['Blocked then Open', [L.blocked, L.open], NO_PAUSING],
   ['a round alarm', [L.open, L.alarm('round')], { ...NO_PAUSING, alarm: 'round' }],
   ['a round alarm then a ruling', [L.alarm('round'), L.ruling], NO_PAUSING],
@@ -539,7 +541,7 @@ const ENDS_READY = [
   ['the ready line last with trailing blank lines', 'Handoff written.\nauto-cycle: ready\n\n', true],
   ['the ready line as a list item in inline code', 'Done.\n- `auto-cycle: ready`', true],
   ['the ready line in bold', 'Done.\n**auto-cycle: ready**', true],
-  ['the ready line with a line of text after it', 'auto-cycle: ready\nmore to say', false],
+  ['the ready line with the line "more to say" after it', 'auto-cycle: ready\nmore to say', false],
   ['the ready line with words after it on its line', 'auto-cycle: ready now', false],
   ['no message', undefined, false],
 ]
@@ -591,6 +593,7 @@ const SEAT_LIVE = [
   ['a seat its stop marked stopped, its marker naming a pane', { ...GP, paneId: 'p9', stopped: true }, {}, false],
   ['a seat with a codex job link, the job running', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'running' }, true],
   ['a seat with a codex job link, the job completed', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'completed' }, false],
+  ['a seat with a codex job link, the job queued', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'queued' }, true],
   ['a seat with a codex job link, the status unreadable', { ...CODEX, codexJob: '/j.json' }, { jobStatus: null }, true],
   ['a seat with a codex job link, the job running, an empty in-flight list', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'running', inFlight: new Set() }, true],
   ['a seat with a codex job link, the job completed, an empty in-flight list', { ...CODEX, codexJob: '/j.json' }, { jobStatus: 'completed', inFlight: new Set() }, false],
@@ -633,7 +636,7 @@ const PROGRESS = [
   ['two cycles, a finding raised between them', [L.on, L.cycle(1, 'ab12'), `- finding: F1 raised ${T} blocking a defect`, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
   ['two cycles, a finding cleared between them', [L.on, L.cycle(1, 'ab12'), `- finding: F1 cleared ${T} the diff`, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
   ['two cycles, a ruling line between them', [L.on, L.cycle(1, 'ab12'), L.ruling, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
-  ['two cycles, one tree, a handoff\'s wave between them, the tree unchanged now', [L.on, L.cycle(1, 'ab12'), L.waveVia, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: 'no progress' }],
+  ['cap 10, two cycles, one tree, a handoff\'s wave between them, the tree unchanged now', [L.on, L.cycle(1, 'ab12'), L.waveVia, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: 'no progress' }],
   ['two cycles, a seat\'s wave between them', [L.on, L.cycle(1, 'ab12'), L.wave, L.cycle(2, 'ab12')], 'ab12', { n: 3, cap: 10, pause: null }],
   ['two cycles, a round line after the second', [L.on, L.cycle(1, 'ab12'), L.cycle(2, 'ab12'), L.round], 'ab12', { n: 3, cap: 10, pause: null }],
 ]
@@ -703,11 +706,11 @@ const CODEX_STOP = { ...IDLE_STOP, inFlight: null }
 // [case, event, facts over NOTIFY_FACTS, want]
 const NOTIFY = [
   ['a StopFailure with error overloaded on Claude', 'StopFailure', { error: 'overloaded' }, R9],
-  ['a StopFailure with error overloaded on Codex', 'StopFailure', { error: 'overloaded', host: 'codex', lastStop: CODEX_STOP }, 'Codex API error: overloaded'],
+  ['a StopFailure with error overloaded on Codex, after a Codex Stop', 'StopFailure', { error: 'overloaded', host: 'codex', lastStop: CODEX_STOP }, 'Codex API error: overloaded'],
   ['a StopFailure with no error on Claude', 'StopFailure', {}, 'Claude API error: unknown'],
   ['a permission prompt', 'permission_prompt', {}, 'waiting for your permission approval'],
-  ['unknown background work, why ps failed', 'background_unknown', { why: 'ps failed', host: 'codex', lastStop: CODEX_STOP }, UNKNOWN_BG],
-  ['unknown background work, no why', 'background_unknown', { host: 'codex', lastStop: CODEX_STOP }, 'could not tell whether background work is still running: unknown'],
+  ['unknown background work on Codex after a Codex Stop, why ps failed', 'background_unknown', { why: 'ps failed', host: 'codex', lastStop: CODEX_STOP }, UNKNOWN_BG],
+  ['unknown background work on Codex after a Codex Stop, no why', 'background_unknown', { host: 'codex', lastStop: CODEX_STOP }, 'could not tell whether background work is still running: unknown'],
   ['another notification type', 'auth_success', {}, null],
   ['an idle prompt after an idle Stop', 'idle_prompt', {}, R8],
   ['an idle prompt while a claim is held', 'idle_prompt', { claimHeld: true }, null],
