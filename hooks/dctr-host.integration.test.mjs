@@ -572,6 +572,21 @@ for (const [h, host] of Object.entries(HOSTS)) {
       test('clause 3o7 hc: python3 -V on that PATH fails to spawn with ENOENT, run with no seam', () => {
         assert.equal(spawnSync('python3', ['-V'], { env: { ...process.env, PATH: bare }, ...LIMIT }).error?.code, 'ENOENT')
       })
+      // A python3 that runs but cannot import what an attach needs (fcntl, pty or termios), as on a host without a pty.
+      const noPty = path.join(tmp, 'nopty')
+      fs.mkdirSync(noPty, { recursive: true })
+      fs.writeFileSync(path.join(noPty, 'python3'), `#!/bin/sh\ncase "$*" in *fcntl*|*pty*|*termios*) echo 'ModuleNotFoundError' >&2; exit 1;; esac\nexec '${realPython.stdout.trim()}' "$@"\n`, { mode: 0o755 })
+      test('clause 1o12 hc: with a python3 that cannot import fcntl, pty or termios first on PATH, cannotType names python3', () => {
+        const oldPath = process.env.PATH
+        process.env.PATH = `${noPty}:${oldPath}`
+        let why
+        try { why = v(() => host.cannotType()) } finally { process.env.PATH = oldPath }
+        assert.match(typeof why === 'string' ? why : '', /python3/)
+      })
+      test('clause 3o12 hc: that python3 exits 1 on import fcntl, on import pty and on import termios, and 0 on import sys, run with no seam', () => {
+        const run = (mod) => spawnSync('python3', ['-I', '-c', `import ${mod}`], { env: { ...process.env, PATH: `${noPty}:${process.env.PATH}` }, ...LIMIT }).status
+        assert.deepStrictEqual(['fcntl', 'pty', 'termios', 'sys'].map(run), [1, 1, 1, 0])
+      })
       let endedGet
       test('clause 1m2 hc: recorderAlive of a finished terminal, of a terminal hc does not know and of one running another command is false; of a reply naming no foreground program it throws', () => {
         // A terminal of its own: a remover still waiting from an earlier clause may name t1, and would remove it once finished.
