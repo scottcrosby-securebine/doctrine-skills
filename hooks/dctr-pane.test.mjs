@@ -86,6 +86,8 @@ test('recorderLine on linux and darwin: neither line carries -k, -I or -B (input
   const lin = recorderLine('/t/x.log', 'ssh h', 'linux')
   const mac = recorderLine('/t/x.log', 'ssh h', 'darwin')
   assert.doesNotMatch(lin + mac, / -k| -I| -B/)
+  assert.equal(lin, "script -q -f -c 'ssh h' '/t/x.log'")
+  assert.equal(mac, "script -q -F '/t/x.log' bash -c 'ssh h'")
 })
 
 // ---------------------------------------------------------------- cap counting
@@ -496,7 +498,7 @@ test("the stat fixture really has a ') ' inside its command name", () => {
   assert.ok(STAT_LINE.indexOf(') ') < STAT_LINE.lastIndexOf(') '))
 })
 
-test("holderAlive on this pid naming this process's namespace inode under an init start time not its own (1, or 2 where its own is 1): null; that identity really differs from this process's", {
+test("holderAlive on this pid naming this process's namespace inode with '@1' after it (or '@2' where its own reads '@1'): null; that identity string really differs from this process's", {
   skip: !(OWN !== null && OWN.includes('@')) && "ownPidNs is null (/proc/self/ns/pid cannot be read) or carries no '@'",
 }, () => {
   const at = OWN.indexOf('@')
