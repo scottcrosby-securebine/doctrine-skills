@@ -1,20 +1,27 @@
 // node:test fast suite for hooks/dctr-typer.mjs, the auto-cycle typer, run in process with no child process, no tmp
 // dir and no herdr. The typer exports nothing and runs its loop when loaded (E20-R15), so this file tests the
 // decisions its loop imports, called as the typer calls them: typerStep, typedAfter, userTyped, transcriptEntries and
-// TYPER_TIMES from dctr-typerstep.mjs, pausedSinceClaim, R17_WHY, RESUME_LINE and promptGate from dctr-pauses.mjs. The
-// process the typer is, its herdr calls and its record writes are tested in hooks/dctr-typer.integration.test.mjs.
+// TYPER_TIMES from dctr-typerstep.mjs; pausedSinceClaim, autoCycleActive, stopFileRepo, repoOf, pauseReason,
+// R17_WHY, READY_STATUSES and RESUME_LINE from dctr-pauses.mjs; composerIdle and codexAborted from dctr-codexhost.mjs. It also
+// tests promptGate from dctr-pauses.mjs, which the typer does not import: the prompt gate's decision, which the resume
+// line the typer types passes through. The process the typer is, its herdr calls and its record writes are tested in
+// hooks/dctr-typer.integration.test.mjs.
 //
-// Every typerStep observation carries every key the typer's loop passes. `ts` builds it from BASE: a Claude Code host,
-// the clear stage, auto-cycle active, no stop file, no pause since the claim, no other claim, herdr reading the pane
-// idle, unfocused and on the old session, nothing new in the old transcript, no line mid-write, no restore file, no
-// resume sent, no first turn, nothing waited, timings T. typedNew and aborted take what the typer passes for the
-// stage and restore file: false once a restore file is read after the /clear, null otherwise. A title names each fact
-// its test sets apart from BASE and the answer it asserts for that observation; a fact it does not name is BASE's.
+// Every typerStep observation carries every key the typer's loop passes, with the value it passes. `ts` builds it from
+// BASE: the clear stage, auto-cycle active, no stop file, no pause since the claim, no other claim, herdr reading the
+// pane idle, unfocused and on the old session, nothing new in the old transcript, no line mid-write, no restore file,
+// no resume sent, no first turn, nothing waited, timings T, and host undefined, composer null and gated null, as on
+// Claude Code, whose launch carries no host and whose typer reads no pane text and no gated marker. typedNew and
+// aborted take what the typer passes for the stage and restore file unless a test sets them: past the /clear with a
+// restore file the new transcript is read, so typedNew is false, and aborted, in the confirm stage, is false on Codex
+// and undefined on Claude Code (only the Codex reader adds it); otherwise both are null. A title names each fact its
+// test sets apart from BASE and the answer it asserts for that observation; a fact it does not name is BASE's.
 // Every module-scope table, emptied, trips a test.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { typerStep, typedAfter, userTyped, transcriptEntries, TYPER_TIMES } from './dctr-typerstep.mjs'
-import { pausedSinceClaim, R17_WHY, RESUME_LINE, promptGate } from './dctr-pauses.mjs'
+import { pausedSinceClaim, R17_WHY, RESUME_LINE, promptGate, autoCycleActive, stopFileRepo, repoOf, pauseReason, READY_STATUSES } from './dctr-pauses.mjs'
+import { composerIdle, codexAborted } from './dctr-codexhost.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import * as F from './dctr-codex.fixtures.mjs'
 
@@ -27,14 +34,17 @@ const T = { poll: 20, idle: 150, restore: 400, session: 400, firstTurn: 300 }
 const idle = { status: 'idle', focused: false, session: 'old' }
 const BASE = {
   stage: 'clear', active: true, stopRepo: null, pausedSinceClaim: false, pane: idle, oldSession: 'old', restore: null, resumes: 0,
-  times: T, cycled: false, otherClaim: false, midWrite: null, grew: false, host: 'claude', composer: null, gated: null,
+  times: T, cycled: false, otherClaim: false, midWrite: null, grew: false, host: undefined, composer: null, gated: null,
   firstTurn: false, absentFor: 0, waited: 0, notIdle: 0, sessionWait: 0,
 }
-// The typer reads the new transcript, so typedNew and aborted are booleans, only after the /clear with a restore file.
+// The typer reads the new transcript only past the /clear with a restore file: typedNew false there, else null; aborted
+// is the reader's in the confirm stage (false on Codex, undefined on Claude Code) and null wherever none was read.
 const ts = (o) => {
   const obs = { ...BASE, ...o }
   const read = obs.stage !== 'clear' && Boolean(obs.restore)
-  return typerStep({ typedNew: read ? false : null, aborted: obs.stage === 'confirm' && read ? false : null, ...obs })
+  if (!('typedNew' in o)) obs.typedNew = read ? false : null
+  if (!('aborted' in o)) obs.aborted = obs.stage === 'confirm' && read && obs.typedNew !== null ? (obs.host === 'codex' ? false : undefined) : null
+  return typerStep(obs)
 }
 const NEW = { session: 'new', transcript: '/n.jsonl' }
 const NEWP = { ...idle, session: 'new' }
@@ -127,7 +137,7 @@ test('typerStep, clear stage: working for 10 ms of a 150 ms grace waits; working
   assert.deepStrictEqual(failed, LOOKUP)
 })
 
-test('typerStep, clear stage, working for 200 ms: new entries wait (unfocused on both hosts, focused on Claude Code); no new entries pause R17; new entries on an idle pane pause R16 (S2)', () => {
+test('typerStep, clear stage, working for 200 ms: new entries wait (unfocused on Claude Code and on Codex with an empty composer, focused on Claude Code); no new entries pause R17; new entries on an idle pane pause R16 (S2)', () => {
   const ran = ts({ grew: true, pane: BUSYP, notIdle: 200 }), focused = ts({ grew: true, pane: { ...BUSYP, focused: true }, notIdle: 200 })
   const codex = ts({ host: 'codex', composer: true, grew: true, pane: BUSYP, notIdle: 200 })
   const quiet = ts({ grew: false, pane: BUSYP, notIdle: 200 }), typed = ts({ grew: true })
@@ -154,7 +164,7 @@ const SENDS = table('SENDS', [
     [cyc({ act: 'resume', reason: 'no first turn yet, so the resume line once more' }), cyc(wait('the pane shows no composer yet')), cyc(wait('the pane shows no composer yet')), cyc(NOCOMPOSER), cyc(R16)]],
 ])
 
-test('Codex typerStep on the /clear, the first resume and the retry: an empty composer sends; no composer line waits at 0 ms and 399 ms of the 400 ms session bound, then pauses R17 naming the composer; a draft pauses R16 (E10-D28)', () => {
+test('Codex typerStep on the /clear, the first resume one poll after the /clear, and the retry (confirm stage, a restore file, herdr on session new, one resume sent, nothing typed, the 300 ms first-turn wait over, one poll beside the restore file): an empty composer sends; no composer line waits at 0 ms and 399 ms of the 400 ms session bound, then pauses R17 naming the composer; a draft pauses R16 (E10-D28)', () => {
   for (const [n, o, [empty, at0, at399, at400, draft]] of rows(SENDS)) {
     const got = [ts({ ...o, composer: true }), ts({ ...o, composer: 'absent', absentFor: 0 }), ts({ ...o, composer: 'absent', absentFor: T.session - 1 }),
       ts({ ...o, composer: 'absent', absentFor: T.session }), ts({ ...o, composer: false })]
@@ -229,13 +239,33 @@ const PANES = table('PANES', [['old', idle], ['another', NEWP], ['error', { erro
   ['empty', { ...idle, session: '' }]])
 const NO_READING = table('NO_READING', ['error', 'missing', 'no session', 'empty'])
 
-test('typerStep over 192 resume and confirm observations (stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled or not, one resume sent, nothing typed): the cycle flag exactly when a restore file or herdr names another session and not yet cycled; R14 only on another session, R18 only on the old one; no reading never R16, and R17 lookup in the resume stage with no restore file at 500 ms (E8-D28, RT2-B1)', () => {
-  const classBad = []
+// E8-D28: every sweep row's whole answer, written per row class, not computed: [stage, restore file or none, pane reading
+// (a no-reading name stands for all four)] -> [whether a row not yet cycled carries the cycle flag, the answer at waited
+// 100 and sessionWait 100, 100 and 500, 500 and 100, 500 and 500].
+const WR = wait('waiting for the restore file'), WFT = wait('waiting for the first turn'), WOLD = wait('herdr still reports the old session')
+const R18OLD = pause('R18', '/clear did not take: session old still running')
+const SWEEP = table('SWEEP', {
+  'resume none old': [false, [WR, WR, R18OLD, R18OLD]],
+  'resume none another': [true, [WR, WR, R14, R14]],
+  'resume none no reading': [false, [WR, WR, LOOKUP, LOOKUP]],
+  'resume restore old': [true, [WOLD, NOSESSION, WOLD, NOSESSION]],
+  'resume restore another': [true, [RESUMES, RESUMES, RESUMES, RESUMES]],
+  'resume restore no reading': [true, [LOOKUP, LOOKUP, LOOKUP, LOOKUP]],
+  'confirm none old': [false, [WFT, WFT, UNREAD, UNREAD]],
+  'confirm none another': [true, [WFT, WFT, UNREAD, UNREAD]],
+  'confirm none no reading': [false, [WFT, WFT, UNREAD, UNREAD]],
+  'confirm restore old': [true, [WFT, WFT, WOLD, NOSESSION]],
+  'confirm restore another': [true, [WFT, WFT, RESUMES, RESUMES]],
+  'confirm restore no reading': [true, [WFT, WFT, LOOKUP, LOOKUP]],
+})
+
+test('typerStep over 192 resume and confirm observations (stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled or not, one resume sent, the new transcript read with nothing typed where a restore file names it, unread where none does): each return whole as SWEEP has it for its row class; the cycle flag exactly when a restore file or herdr names another session and not yet cycled; R14 only on another session, R18 only on the old one; no reading never R16, and R17 lookup in the resume stage with no restore file at 500 ms (E8-D28, RT2-B1)', () => {
+  const classBad = [], got = [], want = []
   let classCount = 0
   for (const stage of ['resume', 'confirm']) for (const restore of [null, NEW]) for (const [pname, pane] of rows(PANES))
     for (const waited of [100, 500]) for (const sessionWait of [100, 500]) for (const cycled of [false, true]) {
       classCount++
-      const r = ts({ stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: false })
+      const r = ts({ stage, restore, pane, waited, sessionWait, cycled, resumes: 1 })
       const took = Boolean(restore) || pname === 'another'
       const tag = `${stage} restore=${Boolean(restore)} pane=${pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}: ${JSON.stringify(r)}`
       if (Boolean(r.cycle) !== (took && !cycled)) classBad.push(`(a) ${tag}`)
@@ -243,9 +273,15 @@ test('typerStep over 192 resume and confirm observations (stage, restore file or
       if (r.code === 'R18' && pname !== 'old') classBad.push(`(b) ${tag}`)
       if (rows(NO_READING).includes(pname) && r.code === 'R16') classBad.push(`(c) ${tag}`)
       if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== 'could not type into the pane: herdr could not read the pane') classBad.push(`(c) ${tag}`)
+      const key = `${stage} ${restore ? 'restore' : 'none'} ${NO_READING.includes(pname) ? 'no reading' : pname}`
+      assert.ok(SWEEP[key], `SWEEP has no row class ${key}`)
+      const [flag, answers] = SWEEP[key], answer = answers[(waited === 500 ? 2 : 0) + (sessionWait === 500 ? 1 : 0)]
+      got.push([tag, r])
+      want.push([tag, flag && !cycled ? cyc(answer) : answer])
     }
   assert.equal(classCount, 192)
   assert.deepStrictEqual(classBad, [])
+  assert.deepStrictEqual(got.map(([, r]) => r), want.map(([, w]) => w), JSON.stringify(got.filter(([, r], i) => JSON.stringify(r) !== JSON.stringify(want[i][1])).map(([t]) => t)))
 })
 
 test('typerStep sets no cycle flag: clear stage with herdr on another session (R16), BASE (clear), and in the resume stage with a restore file, auto-cycle not active or a paused line since the claim (abort)', () => {
@@ -352,7 +388,7 @@ test('userTyped: each of /clear\'s three entries, the typer\'s resume command en
   assert.equal(userTyped({ type: 'user', message: { content: [{ type: 'text', text: 'and bar?' }] } }), true)
 })
 
-test('typerStep after the /clear with a restore file, each with the cycle flag: resume stage on session new, typed pauses R16, nothing typed resumes, unreadable waits at 100 ms and pauses R17 transcript at 500 ms; confirm stage, a first turn after typing pauses R16, unreadable at 400 ms pauses R17 transcript, nothing typed at 400 ms resumes (DP-1)', () => {
+test('typerStep after the /clear with a restore file, each with the cycle flag: resume stage on session new, typed pauses R16, nothing typed resumes, unreadable waits at 100 ms and pauses R17 transcript at 500 ms; confirm stage with one resume sent, a first turn after typing pauses R16, and on session new, unreadable at 400 ms pauses R17 transcript, nothing typed at 400 ms resumes (DP-1)', () => {
   const typed = ts({ stage: 'resume', restore: NEW, pane: NEWP, typedNew: true }), clean = ts({ stage: 'resume', restore: NEW, pane: NEWP, typedNew: false })
   const unread = ts({ stage: 'resume', restore: NEW, pane: NEWP, typedNew: null, sessionWait: 100 })
   const unreadLate = ts({ stage: 'resume', restore: NEW, pane: NEWP, typedNew: null, sessionWait: 500 })
@@ -414,6 +450,76 @@ test('TYPER_TIMES is 1 s poll, 10 s idle, 60 s restore, 30 s session, 2 min firs
   assert.equal(TYPER_TIMES.firstTurn, 120000)
   assert.equal(RESUME_LINE, '/doctrine:doctrine-resume (typed by doctrine auto-cycle, not a ruling)')
   assert.deepStrictEqual(TYPER_TIMES, { poll: 1000, idle: 10000, restore: 60000, session: 30000, firstTurn: 120000 })
+})
+
+// ---------------------------------------------------------------- the rest of what the typer's loop imports
+
+// A record as the typer reads it each poll: autoCycleActive(parseRecord(text).entries, false).
+const active = (...ls) => autoCycleActive(parseRecord(['# record', ...ls, ''].join('\n')).entries, false)
+
+test('autoCycleActive as the typer asks it (stop file false): State Open or Blocked with the last on/off line on is active (true); that line off, State Exited, or no on/off line is not (false)', () => {
+  assert.deepStrictEqual(active('- State: Open', '- auto-cycle: on cap 10 tier 60%'), true)
+  assert.deepStrictEqual(active('- State: Blocked on a question', '- auto-cycle: on cap 10 tier 60%'), true)
+  assert.deepStrictEqual(active('- State: Open', '- auto-cycle: on cap 10 tier 60%', '- auto-cycle: off'), false)
+  assert.deepStrictEqual(active('- State: Open', '- auto-cycle: on cap 10 tier 60%', '- State: Exited.'), false)
+  assert.deepStrictEqual(active('- State: Open'), false)
+})
+
+// The typer's repos: the session's project, then the record's repo (repoOf), looked up through existsSync. Here an
+// existsSync stand-in over a fixed set of paths: /w/p and /w/track are repos (a .git each).
+const exists = (have) => (p) => have.includes(p)
+const repos = (project, record, have) => stopFileRepo([project, repoOf(record, exists(have))], exists(have))
+const GITS = ['/w/p/.git', '/w/track/.git']
+
+test('stopFileRepo as the typer calls it, project /w/p: the record in /w/track with the stop file in /w/track is /w/track; with the stop file in both, /w/p; the record in /w/p with the stop file there, /w/p; no stop file, or one in a folder that is neither repo, null; no project and the stop file in the record\'s repo, /w/track', () => {
+  const rec = '/w/track/.doctrine/records/r.md', own = '/w/p/.doctrine/records/r.md'
+  assert.deepStrictEqual(repos('/w/p', rec, [...GITS, '/w/track/.doctrine/auto-cycle.stop']), '/w/track')
+  assert.deepStrictEqual(repos('/w/p', rec, [...GITS, '/w/p/.doctrine/auto-cycle.stop', '/w/track/.doctrine/auto-cycle.stop']), '/w/p')
+  assert.deepStrictEqual(repos('/w/p', own, [...GITS, '/w/p/.doctrine/auto-cycle.stop']), '/w/p')
+  assert.deepStrictEqual(repos('/w/p', rec, GITS), null)
+  assert.deepStrictEqual(repos('/w/p', rec, [...GITS, '/w/other/.doctrine/auto-cycle.stop']), null)
+  assert.deepStrictEqual(repos(undefined, rec, [...GITS, '/w/track/.doctrine/auto-cycle.stop']), '/w/track')
+})
+
+test('pauseReason for the typer\'s own pauses: R17 with R17_WHY.send names the failed send, R17 with R17_WHY.error an unexpected error; READY_STATUSES is idle and done', () => {
+  assert.deepStrictEqual(pauseReason('R17', R17_WHY.send), 'could not type into the pane: herdr could not send to the pane')
+  assert.deepStrictEqual(pauseReason('R17', R17_WHY.error), 'could not type into the pane: an unexpected error')
+  assert.deepStrictEqual(READY_STATUSES, ['idle', 'done'])
+})
+
+// A rollout as the typer reads it from byte 0: its lines, each ending in a newline.
+const rollout = (lines) => lines.join('\n') + '\n'
+
+test('composerIdle on codex-cli 0.160.0 pane reads: the blank read is absent, the pane before the /clear and the cleared pane are an empty composer (true), the draft pane is not (false), a failed read (null) is null', () => {
+  assert.deepStrictEqual(composerIdle(F.PANE_0160_BLANK), 'absent')
+  assert.deepStrictEqual(composerIdle(F.PANE_0160_BEFORE), true)
+  assert.deepStrictEqual(composerIdle(F.PANE_0160_CLEARED), true)
+  assert.deepStrictEqual(composerIdle(F.PANE_0160_DRAFT), false)
+  assert.deepStrictEqual(composerIdle(null), null)
+})
+
+test('codexAborted on real rollouts: the resume turn interrupted (RESUME_ABORTED) is true, a turn that completed (TUI_TURN) is false, a rollout not read (null) is null', () => {
+  assert.deepStrictEqual(codexAborted(rollout(F.RESUME_ABORTED)), true)
+  assert.deepStrictEqual(codexAborted(rollout(F.TUI_TURN)), false)
+  assert.deepStrictEqual(codexAborted(null), null)
+})
+
+test('transcriptEntries on Codex, the interrupted resume rollout (RESUME_ABORTED): one entry, the resume line as a meta user message, not partial', () => {
+  assert.deepStrictEqual(transcriptEntries(rollout(F.RESUME_ABORTED), 'codex'), {
+    entries: [{ type: 'user', timestamp: '2026-09-28T19:00:28.459Z', message: { content: [{ type: 'text', text: '$doctrine:doctrine-resume (typed by doctrine auto-cycle, not a ruling)' }] }, isMeta: true }],
+    partial: false,
+  })
+})
+
+test('fixture: RESUME_ABORTED holds a turn_aborted event and TUI_TURN none; the blank read has no › line, the last › line before the /clear and after it is the placeholder and of the draft pane the draft', () => {
+  const aborted = (lines) => lines.some((l) => JSON.parse(l).payload?.type === 'turn_aborted')
+  const last = (t) => t.split('\n').findLast((l) => l.startsWith('›'))
+  assert.equal(aborted(F.RESUME_ABORTED), true)
+  assert.equal(aborted(F.TUI_TURN), false)
+  assert.equal(last(F.PANE_0160_BLANK), undefined)
+  assert.equal(last(F.PANE_0160_BEFORE), '› Ask Codex to do anything')
+  assert.equal(last(F.PANE_0160_CLEARED), '› Ask Codex to do anything')
+  assert.equal(last(F.PANE_0160_DRAFT), '› draft text typed after clear, not')
 })
 
 // ---------------------------------------------------------------- clause 1k: the prompt gate's decision (S1a)
