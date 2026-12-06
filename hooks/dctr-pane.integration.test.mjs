@@ -410,7 +410,7 @@ test('a holder in a bwrap pid namespace (without bwrap, one on this host whose n
   assert.ok(!fs.existsSync(lk))
 })
 
-test("a lock this process took and released, re-made by pid 2 in pid:[1]@0 and aged 60s: this process's next herdr call leaves its mtime unchanged", () => {
+test("a lock this process took and released, then re-made by this test as a directory naming pid 2 and ns pid:[1]@0, aged 60s: this process's next herdr call leaves its mtime unchanged", () => {
   const lk = path.join(tmp, 'renew-released.lock')
   const oldPath = process.env.PATH
   process.env.PATH = `${slowbin}:${oldPath}`; process.env.DCTR_TEST_HERDR_SLEEP = '0'

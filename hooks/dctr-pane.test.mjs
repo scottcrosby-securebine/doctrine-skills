@@ -11,8 +11,8 @@
 // clause did, since that directory's markers are not this file's to know. A directory export a test calls only to place
 // its fixture (seatsDir and panesDir, where they say where to plant markers) is an input to that test, not its subject,
 // and its return is not compared there. The markerMtimeMs liveSeatsPartial puts on each seat, which deepStrictEqual does not see because it is not
-// enumerable, is compared to its marker file's mtimeMs; ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Tests that share one fixture, as the
-// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, ownPidNs null, which it is
+// enumerable, is compared to its marker file's mtimeMs; ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Where the old selftest's clauses made
+// successive observations on one state, they run in one test in the old order; a fixture proof may be a test of its own. Fixture proofs read the fixture without the code under test. The skip conditions (root, ownPidNs null, which it is
 // where /proc/self/ns/pid cannot be read, and ownPidNs null or carrying no '@') are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
 // moves TMPDIR or the umask puts it back in a finally. Every module-scope table, emptied, trips a test.
 
