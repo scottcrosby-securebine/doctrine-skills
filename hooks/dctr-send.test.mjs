@@ -148,7 +148,7 @@ function lane() {
   write(memory, '# memory\n'); write(handoff, 'record: docs/records/a.md\n'); fs.utimesSync(handoff, H / 1000, H / 1000)
   return { dir, handoff, memory }
 }
-test('handoffLanded on a lane with no .git above it, given a 10 s timeoutMs as a wake passes: landed with the warning before the handoff; not landed with no warning time (no latch), with the warning after the handoff, or with no handoff file', () => {
+test('handoffLanded on a lane with no .git above it, given timeoutMs 10000, the most a wake passes: landed with the warning before the handoff; not landed with no warning time (no latch), with the warning after the handoff, or with no handoff file', () => {
   const l = lane()
   assert.equal(noGitAbove(l.handoff), true)
   assert.equal(handoffLanded({ handoffPath: l.handoff, memoryPath: l.memory, warnedAt: H - 60000, timeoutMs: 10000 }), true)

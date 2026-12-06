@@ -13,7 +13,8 @@
 // directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The tests whose titles start "clause 3" prove, without running the sender,
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
 // them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
-// assertions are that clause's conjuncts in that clause's order; the in-process clauses 2s and 3i are in
+// assertions hold every conjunct of that clause in that clause's order, some made stricter (2i, for one, asserts the
+// unknown kind's exit code is 1) and 2x4 with one added (its first run not killed); the in-process clauses 2s and 3i are in
 // hooks/dctr-send.test.mjs. Four tests are new and port no clause: 2a3 (a role name holding / or .), 2f2 (a reading
 // whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
@@ -1105,7 +1106,7 @@ test('clause 2x9: on start an intent with nothing after it becomes exactly one u
   assert.equal(typedTo(intr, 'b').length, 0)
 })
 
-test('clause 2x10: the first interrupted run prints unfinished a and d and woken c and exits 1 (E15-D241, D245)', () => {
+test('clause 2x10: the first run after the interruption prints unfinished a and d and woken c and exits 1 (E15-D241, D245)', () => {
   assert.deepEqual([...rIntr[0].words].sort(), ['a unfinished', 'c woken', 'd unfinished'], JSON.stringify(rIntr.map((r) => [r.words, r.code])))
   assert.equal(rIntr[0].code, 1)
 })
