@@ -4,8 +4,11 @@
 // placeSkipReason, nextIndex, agentName, tabLabel, seatPlacement, splitTarget, staleSideSeats, stopAction,
 // gateRunCommand and exitLine from dctr-naming.mjs, elapsedLabel and ELAPSED_MS from dctr-pool.mjs, shellSessionId,
 // codexShell and gateWaits from dctr-codexhost.mjs, movedGatePath from dctr-state.mjs, and hostFor's TUI self and
-// gateAnswer from dctr-host.mjs. The environments are the ones hooks/dctr-gate.integration.test.mjs launches the
-// launcher under, which is where every process the launcher spawns is tested. Every module-scope table, emptied,
+// gateAnswer from dctr-host.mjs. The POSTURE environments are ones hooks/dctr-gate.integration.test.mjs launches the
+// launcher under, the PID1 command lines have the shapes it hands the launcher through DCTR_PID1_FILE plus the empty text an
+// unreadable file leaves, and the moved gate is a literal written in the shape movedGates() in dctr-state.mjs produces, never
+// read by it; every
+// process the launcher spawns is tested in that file. Every module-scope table, emptied,
 // trips a test. Titles name the inputs their test runs and the outcome it asserts for them, nothing beyond those
 // inputs.
 import { test } from 'node:test'
@@ -25,6 +28,8 @@ const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the 
 const CODEX = '01a0e81b-2a8b-7240-b94c-ad2ada7813da'
 const TUI = { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1', HERDR_PANE_ID: 'w1:p1', CLAUDE_CODE_SESSION_ID: 'gate-test' }
 const NO_HERDR = 'not running inside a herdr pane (HERDR_ENV is not 1)'
+/** The TUI pane's environment with HERDR_WORKSPACE_ID left out, as the integration file deletes it: no key, not an undefined value. */
+const { HERDR_WORKSPACE_ID: _workspace, ...TUI_NO_WORKSPACE } = TUI
 
 // ---------------------------------------------------------------- the posture: placeSkipReason, shellSessionId, codexShell
 
@@ -33,7 +38,7 @@ const POSTURE = {
   'the herdr TUI pane w1:p1 of session gate-test': [TUI, [null, 'gate-test', false]],
   'no host and no session': [{}, [NO_HERDR, null, false]],
   'herdr variables and the session id all empty': [{ HERDR_ENV: '', HERDR_WORKSPACE_ID: '', HERDR_PANE_ID: '', CLAUDE_CODE_SESSION_ID: '' }, [NO_HERDR, null, false]],
-  'the TUI pane with no workspace': [{ ...TUI, HERDR_WORKSPACE_ID: undefined }, ['no HERDR_WORKSPACE_ID in the environment', 'gate-test', false]],
+  'the TUI pane with no workspace': [TUI_NO_WORKSPACE, ['no HERDR_WORKSPACE_ID in the environment', 'gate-test', false]],
   'a Codex shell in the TUI pane, Claude Code id empty': [{ ...TUI, CLAUDE_CODE_SESSION_ID: '', CODEX_SESSION_ID: CODEX, CODEX_THREAD_ID: CODEX }, [null, CODEX, true]],
   'a Codex shell with no host': [{ CODEX_SESSION_ID: CODEX, CODEX_THREAD_ID: CODEX }, [NO_HERDR, CODEX, true]],
   'a herdr-core terminal t1 of session gate-test': [{ TERM_PROGRAM: 'ghostty', HC_TERMINAL_ID: 't1', CLAUDE_CODE_SESSION_ID: 'gate-test' }, [null, 'gate-test', false]],
@@ -83,7 +88,7 @@ test('staleSideSeats against the layout holding w1:p1 names the side seat in w1:
   const seats = [STALE, TAB_SEAT]
   const keep = (layout) => seats.filter((s) => !staleSideSeats([s], layout).length)
   assert.deepEqual(staleSideSeats(seats, LAYOUT), [STALE])
-  assert.deepEqual(keep(LAYOUT), [TAB_SEAT])
+  assert.deepEqual(keep(LAYOUT), [{ agent: 'dctr-gate-2', role: 'gate', n: 2, tabId: 'w1:tT', paneId: 'w1:pT' }])
   assert.deepEqual(staleSideSeats(seats, null), [])
   assert.deepEqual(keep(null), seats)
 })
@@ -171,13 +176,26 @@ test("hostFor's TUI self: the --run pane w1:pR with no workspace in its environm
   assert.equal(hostFor({}).noSelf, 'no HERDR_PANE_ID in the environment')
 })
 
-/** A TUI host whose paneInfo answers `info`, or throws when `info` is an Error. */
-const stubHost = (info) => ({ name: 'herdr', paneInfo: () => { if (info instanceof Error) throw info; return info }, tabInfo: () => { throw new Error('a pane gate asked tabInfo') } })
-const GONE_GATE = { agent: 'dctr-gate-4', role: 'gate', paneId: 'w9:gOld' }
+/** Every method the TUI host exposes, each recording its name and arguments in `called`; paneInfo answers `info`, or
+ *  throws when `info` is an Error, and every other method returns undefined. */
+const stubHost = (info, called) => ({
+  ...Object.fromEntries(Object.entries(hostFor(TUI)).filter(([, v]) => typeof v === 'function')
+    .map(([k]) => [k, (...a) => { called.push([k, ...a]); return undefined }])),
+  name: 'herdr',
+  paneInfo: (...a) => { called.push(['paneInfo', ...a]); if (info instanceof Error) throw info; return info },
+})
+/** A literal in the shape movedGates() produces for S2.dctr-gate-4.json, not read by it. */
+const GONE_GATE = { agent: 'dctr-gate-4', role: 'gate', paneId: 'w9:gOld', moved: 'S2.dctr-gate-4.json' }
 
-test('gateAnswer on the TUI host for moved gate dctr-gate-4 in pane w9:gOld is not_found when paneInfo says it does not exist, found when it exists, failed when paneInfo throws, and failed for the same gate recorded by herdr-core', () => {
-  assert.equal(gateAnswer(stubHost({ exists: false }), GONE_GATE), 'not_found')
-  assert.equal(gateAnswer(stubHost({ exists: true, focused: false }), GONE_GATE), 'found')
-  assert.equal(gateAnswer(stubHost(new Error('no route to server')), GONE_GATE), 'failed')
-  assert.equal(gateAnswer(stubHost({ exists: false }), { ...GONE_GATE, host: 'herdr-core' }), 'failed')
+test('gateAnswer on a TUI host stub whose every method records its call, for the literal moved gate dctr-gate-4 in pane w9:gOld (the shape movedGates gives S2.dctr-gate-4.json), is not_found when paneInfo says the pane does not exist, found when it exists, failed when it throws, and failed for the same gate recorded by herdr-core, the only calls being paneInfo of w9:gOld three times', () => {
+  const called = []
+  // The stub carries every method the TUI host does, tabInfo among them, so a call to any of them would be recorded.
+  const methods = (h) => Object.keys(h).filter((k) => typeof h[k] === 'function').sort()
+  assert.deepEqual(methods(stubHost({}, [])), methods(hostFor(TUI)))
+  assert.ok(methods(hostFor(TUI)).includes('tabInfo'))
+  assert.equal(gateAnswer(stubHost({ exists: false }, called), GONE_GATE), 'not_found')
+  assert.equal(gateAnswer(stubHost({ exists: true, focused: false }, called), GONE_GATE), 'found')
+  assert.equal(gateAnswer(stubHost(new Error('no route to server'), called), GONE_GATE), 'failed')
+  assert.equal(gateAnswer(stubHost({ exists: false }, called), { ...GONE_GATE, host: 'herdr-core' }), 'failed')
+  assert.deepEqual(called, [['paneInfo', 'w9:gOld'], ['paneInfo', 'w9:gOld'], ['paneInfo', 'w9:gOld']])
 })
