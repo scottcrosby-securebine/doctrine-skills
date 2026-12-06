@@ -27,7 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { TYPER_TIMES } from './dctr-typerstep.mjs'
-import { RESUME_LINE, R17_WHY } from './dctr-pauses.mjs'
+import { RESUME_LINE, R17_WHY, pauseToastArgs, autocycleTokenArgs, pausedToken } from './dctr-pauses.mjs'
 import { restoreFile, claimFile, reserveMarker, autoCycleDir, paneClaimHeld, gatedFile } from './dctr-state.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import { RESUME_MARK } from './dctr-promptgate.mjs'
@@ -76,6 +76,8 @@ if (args[0] === 'pane' && args[1] === 'get') {
   st.gets = (st.gets || 0) + 1
   if (st.appendAt && st.gets === st.appendAt.n) fs.appendFileSync(st.appendAt.file, st.appendAt.line + '\\n')
   if (st.removeAt && st.gets === st.removeAt.n) { fs.rmSync(st.removeAt.file, { force: true }); logged.removed = true }
+  // replyAfterGets: the reply to the resume line lands on the Nth read after it, not as it is typed.
+  if (st.pending && st.gets === st.pending.at) { fs.appendFileSync(st.newTranscript, st.pending.text); delete st.pending; logged.replied = true }
   save()
   if (st.fail || (st.failAfterClear && st.clearedAt)) { fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(logged) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"boom"}}\\n'); process.exit(1) }
   if (st.clearedAt) st.getsSinceClear = (st.getsSinceClear || 0) + 1
@@ -102,7 +104,8 @@ if (args[0] === 'pane' && args[1] === 'run') {
     const [name, ...rest] = String(args[3]).split(' ')
     const cmd = name.startsWith('/') ? [{ type: 'user', message: { role: 'user', content: '<command-message>' + name.slice(1) + '</command-message>\\n<command-name>' + name + '</command-name>\\n<command-args>' + rest.join(' ') + '</command-args>' } },
       { type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'Base directory for this skill: /x' }] } }] : [{ type: 'user', message: { content: args[3] } }]
-    fs.appendFileSync(st.newTranscript, [...cmd, { type: 'assistant', message: { content: 'ok' } }].map((e) => JSON.stringify(e)).join('\\n') + '\\n')
+    const text = [...cmd, { type: 'assistant', message: { content: 'ok' } }].map((e) => JSON.stringify(e)).join('\\n') + '\\n'
+    if (st.replyAfterGets) { st.pending = { at: (st.gets || 0) + st.replyAfterGets, text }; save() } else fs.appendFileSync(st.newTranscript, text)
   }
 }
 process.exit(0)
@@ -115,7 +118,7 @@ const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
 for (const k of ['HERDR_PANE_ID', 'HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'CLAUDE_PROJECT_DIR']) delete env[k]
 
 /** One typer run in its own project, session and pane. `st` is the shim's script; `pre` edits the fixture first. */
-function typerCase(name, st = {}, { pre, extraEnv = {}, recordRepo = 'same', noStopAt = false, timeout = 20000, defer = false } = {}) {
+function typerCase(name, st = {}, { pre, extraEnv = {}, recordRepo = 'same', noStopAt = false, timeout = 20000, defer = false, launch = (x) => JSON.stringify(x) } = {}) {
   assert.ok(Object.keys(T).length > 0, 'the timing table T is empty')
   const dir = path.join(tmp, name)
   const proj = path.join(dir, 'proj'); fs.mkdirSync(path.join(proj, '.git'), { recursive: true })
@@ -135,20 +138,20 @@ function typerCase(name, st = {}, { pre, extraEnv = {}, recordRepo = 'same', noS
   fs.writeFileSync(shimState, JSON.stringify({ session, newSession: `${session}-new`, status: 'idle', restoreFile: restoreFile(pane), onClear: 'write', reply: true, newTranscript, ...st }))
   pre?.(f)
   const args = { pane, session, transcript, length, record, hash: 'abc123', project: proj, n: 3, phase: 'e8-fixture', keyLine: 5, ...(noStopAt ? {} : { stopAt }) }
-  const r = spawnSync('node', [typer, JSON.stringify(args)], { env: { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), SHIM_STATE: shimState, SHIM_LOG: shimLog, ...extraEnv }, encoding: 'utf8', timeout })
+  const r = spawnSync('node', [typer, launch(args)], { env: { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), SHIM_STATE: shimState, SHIM_LOG: shimLog, ...extraEnv }, encoding: 'utf8', timeout })
   // A timeout or a failed spawn is no answer from the typer: thrown here, or, with defer, kept as `error` for the test to
   // throw once it has asserted what the shim log and the record show.
   if (r.error && !defer) throw r.error
   const calls = fs.existsSync(shimLog) ? fs.readFileSync(shimLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
   const runs = calls.filter((c) => c.args[0] === 'pane' && c.args[1] === 'run')
-  const lines = fs.readFileSync(record, 'utf8').split('\n')
+  const recText = fs.existsSync(record) ? fs.readFileSync(record, 'utf8') : null, lines = (recText ?? '').split('\n')
   return {
-    ...f, code: r.status, error: r.error ?? null, calls, runs,
+    ...f, code: r.status, pid: r.pid, error: r.error ?? null, calls, runs,
     clears: runs.filter((c) => c.args[3] === '/clear').length, resumes: runs.filter((c) => c.args[3] === RESUME_LINE).length,
     paused: lines.filter((l) => l.startsWith('- auto-cycle paused: ')),
     cycled: lines.filter((l) => l.startsWith('- auto-cycle: cycle ')),
     alerts: calls.filter((c) => c.args[1] === 'report-metadata').length + calls.filter((c) => c.args[0] === 'notification').length,
-    state: parseRecord(fs.readFileSync(record, 'utf8')).state?.raw,
+    state: recText === null ? null : parseRecord(recText).state?.raw,
   }
 }
 const sends = (c) => `${c.clears},${c.resumes}`
@@ -226,6 +229,33 @@ const silent = once(() => typerCase('no-first-turn', { reply: false }))
 const runFails = once(() => typerCase('run-fails', { runFails: true }))
 // Unfocused from the third read on, so a typer blind to the paused line would go on to send.
 const pausedSince = once(() => typerCase('paused-since-claim', { focusedGets: 3 }, { pre: (f) => setShim(f, () => ({ appendAt: { n: 2, file: f.record, line: '- auto-cycle paused: question: which way?' } })) }))
+// Launches the Stop hook never makes: [what, the field it lacks or mistypes, the argument from the good launch].
+const BAD_LAUNCHES = [
+  ['no pane', 'pane', (x) => JSON.stringify({ ...x, pane: undefined })],
+  ['no session', 'session', (x) => JSON.stringify({ ...x, session: undefined })],
+  ['no record', 'record', (x) => JSON.stringify({ ...x, record: undefined })],
+  ['no transcript', 'transcript', (x) => JSON.stringify({ ...x, transcript: undefined })],
+  ['no length', 'length', (x) => JSON.stringify({ ...x, length: undefined })],
+  ['a string length', 'length', (x) => JSON.stringify({ ...x, length: String(x.length) })],
+  ['no key line', 'keyLine', (x) => JSON.stringify({ ...x, keyLine: undefined })],
+  ['key line 5.5', 'keyLine', (x) => JSON.stringify({ ...x, keyLine: 5.5 })],
+  ['an argument that is not JSON', null, () => '{"pane": '],
+]
+const badLaunches = once(() => rows(BAD_LAUNCHES).map(([what, field, launch], i) => ({ what, field, launch, c: typerCase(`bad-launch-${i}`, {}, { launch }) })))
+const badTimes = once(() => typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' } }))
+const laneBusy = once(() => typerCase('foreign-idle-then-working', { status: 'working' }, { pre: (f) => fs.appendFileSync(f.record, '- auto-cycle paused: session idle, waiting for you [session s-lane]\n') }))
+// A restore file at the /clear, herdr naming the old session at every read.
+const herdrOld = once(() => typerCase('restore-herdr-old', { newSessionAfterGets: 1e9 }, { defer: true }))
+// Focused for 20 reads (400 ms of polls, the restore and session bounds) before the /clear, then a restore file on the
+// fifteenth read after it, or herdr naming the new session from the sixteenth.
+const focusLateRestore = once(() => typerCase('focused-then-late-restore', { focusedGets: 20, onClear: 'late', restoreAfterGets: 15 }, { defer: true }))
+const focusLateSession = once(() => typerCase('focused-then-late-session', { focusedGets: 20, newSessionAfterGets: 15 }, { defer: true }))
+const restoreDir = once(() => typerCase('restore-path-a-directory', {}, { pre: (f) => fs.mkdirSync(restoreFile(f.pane), { recursive: true }) }))
+const recordGone = once(() => typerCase('record-removed', { focusedGets: 100000 }, { pre: (f) => setShim(f, () => ({ removeAt: { n: 2, file: f.record } })) }))
+// The restore file on the fifteenth read after the /clear (300 ms of polls), then the reply on the tenth read after the
+// resume line: 200 ms after it, under the 300 ms first-turn bound, and past that bound counted from the /clear.
+const lateReply = once(() => typerCase('late-restore-late-reply', { onClear: 'late', restoreAfterGets: 15, replyAfterGets: 10 }, { defer: true }))
+const BUSY_REASON = 'could not type into the pane: the session stayed busy'
 
 // clause 2a
 test('normal: /clear once, then the resume line once, the cycle line "cycle 3 tree abc123" appended, no paused line, the state line still Open', () => {
@@ -237,6 +267,11 @@ test('normal: /clear once, then the resume line once, the cycle line "cycle 3 tr
 })
 
 // clause 2a2
+test('normal: the claim under key line 5 holds the typer\'s pid and its pane', () => {
+  const c = normal()
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(claimFile(c.session, 5), 'utf8')), { pid: c.pid, pane: c.pane }, detail(c))
+})
+
 test('normal: herdr reports the new session after the /clear, and the resume line is sent only after that report', () => {
   const c = normal()
   const clearIdx = c.calls.findIndex((x) => x.args[3] === '/clear')
@@ -253,8 +288,10 @@ test('the claim already reserved before launch: nothing sent, no herdr call, no 
 })
 
 // clause 2c
-test('a stop file in the session\'s repo, and one only in the record\'s repo: nothing sent, no cycle line, paused with R1 naming that repo', () => {
+test('a stop file in the session\'s repo, and one only in the record\'s repo: nothing sent, no pane read, no cycle line, paused with R1 naming that repo', () => {
   const a = stopped(), b = stoppedRec()
+  assert.equal(a.calls.filter((x) => x.args[1] === 'get').length, 0, detail(a))
+  assert.equal(b.calls.filter((x) => x.args[1] === 'get').length, 0, detail(b))
   assert.equal(sends(a), '0,0', detail(a))
   assert.equal(sends(b), '0,0', detail(b))
   assert.equal(a.cycled.length, 0, detail(a))
@@ -543,8 +580,81 @@ test('the seven R17 lines of the working, lookup-fails, run-fails, no-session, u
 })
 
 // clause 2t
-test('the changed, working, grew, lookup-fails, no-restore, clear-did-not-take, lookup-fails-after-clear, stale-restore, no-first-turn and run-fails cases leave the state line Open', () => {
-  for (const c of [changed(), working(), grew(), fail(), noRestore(), didNotTake(), lookupLost(), stale(), silent(), runFails()]) assert.equal(c.state, '- State: Open', `${c.session}: ${detail(c)}`)
+test('the changed, working, grew, lookup-fails, no-restore, clear-did-not-take, lookup-fails-after-clear, stale-restore, no-first-turn and run-fails cases leave the state line Open and exit 0', () => {
+  for (const c of [changed(), working(), grew(), fail(), noRestore(), didNotTake(), lookupLost(), stale(), silent(), runFails()]) {
+    assert.equal(c.state, '- State: Open', `${c.session}: ${detail(c)}`)
+    assert.equal(c.code, 0, `${c.session}: ${detail(c)}`)
+  }
+})
+
+test('a launch with no pane, no session, no record, no transcript, no length, a string length, no key line, key line 5.5, or an argument that is not JSON: exit 0, no herdr call, no claim for the session, no paused line, no cycle line', () => {
+  for (const { what, c } of badLaunches()) {
+    const claims = fs.readdirSync(autoCycleDir()).filter((n) => n.startsWith(`${c.session}.`) && n.endsWith('.claim'))
+    assert.equal(c.code, 0, `${what}: ${detail(c)}`)
+    assert.equal(c.calls.length, 0, `${what}: ${detail(c)}`)
+    assert.equal(claims.length, 0, `${what}: ${JSON.stringify(claims)}`)
+    assert.equal(c.paused.length, 0, `${what}: ${detail(c)}`)
+    assert.equal(c.cycled.length, 0, `${what}: ${detail(c)}`)
+  }
+})
+
+test('DCTR_TYPER_TIMES that does not parse: /clear once, resume once, the cycle line "cycle 3 tree abc123", no pause, exit 0', () => {
+  const c = badTimes()
+  assert.equal(sends(c), '1,1', detail(c))
+  assert.equal(JSON.stringify(c.cycled), CYCLE3, detail(c))
+  assert.equal(c.paused.length, 0, detail(c))
+  assert.equal(c.code, 0, detail(c))
+})
+
+test('agent_status working at every read: one toast naming repo proj and phase e8-fixture with the R17 busy reason, and one autocycle token call for the pane carrying that pause', () => {
+  const c = working()
+  const toasts = c.calls.filter((x) => x.args[0] === 'notification').map((x) => x.args), tokens = c.calls.filter((x) => x.args[1] === 'report-metadata').map((x) => x.args)
+  assert.deepStrictEqual(toasts, [pauseToastArgs('proj', 'e8-fixture', BUSY_REASON)], detail(c))
+  assert.deepStrictEqual(tokens, [autocycleTokenArgs(c.pane, pausedToken(BUSY_REASON))], detail(c))
+})
+
+test('an idle pause tagged [session s-lane] after key line 5, then working at every read: nothing sent, R17 busy written after it, one toast, for the R17 pause', () => {
+  const c = laneBusy()
+  const toasts = c.calls.filter((x) => x.args[0] === 'notification').map((x) => x.args)
+  assert.equal(sends(c), '0,0', detail(c))
+  assert.deepStrictEqual(c.paused, ['- auto-cycle paused: session idle, waiting for you [session s-lane]', `- auto-cycle paused: ${BUSY_REASON}`], detail(c))
+  assert.deepStrictEqual(toasts, [pauseToastArgs('proj', 'e8-fixture', BUSY_REASON)], detail(c))
+})
+
+test('a restore file written at the /clear and herdr naming the old session at every read: /clear once, no resume, the cycle line once, R17 "herdr did not report the new session within 30 s"', () => {
+  const c = herdrOld()
+  assert.equal(sends(c), '1,0', detail(c))
+  assert.equal(JSON.stringify(c.cycled), CYCLE3, detail(c))
+  assert.deepStrictEqual(c.paused, [`- auto-cycle paused: could not type into the pane: ${R17_WHY.session}`], detail(c))
+  if (c.error) throw c.error
+})
+
+test('focused for 20 reads, then a restore file on the fifteenth read after the /clear, or herdr naming the new session from the sixteenth: /clear once, resume once, no pause', () => {
+  for (const c of [focusLateRestore(), focusLateSession()]) {
+    assert.equal(sends(c), '1,1', detail(c))
+    assert.equal(c.paused.length, 0, detail(c))
+    if (c.error) throw c.error
+  }
+})
+
+test('a restore file on the fifteenth read after the /clear and the reply on the tenth read after the resume line: /clear once, resume once, no pause', () => {
+  const c = lateReply()
+  assert.equal(sends(c), '1,1', detail(c))
+  assert.equal(c.paused.length, 0, detail(c))
+  if (c.error) throw c.error
+})
+
+test('a directory where the pane\'s restore file goes: nothing sent, R17 "an unexpected error", exit 0', () => {
+  const c = restoreDir()
+  assert.equal(sends(c), '0,0', detail(c))
+  assert.deepStrictEqual(c.paused, [`- auto-cycle paused: could not type into the pane: ${R17_WHY.error}`], detail(c))
+  assert.equal(c.code, 0, detail(c))
+})
+
+test('the record removed on the second read while the pane stays focused: nothing sent, exit 0', () => {
+  const c = recordGone()
+  assert.equal(sends(c), '0,0', detail(c))
+  assert.equal(c.code, 0, detail(c))
 })
 
 // ---------------------------------------------------------------- the prompt gate end to end
@@ -844,6 +954,32 @@ test('fixture: each claim case\'s claim was held before the run and removed on t
   assert.ok(CLAIM_POLLS * CLAIM_TIMES.poll > 8 * Math.max(...Object.entries(CLAIM_TIMES).filter(([k]) => k !== 'poll').map(([, v]) => v)), JSON.stringify(CLAIM_TIMES))
 })
 
+test('fixture: each bad launch is not JSON or differs from the good launch in the one field it names, which is missing or not a finite integer where the typer reads one', () => {
+  const good = { pane: 'w1:p', session: 's', transcript: '/t', length: 10, record: '/r', keyLine: 5, stopAt: 1 }
+  for (const [what, field, launch] of rows(BAD_LAUNCHES)) {
+    let got = null
+    try { got = JSON.parse(launch(good)) } catch { /* not JSON */ }
+    if (field === null) { assert.equal(got, null, what); continue }
+    assert.deepStrictEqual(Object.keys(good).filter((k) => k !== field).map((k) => got[k]), Object.keys(good).filter((k) => k !== field).map((k) => good[k]), what)
+    assert.ok(!Number.isInteger(got[field]), what)
+  }
+})
+
+test('fixture: the herdr-old shim named the old session at every read after the /clear and wrote the restore file naming the new one; the late-restore and late-session shims read focused 20 times before the /clear; the directory case staged a directory at the restore path; the late-reply shim wrote the reply on the tenth read after the last resume line, that line typed more than the first-turn bound of polls after the /clear; the record-removed shim removed the record on its second read', () => {
+  const o = herdrOld()
+  assert.ok(afterClear(o).length >= 2, detail(o))
+  assert.ok(afterClear(o).every((x) => x.session === o.session), detail(o))
+  assert.equal(JSON.parse(fs.readFileSync(restoreFile(o.pane), 'utf8')).session_id, `${o.session}-new`)
+  for (const c of [focusLateRestore(), focusLateSession()]) assert.equal(c.calls.slice(0, firstClear(c)).filter((x) => x.focused === true).length, 20, detail(c))
+  assert.ok(fs.statSync(restoreFile(restoreDir().pane)).isDirectory())
+  const lr = lateReply(), iResume = lr.calls.findLastIndex((x) => x.args[3] === RESUME_LINE)
+  assert.equal(lr.calls.slice(iResume).filter((x) => x.args[1] === 'get').findIndex((x) => x.replied), 9, detail(lr))
+  assert.ok(lr.calls.slice(firstClear(lr), iResume).filter((x) => x.args[1] === 'get').length * T.poll > T.firstTurn, detail(lr))
+  const g = recordGone()
+  assert.equal(g.calls.filter((x) => x.args[1] === 'get').findIndex((x) => x.removed), 1, detail(g))
+  assert.equal(fs.existsSync(g.record), false)
+})
+
 // clause 3e
 test('fixture: on both hosts the resume payload carries the marker and a session other than the plain prompt\'s, the plain prompt carries none, both are UserPromptSubmit; the TMPDIR stand-in is a regular file and the lone gate\'s folder holds the gate alone', () => {
   for (const [host, plain, resume] of rows(HOSTS)) {
@@ -1010,7 +1146,7 @@ const cInterruptedEmpty = once(() => codexCase('interrupted-empty', { onResume: 
 const cClearDraft = once(() => codexCase('clear-draft', { before: DRAFT_BEFORE, after: DRAFT_BEFORE }))
 
 // codex.hooks clause 1e
-test('Codex, a /clear that took: /clear once and the $-resume line once, nothing else sent, the cycle line "cycle 1 tree h0", no pause, the gate passing it in new-1, a turn, no gated marker, a pane read before the /clear and another between it and the resume line', () => {
+test('Codex, a /clear that took: /clear once and the $-resume line once, nothing else sent, the cycle line "cycle 1 tree h0", no pause, the gate passing it in new-1, a turn, no gated marker, a pane read before the /clear and another between it and the resume line, each read of the recent 80 lines of wX:p1', () => {
   const c = cNormal()
   const iClear = c.calls.findIndex((x) => x[1] === 'run' && x[3] === '/clear'), iResume = c.calls.findIndex((x) => x[1] === 'run' && x[3] === CODEX_RESUME_LINE)
   assert.equal(c.sends, '1,1', td(c))
@@ -1022,6 +1158,8 @@ test('Codex, a /clear that took: /clear once and the $-resume line once, nothing
   assert.equal(c.gated, null, td(c))
   assert.ok(c.calls.slice(0, iClear).some((x) => x[1] === 'read'), td(c))
   assert.ok(c.calls.slice(iClear, iResume).some((x) => x[1] === 'read'), td(c))
+  const reads = c.calls.filter((x) => x[1] === 'read')
+  assert.deepStrictEqual(reads, reads.map(() => ['pane', 'read', 'wX:p1', '--source', 'recent', '--lines', '80']), td(c))
   settled(c)
 })
 

@@ -452,8 +452,9 @@ test('promptGate in pane w1:p1 on both hosts\' captured payloads: the marked res
   }
 })
 
-test('without the gate: on each host the resume payload carries the marker, the plain prompt does not, their sessions differ, and both are UserPromptSubmit', () => {
+test('without the gate: on each host the resume payload\'s prompt is a string carrying the marker, the plain prompt does not carry it, their sessions differ, and both are UserPromptSubmit', () => {
   for (const [host, plain, resume] of rows(HOSTS)) {
+    assert.equal(typeof resume.prompt, 'string', host)
     assert.ok(resume.prompt.includes('(typed by doctrine auto-cycle, not a ruling)'), host)
     assert.ok(!plain.prompt.includes('typed by doctrine auto-cycle'), host)
     assert.notEqual(resume.session_id, plain.session_id, host)
