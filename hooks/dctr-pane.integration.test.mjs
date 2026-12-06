@@ -18,8 +18,8 @@
 // under a timeout that kills it with SIGKILL, and a child that times out, fails to spawn or dies on a signal throws
 // its error rather than failing an assertion, except the bwrap probe, whose failure is the skip, the python3 probe,
 // whose failure to spawn is the fact it asserts, the opens of the 'within the bound' row, each killed at OPEN_BOUND_MS
-// and its timeout asserted, since the bound is that row's outcome, and the killed holder, whose SIGKILL from this file is
-// asserted. One call spawns from this process through the code under test rather than through this file: the slow
+// and its timeout asserted, since the bound is that row's outcome, the killed holder, whose entering its section is
+// asserted before its ending is judged and whose SIGKILL from this file is asserted, and the live renewal holder, whose lock being broken under it is asserted before its ending is judged. One call spawns from this process through the code under test rather than through this file: the slow
 // tripwire's one herdr call in the released-lock test, through dctr-state's herdr() under its own HERDR_TIMEOUT_MS and
 // SIGTERM, whose error throws, and whose child inherits this process's whole environment, with PATH and
 // DCTR_TEST_HERDR_SLEEP set by that test. The fake host's own children are not bounded, and its supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
@@ -368,11 +368,13 @@ test('a holder in a bwrap pid namespace (without bwrap, one on this host whose n
   }
   const section = Date.now() - t0
   const end = await done
+  // A lock broken under the live holder ends the holder on its final pid read, so the theft is asserted before its exit
+  // is judged: an observed theft fails here on the assertion, and a crash with no theft throws below.
+  assert.equal(broken, 0, `broken ${broken} times, holder said ${JSON.stringify(out)}`)
   // Exit 3 is acquireLock refusing, a lock outcome the assertions below report; any other ending is the holder failing.
   if (end.signal || (end.code !== 0 && end.code !== 3)) throw new Error(`the holder ended by ${JSON.stringify(end)}: ${err}`)
   assert.ok(entered)
   assert.ok(section > PIDLESS * 2, `${section}ms vs ${PIDLESS}ms`)
-  assert.equal(broken, 0)
   assert.equal(out, 'held')
   assert.ok(mtimes.size > 2, `${mtimes.size} distinct mtimes`)
   fs.rmSync(lk, { recursive: true, force: true }); fs.rmSync(`${lk}.entered`, { force: true })
@@ -385,12 +387,14 @@ test('a holder in a bwrap pid namespace (without bwrap, one on this host whose n
   const entered = await until(() => fs.existsSync(`${lk}.entered`), 20000)
   child.kill('SIGKILL')
   const end = await done
+  // A holder that never entered (acquireLock refusing, exit 3) is the old clause's failed observation, asserted before
+  // its exit is judged; a holder that entered and then ended other than by this file's SIGKILL throws.
+  assert.ok(entered)
   if (end.signal !== 'SIGKILL') throw new Error(`the holder ended by ${JSON.stringify(end)}, not by this file's SIGKILL`)
   await new Promise((r) => setTimeout(r, 400))
   const m1 = mtimeOr(lk)
   await new Promise((r) => setTimeout(r, PIDLESS + 200))
   const m2 = mtimeOr(lk)
-  assert.ok(entered)
   assert.notEqual(m1, null)
   assert.equal(m1, m2)
   const broke = await until(() => breakIfOrphaned(lk, STALE), 3000)
@@ -424,6 +428,8 @@ test("a sandboxed holder dead without releasing, judged by a later sandbox that 
   const first = runState(`${initStart}; if (!S.acquireLock(argv[0])) process.exit(3); process.stdout.write(start); process.exit(0)`, [lk])
   // Exit 3 is acquireLock refusing, asserted below; any other non-zero exit is the holder failing.
   if (first.status !== 0 && first.status !== 3) throw new Error(`the first holder exited ${first.status}: ${first.stderr}`)
+  // The judge reads what the first holder published, so the first holder's success is asserted before the judge runs.
+  assert.equal(first.status, 0, first.stderr)
   const judge = runState(`${initStart}; const ns = path.join(argv[0], 'ns'); const mine = fs.readlinkSync('/proc/self/ns/pid')
     const published = fs.readFileSync(ns, 'utf8'); fs.rmSync(ns); fs.writeFileSync(ns, published.replace(/^pid:\\[\\d+\\]/, mine))
     const pid = fs.readFileSync(path.join(argv[0], 'pid'), 'utf8')
@@ -431,7 +437,6 @@ test("a sandboxed holder dead without releasing, judged by a later sandbox that 
     const alive = S.holderAlive(S.lockHolder(argv[0]), S.ownPidNs())
     process.stdout.write(JSON.stringify({ self: process.pid, pid, mine, start, own: S.ownPidNs(), rewritten: fs.readFileSync(ns, 'utf8'), alive, broke: S.breakIfOrphaned(argv[0], ${STALE}) }))`, [lk])
   const j = JSON.parse(judge.stdout)
-  assert.equal(first.status, 0, `${first.stderr} ${judge.stderr}`)
   assert.equal(j.self, 2)
   assert.equal(j.pid, '2')
   assert.equal(typeof j.rewritten, 'string')

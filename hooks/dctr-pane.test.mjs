@@ -6,10 +6,11 @@
 // liveSeatsPartial, and isPaneNotFound. The launcher run as a process, the tripwire herdr, the bwrap namespaces and the
 // fake host are in hooks/dctr-pane.integration.test.mjs. A title names the case its fixture belongs to and that
 // fixture's answer; arguments a title does not name are the test's own. Every return of an export is compared whole,
-// and the markerMtimeMs liveSeatsPartial puts on each seat, which deepStrictEqual does not see because it is not
+// but one: interactivePanes under the TMPDIR this process started with is asserted only to be an array, as the old
+// clause did, since that directory's markers are not this file's to know. The markerMtimeMs liveSeatsPartial puts on each seat, which deepStrictEqual does not see because it is not
 // enumerable, is compared to its marker file's mtimeMs; ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Tests that share one fixture, as the
-// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, no /proc, ownPidNs null or
-// carrying no '@') are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
+// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, ownPidNs null, which it is
+// where /proc/self/ns/pid cannot be read, and ownPidNs null or carrying no '@') are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
 // moves TMPDIR or the umask puts it back in a finally. Every module-scope table, emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -262,7 +263,7 @@ test("the foreign-namespace fixture's pid (this process's) answers a signal on t
   assert.doesNotThrow(() => process.kill(Number(LIVE), 0))
 })
 
-test("ownPidNs: the kernel's /proc/self/ns/pid link and its init's start time, the link, @unknown: and a UUID, or null with no /proc, read here without the lock code", () => {
+test("ownPidNs: the kernel's /proc/self/ns/pid link and its init's start time, the link, @unknown: and a UUID, or null where that link cannot be read, read here without the lock code", () => {
   let procNs = null, initStart = null, procIsOurs = false
   try { procNs = fs.readlinkSync('/proc/self/ns/pid') } catch { /* no /proc */ }
   try { procIsOurs = fs.readlinkSync('/proc/self') === String(process.pid) } catch { /* not ours */ }
@@ -425,12 +426,14 @@ test('breakIfOrphaned on a dead holder in ns pid:[1] aged past both windows, re-
   assert.ok(retakenAge === null || retakenAge < STALE, String(retakenAge))
 })
 
-test("acquireLock on a free lock: true, its ns file holds this process's namespace (none with no /proc); lockHolder reads { this pid, that namespace }; releaseLock true and gone", () => {
+test("acquireLock on a free lock: true, its ns file holds this process's namespace (none where /proc/self/ns/pid cannot be read); lockHolder, read twice, reads { this pid, that namespace }; releaseLock true and gone", () => {
   fs.rmSync(nsLock, { recursive: true, force: true })
   assert.equal(acquireLock(nsLock), true)
   let nsFile = null
   try { nsFile = fs.readFileSync(path.join(nsLock, 'ns'), 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw e }
   assert.equal(nsFile, OWN)
+  // Two reads, as the old clause made: the first for the pid, the second, the lock still held, for the namespace.
+  assert.deepStrictEqual(lockHolder(nsLock), { pid: LIVE, ns: OWN })
   assert.deepStrictEqual(lockHolder(nsLock), { pid: LIVE, ns: OWN })
   assert.equal(releaseLock(nsLock), true)
   assert.ok(!fs.existsSync(nsLock))
@@ -445,7 +448,7 @@ test('publishNs pid:[2] into a lock already carrying ns pid:[1]: throws, and the
 })
 
 test("acquireLock under umask 0477: throws, and the lock is left judgeable as { this pid, this namespace }; the fixture umask really leaves a file nobody can read (EACCES)", {
-  skip: ROOT_FILES || (OWN === null && 'no /proc, so no namespace file is published'),
+  skip: ROOT_FILES || (OWN === null && 'ownPidNs is null (/proc/self/ns/pid cannot be read), so no namespace file is published'),
 }, () => {
   const um = path.join(tmp, 'unreadable-ns.lock')
   const probe = path.join(tmp, 'unreadable-probe')
@@ -480,21 +483,25 @@ test('HERDR_TIMEOUT_MS: below PLACEMENT_STALE_MS times PIDLESS_STALE_FACTOR, so 
 
 const STAT_LINE = `7 (a) (b c) S 1 ${Array.from({ length: 17 }, (_, i) => i + 5).join(' ')} 424242 99`
 
-test("statFields on a stat line whose command name is 'a) (b c': split after the last ')', field 3 'S' at [0] and field 22 '424242' at [19]", () => {
+test("statFields on a stat line whose command name is 'a) (b c': split after the last ')', field 3 'S' at [0] of one call and field 22 '424242' at [19] of a second", () => {
+  // Two calls, as the old clause made: the first read at [0], the second at [19]; each compared whole.
   const f = statFields(STAT_LINE)
   assert.equal(f[0], 'S')
-  assert.equal(f[19], '424242')
-  assert.deepStrictEqual(f, ['S', '1', ...Array.from({ length: 17 }, (_, i) => String(i + 5)), '424242', '99'])
+  const g = statFields(STAT_LINE)
+  assert.equal(g[19], '424242')
+  for (const r of [f, g]) assert.deepStrictEqual(r, ['S', '1', ...Array.from({ length: 17 }, (_, i) => String(i + 5)), '424242', '99'])
 })
 
 test("the stat fixture really has a ') ' inside its command name", () => {
   assert.ok(STAT_LINE.indexOf(') ') < STAT_LINE.lastIndexOf(') '))
 })
 
-test("holderAlive on this pid naming this process's namespace inode under init start time 1: null", {
-  skip: !(OWN !== null && OWN.includes('@')) && "ownPidNs is null or carries no '@' (no /proc)",
+test("holderAlive on this pid naming this process's namespace inode under an init start time not its own (1, or 2 where its own is 1): null; that identity really differs from this process's", {
+  skip: !(OWN !== null && OWN.includes('@')) && "ownPidNs is null (/proc/self/ns/pid cannot be read) or carries no '@'",
 }, () => {
-  const reused = `${OWN.slice(0, OWN.indexOf('@'))}@1`
+  const at = OWN.indexOf('@')
+  const reused = `${OWN.slice(0, at)}@${OWN.slice(at + 1) === '1' ? '2' : '1'}`
+  assert.notEqual(reused, OWN)
   assert.equal(holderAlive({ pid: String(process.pid), ns: reused }, OWN), null)
 })
 
