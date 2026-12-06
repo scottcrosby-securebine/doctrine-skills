@@ -13,19 +13,20 @@
 // those cases.
 //
 // Each shim answers every `pane get` past the READ_BOUND-th, and the Codex shim every `pane read` from then on, as a
-// failed read does: exit 1 with an error on stderr. The Claude Code shim also writes the stop file in the session's repo
-// at that read, since the wait on another claim reads no pane reading. So a typer that would poll forever pauses and
-// exits by itself, and a test reads what it wrote. READ_BOUND sits well above the most pane gets any case makes.
+// failed read does: exit 1 with an error on stderr. Each shim also writes the stop file in the session's repo at that
+// read, since the wait on another claim reads no pane reading. So a typer that would poll forever pauses and exits by
+// itself, on either host, and a test reads what it wrote. READ_BOUND sits well above the most pane gets any case makes.
 //
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
 // tests titled "fixture:" assert nothing the typer or the gate printed or wrote. Those for clauses 3a, 3a2, 3a4, 3c,
 // 3c2, 3c4 and 3c5, and the Codex clause 3c test, read built fixtures and run no typer. Those for clauses 3a5, 3a6, 3b,
-// 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The rest read module
-// constants and files this file writes as it loads, and run nothing. Each typer child runs under a 20 s spawnSync
-// timeout (300 s for the long claim case), each gate child under 20 s, the gate the Codex shim spawns under 10 s, and
-// each git call under 30 s. A child of this file
-// that times out or fails to spawn throws its error before any assertion of its test. Files go under a temp directory
+// 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The bad-launch fixture test,
+// those for clauses 3w4, 3w5, 3w6 and 3e, and the Codex clause 3i and 3j tests read module constants and files this
+// file writes as it loads, and run nothing. Each typer child runs under a 20 s spawnSync timeout (300 s for the long
+// claim case), each gate child under 20 s, the gate the Codex shim spawns under 10 s, and each git call under 30 s. A
+// child of this file that does not exit normally (it timed out, failed to spawn, or was killed by a signal) throws
+// before any assertion of its test, and so does a Codex case whose shim's own gate run did not exit normally. Files go under a temp directory
 // this file makes, sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names each case
 // by what its fixture holds and the outcome the test asserts for it, nothing beyond those inputs.
 
@@ -140,10 +141,15 @@ const jl = (...es) => es.map((e) => JSON.stringify(e) + '\n').join('')
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
 for (const k of ['HERDR_PANE_ID', 'HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'CLAUDE_PROJECT_DIR']) delete env[k]
 
-// Pane gets each shim answers before it answers as a failed read: the most any case makes is 38 (a full run's shim
-// logs, 2026-12-06), and a typer that never ends on its own reached the bound and exited in 5.6 s on Claude Code and
-// 8.2 s on Codex (two shim spawns a poll) at a load average of 12, inside the 20 s timeout.
+// Pane gets each shim answers before it answers as a failed read: well above the most any case makes, and low enough
+// that a typer stuck polling reaches it, on Codex too at two shim spawns a poll, well inside the child timeout.
 const READ_BOUND = 100
+
+/** Throws unless a spawnSync child exited by itself: a timeout, a failed spawn or a signal is no answer from it. */
+function exitedNormally(r, what) {
+  if (r.error) throw r.error
+  if (r.signal || r.status === null) throw new Error(`${what} did not exit normally: signal ${r.signal}, status ${r.status}`)
+}
 
 /** One typer case's fixture in its own project, session and pane. `st` is the shim's script; `pre` edits the fixture
  *  after the rest is written. */
@@ -174,7 +180,7 @@ function buildTyper(name, st = {}, { pre, recordRepo = 'same', noStopAt = false,
 /** The typer run on a built fixture. The record is read whole after the run; only `recordMayGo` lets it be missing. */
 function runTyper(f, { extraEnv = {}, timeout = 20000, recordMayGo = false } = {}) {
   const r = spawnSync('node', [typer, f.launch], { env: { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), SHIM_STATE: f.shimState, SHIM_LOG: f.shimLog, ...extraEnv }, encoding: 'utf8', timeout })
-  if (r.error) throw r.error // a timeout or a failed spawn is no answer from the typer
+  exitedNormally(r, 'the typer')
   const calls = fs.existsSync(f.shimLog) ? fs.readFileSync(f.shimLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
   const runs = calls.filter((c) => c.args[0] === 'pane' && c.args[1] === 'run')
   const recText = recordMayGo && !fs.existsSync(f.record) ? null : fs.readFileSync(f.record, 'utf8'), lines = (recText ?? '').split('\n')
@@ -712,7 +718,7 @@ function gateRun(name, payload, { restored, pane = `w9:p-${name}`, tmpdir, scrip
   if (pane) Object.assign(e, { HERDR_PANE_ID: pane, HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
   if (core) Object.assign(e, CORE)
   const r = spawnSync(process.execPath, [script], { input: raw ?? JSON.stringify(payload), env: e, encoding: 'utf8', timeout: 20000 })
-  if (r.error) throw r.error // a timeout or a failed spawn is no answer from the gate
+  exitedNormally(r, 'the gate')
   let out = null
   try { out = r.stdout === '' ? '' : JSON.parse(r.stdout) } catch { out = { unparsed: r.stdout } }
   const gated = pane && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? at(() => { try { return JSON.parse(fs.readFileSync(gatedFile(pane), 'utf8')) } catch { return null } }) : null
@@ -822,7 +828,7 @@ test('fixture: on both hosts the escaped payload\'s text lacks the marker while 
 })
 
 // clause 2w5
-test('the gate on both hosts over every prompt shape (string, array, object, number), marker place (the prompt, a field beside it) and form (literal, escaped), and pane (none, the old session\'s, the fresh session the restore file names): a marked string prompt passes only in the fresh session, every other marked payload blocks and, with a pane, writes the gated marker naming its session; an unmarked prompt of each shape passes', () => {
+test('the gate on both hosts over every prompt shape (string, array, object, number), marker place (the prompt, a field beside it) and form (literal, escaped), and pane (none, the old session\'s, the fresh session the restore file names): in the fresh session every payload whose prompt is a string passes printing nothing, the marker in that prompt or in the field beside it, literal or escaped; every other payload carrying the marker blocks and, with a pane, writes the gated marker naming its session; an unmarked prompt of each shape passes', () => {
   for (const [host, plain, resume] of rows(HOSTS)) {
     for (const c of combos(host, plain, resume)) {
       const r = gateRun(c.name, c.payload, { raw: c.raw, pane: c.pane === 'none' ? null : `w9:p-${c.name}`, ...(c.pane === 'fresh' ? { restored: resume.session_id } : {}) })
@@ -990,6 +996,7 @@ test('fixture: each claim case\'s claim was held before the run and removed on t
   assert.ok(CLAIM_POLLS * CLAIM_TIMES.poll > 8 * Math.max(...Object.entries(CLAIM_TIMES).filter(([k]) => k !== 'poll').map(([, v]) => v)), JSON.stringify(CLAIM_TIMES))
 })
 
+// not an old clause: the fixture behind the mutant sweep's bad launches
 test('fixture: each bad launch is not JSON or differs from the good launch in the one field it names, which is missing or not a finite integer where the typer reads one', () => {
   const good = { pane: 'w1:p', session: 's', transcript: '/t', length: 10, record: '/r', keyLine: 5, stopAt: 1 }
   for (const [what, field, launch] of rows(BAD_LAUNCHES)) {
@@ -1001,7 +1008,8 @@ test('fixture: each bad launch is not JSON or differs from the good launch in th
   }
 })
 
-test('fixture: the herdr-old shim named the old session at every read after the /clear and wrote the restore file naming the new one; the late-restore and late-session shims read focused 20 times before the /clear; the directory case staged a directory at the restore path; the late-reply shim wrote the reply on the tenth read after the last resume line, that line typed more than the first-turn bound of polls after the /clear; the record-removed shim removed the record on its second read', () => {
+// not an old clause: the fixtures behind the mutant sweep's herdr-old, late-clock, restore-directory and record-removed cases
+test('fixture: the herdr-old shim named the old session at every read after the /clear and wrote the restore file naming the new one; the late-restore and late-session shims read focused 20 times before the /clear; the directory case staged a directory at the restore path; the late-reply shim wrote the reply on the tenth read after the last resume line, by the typer\'s clock (the read after each send at once, each later read one poll on) inside the first-turn bound counted from that line and past it counted from the /clear; the record-removed shim removed the record on its second read', () => {
   const o = herdrOld()
   assert.ok(afterClear(o).length >= 2, detail(o))
   assert.ok(afterClear(o).every((x) => x.session === o.session), detail(o))
@@ -1010,7 +1018,10 @@ test('fixture: the herdr-old shim named the old session at every read after the 
   assert.ok(fs.statSync(restoreFile(restoreDir().pane)).isDirectory())
   const lr = lateReply(), iResume = lr.calls.findLastIndex((x) => x.args[3] === RESUME_LINE)
   assert.equal(lr.calls.slice(iResume).filter((x) => x.args[1] === 'get').findIndex((x) => x.replied), 9, detail(lr))
-  assert.ok(lr.calls.slice(firstClear(lr), iResume).filter((x) => x.args[1] === 'get').length * T.poll > T.firstTurn, detail(lr))
+  // Polls waited before the reply: one fewer than the reads since a send, as the read right after it waits none.
+  const getsTo = (from) => lr.calls.slice(from, lr.calls.findIndex((x) => x.replied) + 1).filter((x) => x.args[1] === 'get').length
+  assert.ok((getsTo(iResume) - 1) * T.poll < T.firstTurn, detail(lr))
+  assert.ok((getsTo(firstClear(lr)) - 2) * T.poll > T.firstTurn, detail(lr))
   const g = recordGone()
   assert.equal(g.calls.filter((x) => x.args[1] === 'get').findIndex((x) => x.removed), 1, detail(g))
   assert.equal(fs.existsSync(g.record), false)
@@ -1045,8 +1056,11 @@ const args = process.argv.slice(2)
 let st = {}; try { st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8')) } catch {}
 const save = () => fs.writeFileSync(process.env.SHIM_STATE, JSON.stringify(st))
 fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(args) + '\\n')
-// Past the bound every pane get and pane read fails, as a failed read does.
-const failed = () => { process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1) }
+// Past the bound every pane get and pane read fails, as a failed read does, and the stop file ends the wait on another claim.
+const failed = () => {
+  fs.mkdirSync(require('path').dirname(st.stopFile), { recursive: true }); fs.writeFileSync(st.stopFile, '')
+  process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1)
+}
 if (args[0] === 'pane' && args[1] === 'get') {
   st.gets = (st.gets || 0) + 1; save()
   if (st.gets > st.bound) failed()
@@ -1085,6 +1099,8 @@ if (args[0] === 'pane' && args[1] === 'get') {
     if (st.cleared && !st.resumed) { st.resumed = true; if (st.onResume !== 'none') restore() }
     const session = st.cleared ? st.newSession : st.session
     const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8', timeout: 10000 })
+    // A gate run that did not exit normally is no verdict: recorded for the case to throw on, and the send fails.
+    if (g.error || g.signal || g.status === null) { st.gateError = g.error ? String(g.error.message) : 'signal ' + g.signal + ', status ' + g.status; save(); process.exit(2) }
     let verdict = 'pass'
     try { if (g.stdout) verdict = JSON.parse(g.stdout).decision } catch { verdict = 'unparsed' }
     st.gate = [...(st.gate || []), { session, verdict, code: g.status }]
@@ -1101,8 +1117,10 @@ process.exit(0)
 `)
 fs.chmodSync(path.join(cbin, 'herdr'), 0o755)
 // No GIT_* variable the caller set (a git hook's GIT_INDEX_FILE, GIT_DIR) reaches the fixture's git calls.
-const genv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
+const genv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+  // Nor does the caller's global or system config: a global core.hooksPath would run the caller's hooks on a commit.
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
 const cenv = { ...genv, PATH: `${cbin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_PANE_ID: 'wX:p1', CLAUDE_CONFIG_DIR: path.join(tmp, 'config') }
 for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete cenv[k]
 // A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane, whatever terminal runs the suite.
@@ -1138,17 +1156,19 @@ function buildCodex(name, st = {}) {
   if (st.staleGated) write(gatedPath, JSON.stringify({ session_id: OLD, at: 1 }))
   const stagedGated = (() => { try { return JSON.parse(fs.readFileSync(gatedPath, 'utf8')) } catch { return null } })()
   write(f.shimState, JSON.stringify({ session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT,
-    gateScript: path.join(import.meta.dirname, 'dctr-promptgate.mjs'), ups: F.UPS_RESUME_0160, bound: READ_BOUND, ...st }))
+    gateScript: path.join(import.meta.dirname, 'dctr-promptgate.mjs'), ups: F.UPS_RESUME_0160, bound: READ_BOUND, stopFile: path.join(f.proj, '.doctrine/auto-cycle.stop'), ...st }))
   const launch = JSON.stringify({ pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine: 6, host: 'codex' })
   return { ...f, caseTmp, gatedPath, newT, stagedGated, launch }
 }
 /** The typer run on Codex on a built fixture; a timeout or a failed spawn throws before any test asserts. */
 function runCodex(f, env = {}) {
   const r = spawnSync('node', [typer, f.launch], { env: { ...cenv, TMPDIR: f.caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: JSON.stringify(CT), ...env }, encoding: 'utf8', timeout: 20000 })
-  if (r.error) throw r.error // a timeout or a failed spawn is no answer from the typer
+  exitedNormally(r, 'the typer')
+  const shim = (() => { try { return JSON.parse(fs.readFileSync(f.shimState, 'utf8')) } catch { return {} } })()
+  if (shim.gateError) throw new Error(`the shim's prompt gate run did not exit normally: ${shim.gateError}`)
   const calls = ccalls(f)
   const runs = calls.filter((c) => c[1] === 'run')
-  const gate = (() => { try { return JSON.parse(fs.readFileSync(f.shimState, 'utf8')).gate || [] } catch { return [] } })()
+  const gate = shim.gate || []
   const gated = (() => { try { return JSON.parse(fs.readFileSync(f.gatedPath, 'utf8')) } catch { return null } })()
   const turn = fs.readFileSync(f.newT, 'utf8').includes('"Resuming."')
   return { ...f, code: r.status, calls, sends: `${runs.filter((c) => c[3] === '/clear').length},${runs.filter((c) => c[3] === CODEX_RESUME_LINE).length}`,
