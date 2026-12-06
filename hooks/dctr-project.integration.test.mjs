@@ -15,7 +15,15 @@
 // The CLI runs come in the selftest's order and number where a test reads them, and a file a run must write or keep is
 // asserted to be readable and a regular file before it is read, so a run that deleted or locked it fails an assertion;
 // a listing taken after a run fails an assertion on any error, and a fixture read before any run on its tree is plain.
-// Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the outcome it asserts.
+// The in-process calls the selftest made in the same process as its CLI runs come in its order around them: statusFor
+// on each tree before its CLI status run, a throw kept and asserted after that run; and its last in-process board
+// calls, on the two lines named dup, before the board run whose file is compared with the two-lane render made after
+// it. A unit result is asserted to have the shape a test reads into before it reads into it. Fixture proofs
+// ("[3: ...]") hold each tree they prove to a byte frame built from its declaration, never from the tree: the tree
+// holds exactly its declared regular files (the board repo, outside .git, its four files and the board.md its run
+// wrote), each its declared base's text with its declared edits applied, byte for byte; a proof of an environment
+// alone frames nothing. Every module-scope table, emptied, trips a test. Titles name the cases each test runs and the
+// outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
@@ -63,6 +71,37 @@ const isFile = (f) => { try { return fs.statSync(f).isFile() } catch { return fa
 const isDir = (f) => { try { return fs.statSync(f).isDirectory() } catch { return false } }
 const isLink = (f) => { try { return fs.lstatSync(f).isSymbolicLink() } catch { return false } }
 const writeTree = (root, files) => { for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body) } }
+/** A call whose throw the selftest caught and read as a failure only after its clause message's calls: attempt keeps the
+ *  value or error, and held, once those calls are made, asserts it did not throw. */
+const attempt = (fn) => { try { return { v: fn() } } catch (e) { return { e } } }
+const held = (r) => { assert.doesNotThrow(() => { if ('e' in r) throw r.e }); return r.v }
+/** A unit return asserted to be a list of non-null objects before a test reads into it. */
+const objs = (x, what) => { assert.ok(Array.isArray(x), `${what} is not a list`); assert.ok(x.every((o) => o !== null && typeof o === 'object'), `${what} holds an entry that is not an object`); return x }
+/** The files a fixture declares, built from its declared base and declared changes alone, never from the fixture: each
+ *  [file, from, to] edit replaces its one occurrence literally, then the put files are written. */
+const declared = (base, { edits = [], put = {} } = {}) => {
+  const want = { ...base }
+  for (const [file, from, to] of edits) {
+    const parts = String(want[file]).split(from)
+    assert.equal(parts.length, 2, `byte frame: the declared edit ${JSON.stringify(from)} does not occur once in ${file}`)
+    want[file] = parts[0] + to + parts[1]
+  }
+  return Object.assign(want, put)
+}
+/** Every regular file under root, relative and /-joined, a symlink neither listed nor followed. */
+const filesUnder = (root, rel = '') => fs.readdirSync(path.join(root, rel), { withFileTypes: true })
+  .flatMap((d) => { const r = rel ? `${rel}/${d.name}` : d.name; return d.isDirectory() ? filesUnder(root, r) : d.isFile() ? [r] : [] })
+/** A tree proof's byte frame: the tree holds exactly the declared regular files, each its declared text byte for byte, so
+ *  a file substituted, added or left over fails the proof. After a run its reads fail an assertion on any error (the
+ *  listing through afterRun, each file through text); before any run on the tree (pre) they are plain and throw. */
+const diskFrame = (root, want, { pre = false } = {}) => {
+  const list = pre ? filesUnder(root).sort() : afterRun((r) => filesUnder(r).sort(), root)
+  assert.deepStrictEqual(list, Object.keys(want).sort(), `byte frame: ${root} holds other files than its declaration`)
+  for (const [rel, body] of Object.entries(want)) {
+    const got = pre ? fs.readFileSync(path.join(root, rel), 'utf8') : text(path.join(root, rel))
+    assert.ok(got === body, `byte frame: ${rel} under ${root} is not its declared text`)
+  }
+}
 
 test('the tripwire table names herdr, gh and curl, each a script on the PATH children get', () => {
   assert.deepStrictEqual(rows(TRIPWIRES), ['herdr', 'gh', 'curl'])
@@ -287,13 +326,16 @@ const STATUS_HEAD = ['project: Done', 'end state:', '  ES1: satisfy E1 Done', ' 
 // ---------------------------------------------------------------- the CLI, against a real tree
 
 const good = path.join(tmp, 'good'); writeTree(good, GOOD)
-writeTree(good, { 'docs/records/p3.md': 'state: Blocked\nnotes\nstate: Open\n', 'docs/records/p1.md': 'state: Open\nstate: Shipped\n', 'docs/records/gate1.out': 'x', 'docs/records/gate2.out': 'y', 'docs/records/gate2.out.result': 'exit=0\n' })
+const GOOD_RECORDS = { 'docs/records/p3.md': 'state: Blocked\nnotes\nstate: Open\n', 'docs/records/p1.md': 'state: Open\nstate: Shipped\n', 'docs/records/gate1.out': 'x', 'docs/records/gate2.out': 'y', 'docs/records/gate2.out.result': 'exit=0\n' }
+writeTree(good, GOOD_RECORDS)
 const broken = path.join(tmp, 'broken'); writeTree(broken, mutate([[P, 'Current epic: E3', 'Current epic: E9']]))
 const empty = path.join(tmp, 'empty'); fs.mkdirSync(empty)
 const unreadable = path.join(tmp, 'unreadable'); fs.mkdirSync(path.join(unreadable, 'docs/PROJECT.md'), { recursive: true })
 const deepM = path.join(tmp, 'deep-member')
-writeTree(deepM, mutate([['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/a/b/p1.md']]))
-writeTree(deepM, { 'docs/records/a/b/p1.md': '# Phase p1 deep\nstate: Open\n', 'docs/records/a/b/stray.md': '# stray\nwrapper: doctrine-code\nstate: Open\n' })
+const DEEP_EDITS = [['docs/epics/E1.md', '- phase p1: docs/records/p1.md', '- phase p1: docs/records/a/b/p1.md']]
+const DEEP_RECORDS = { 'docs/records/a/b/p1.md': '# Phase p1 deep\nstate: Open\n', 'docs/records/a/b/stray.md': '# stray\nwrapper: doctrine-code\nstate: Open\n' }
+writeTree(deepM, mutate(DEEP_EDITS))
+writeTree(deepM, DEEP_RECORDS)
 
 test('CLI check: the good tree exits 0 and prints nothing on stdout', () => {
   const rGood = cli('check', good)
@@ -322,8 +364,9 @@ test('CLI check: a tree whose Current epic is E9 exits 1 printing the one findin
 test('CLI check: a tree with no docs/PROJECT.md exits 2', () => {
   assert.equal(cli('check', empty).status, 2)
 })
-test('CLI check [3: that tree has no PROJECT.md]', () => {
+test('CLI check [3: that tree has no PROJECT.md, and holds no regular file at all]', () => {
   assert.ok(!fs.existsSync(path.join(empty, 'docs/PROJECT.md')))
+  diskFrame(empty, {})
 })
 test('CLI check: a docs/PROJECT.md that is a directory exits 2', () => {
   assert.equal(cli('check', unreadable).status, 2)
@@ -356,7 +399,8 @@ test('CLI status lists a record an epic Members line names two levels below Reco
   assert.ok(!stDeep.some((l) => l.includes('stray')))
 })
 
-test('CLI status [3: that record sits two levels below Records, its last state line is state: Open, and only the Members line of the rostered epic E1 names it]', () => {
+test('CLI status [3: that record sits two levels below Records, its last state line is state: Open, and only the Members line of the rostered epic E1 names it, and the tree is GOOD with that Members edit and the two deep records, byte for byte]', () => {
+  diskFrame(deepM, declared(GOOD, { edits: DEEP_EDITS, put: DEEP_RECORDS }))
   const e1 = text(path.join(deepM, 'docs/epics/E1.md'))
   assert.ok(/^- phase p1: docs\/records\/a\/b\/p1\.md$/m.test(e1))
   assert.ok(fs.existsSync(path.join(deepM, 'docs/records/a/b/p1.md')) && !/a\/b\/stray/.test(e1))
@@ -396,14 +440,17 @@ const asCli = (root) => withEnv(() => statusFor(root))
 const SAME_TREES = [['the good tree', good], ['the deep-member tree', deepM]]
 for (const [name, root] of rows(SAME_TREES)) {
   test(`statusFor S-A [2: on ${name} it returns exactly the lines the CLI prints, joined as the CLI joins them, not throwing]`, () => {
-    let lines; withEnv(() => assert.doesNotThrow(() => { lines = statusFor(root) }))
+    // The selftest caught a throw here and ran the CLI before its clause read either.
+    const r = attempt(() => withEnv(() => statusFor(root)))
     const printed = cli('status', root)
+    const lines = held(r)
     assert.ok(Array.isArray(lines))
     assert.equal(printed.status, 0)
     assert.equal(`${lines.join('\n')}\n`, printed.stdout)
   })
 }
-test('statusFor S-A [3: two CLI status runs on the good tree print, the first an open record and the second live seats: unknown, so the comparison covers more than a header]', () => {
+test('statusFor S-A [3: two CLI status runs on the good tree print, the first an open record and the second live seats: unknown, so the comparison covers more than a header, and the good tree is GOOD and its records, byte for byte]', () => {
+  diskFrame(good, { ...GOOD, ...GOOD_RECORDS })
   // Two runs, as the selftest made them: each conjunct is read from its own.
   assert.ok(cli('status', good).stdout.includes('  docs/records/p3.md: state: Open') && cli('status', good).stdout.includes('live seats: unknown'))
 })
@@ -420,7 +467,9 @@ for (const [name, root, code] of rows(UNREADABLE_TREES)) {
     assert.equal(printed.stdout, '')
   })
 }
-test('statusFor S-A [3: one tree has no docs/PROJECT.md and the other holds a directory there]', () => {
+test('statusFor S-A [3: one tree has no docs/PROJECT.md and the other holds a directory there, and neither holds a regular file]', () => {
+  diskFrame(empty, {})
+  diskFrame(unreadable, {})
   assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && isDir(path.join(unreadable, PROJECT_PATH)))
 })
 test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV empty, called the tripwire herdr zero times', () => {
@@ -429,17 +478,21 @@ test('statusFor S-A: the in-process statusFor calls above, HERDR_ENV empty, call
 
 // P1-C1: status piped from a roster far past one pipe buffer prints every byte.
 const big = path.join(tmp, 'big-roster'), ROWS = 30000
-writeTree(big, { [PROJECT_PATH]: `# Project: big\nState: Ruled\nCurrent epic: E1\nCertification target: none\nRecords: none\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n${Array.from({ length: ROWS }, (_, i) => `| E${i + 1} | T | docs/epics/E${i + 1}.md |`).join('\n')}\n` })
+const BIG_PROJECT = `# Project: big\nState: Ruled\nCurrent epic: E1\nCertification target: none\nRecords: none\n\n## Epics\n| ID | Title | Record |\n|---|---|---|\n${Array.from({ length: ROWS }, (_, i) => `| E${i + 1} | T | docs/epics/E${i + 1}.md |`).join('\n')}\n`
+writeTree(big, { [PROJECT_PATH]: BIG_PROJECT })
 /** The bytes statusFor returns for the big roster, joined with a final newline: computed once, before the piped run, and read by both tests below. */
 let bigWant
 test('statusFor S-A: CLI status piped from a 30,000-epic roster exits 0 and prints every byte statusFor returns, newline included', () => {
-  const wantText = bigWant = Buffer.from(`${asCli(big).join('\n')}\n`)
+  const bigLines = asCli(big)
+  assert.ok(Array.isArray(bigLines), 'statusFor gave no lines')
+  const wantText = bigWant = Buffer.from(`${bigLines.join('\n')}\n`)
   const piped = spawn('node', [script, 'status', big], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 })
   assert.equal(piped.status, 0)
   assert.equal(piped.stdout.length, wantText.length)
   assert.ok(piped.stdout.equals(wantText), 'the piped bytes differ from statusFor\'s lines joined with a final newline')
 })
-test('statusFor S-A [3: that roster has 30,000 rows, and the reference the piped test compared with is several pipe buffers long]', () => {
+test('statusFor S-A [3: that roster has 30,000 rows, and the reference the piped test compared with is several pipe buffers long, and the tree is that one declared project, byte for byte]', () => {
+  diskFrame(big, { [PROJECT_PATH]: BIG_PROJECT })
   assert.equal((text(path.join(big, PROJECT_PATH)).match(/^\| E\d+ \| T \|/gm) ?? []).length, ROWS)
   assert.ok(Buffer.isBuffer(bigWant), 'the piped test computed no reference')
   assert.ok(bigWant.length > 4 * 65536)
@@ -506,6 +559,22 @@ const boardFile = path.join(bt, REC, 'board.md')
 let firstBoard
 const ci = (rel) => spawn('git', ['-C', bt, 'check-ignore', '-q', rel]).status
 
+// The selftest's last in-process board calls, on two Members lines with one phase name, came just before its CLI board run
+// and the in-process two-lane render the board below is compared with: the same calls here, in this process, first.
+const DUPNAME = { ...BOARD, [EPIC]: `# Epic E5: Lanes\nState: Open\n\n## Members\n- phase dup: ${REC}/d1.md\n- phase dup: ${REC}/d2.md\n`, [`${REC}/d1.md`]: 'state: Open\n', [`${REC}/d2.md`]: 'state: Blocked\n' }
+const readerOf = (files) => (rel) => (Object.hasOwn(files, rel) ? files[rel] : null)
+test('board B2 in process, before the board run below: boardRows on two Members lines with one phase name, dup, gives two rows, each reading its own record, Open then Blocked, not throwing', () => {
+  // The model built outside the kept call, as the fast file builds it; the rows read before the clause message's second call.
+  const model = build(DUPNAME), r = attempt(() => boardRows(model, readerOf(DUPNAME)))
+  const rs = 'e' in r ? [] : (r.v ?? [])
+  objs(rs, 'boardRows\'s rows')
+  const same = JSON.stringify(rs.map((x) => [x.phase, x.record, x.state])) === JSON.stringify([['dup', `${REC}/d1.md`, 'Open'], ['dup', `${REC}/d2.md`, 'Blocked']])
+  try { boardRows(build(DUPNAME), readerOf(DUPNAME)) } catch {}
+  held(r)
+  assert.ok(same)
+  assert.deepStrictEqual(rs, [{ phase: 'dup', record: `${REC}/d1.md`, state: 'Open', round: 'none' }, { phase: 'dup', record: `${REC}/d2.md`, state: 'Blocked', round: 'none' }])
+})
+
 test('board E15-D16 and B1 [2]: board on the two-lane git repo, herdr tripwire cleared first, exits 0, writes boardText of boardRows over the same tree, and prints the one wrote line naming the file and 2 rows', () => {
   fs.rmSync(trip('herdr'), { force: true })
   const rB = cli('board', bt), bText = firstBoard = text(boardFile)
@@ -534,7 +603,9 @@ test('board E15-D18 [2]: git check-ignore exits 0 on the written board.md, Recor
   assert.ok(fs.existsSync(boardFile))
   assert.equal(ci(`${REC}/board.md`), 0)
 })
-test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path]', () => {
+test('board E15-D18 [3: the fixture is a git repo whose .git/info/exclude names the Records path, and outside .git it holds the four board files, each its declared text byte for byte, and the board.md the run wrote]', () => {
+  assert.deepStrictEqual(afterRun((r) => filesUnder(r).filter((f) => !f.startsWith('.git/')).sort(), bt), [...Object.keys(BOARD), `${REC}/board.md`].sort(), 'byte frame: the repo holds other files than the board and its board.md')
+  for (const k of Object.keys(BOARD)) assert.ok(text(path.join(bt, k)) === BOARD[k], `byte frame: ${k} is not its declared text`)
   assert.ok(fs.existsSync(path.join(bt, '.git')) && text(path.join(bt, '.git/info/exclude')).split('\n').includes(`${REC}/`))
 })
 
@@ -565,7 +636,8 @@ test('board E15-D16 control [1] and [1]: a third - phase added after the board w
 })
 
 // Refusals: each writes nothing anywhere under the tree.
-const noneDir = refuseTree('records-none', [[P, `Records: ${REC}`, 'Records: none']], (d) => fs.mkdirSync(path.join(d, 'none')))
+const NONE_EDITS = [[P, `Records: ${REC}`, 'Records: none']]
+const noneDir = refuseTree('records-none', NONE_EDITS, (d) => fs.mkdirSync(path.join(d, 'none')))
 test('board B1 refusal: Records none [1]: board exits 1 naming Records and writes no board.md', () => {
   const before = listing(noneDir), r = cli('board', noneDir)
   assert.deepStrictEqual(listingAfter(noneDir), before)
@@ -574,7 +646,8 @@ test('board B1 refusal: Records none [1]: board exits 1 naming Records and write
   assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is none\n')
   assert.deepStrictEqual(boards(noneDir), [])
 })
-test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed]', () => {
+test('board B1 refusal: Records none [3: the project says Records: none and a directory named none exists, so a write there would succeed, and the tree is the board with that Records edit, byte for byte]', () => {
+  diskFrame(noneDir, declared(BOARD, { edits: NONE_EDITS }))
   assert.ok(/^Records: none$/m.test(text(path.join(noneDir, P))) && isDir(path.join(noneDir, 'none')))
   assert.doesNotThrow(() => fs.accessSync(path.join(noneDir, 'none'), fs.constants.W_OK), 'the directory named none is not writable')
   // Creating board.md there needs search permission on the directory as well as write.
@@ -593,7 +666,8 @@ for (const [name, edit, shape] of rows(RECORDS_GONE)) {
     assert.equal(r.stderr, 'dctr-project: board refused, nothing written: Records is absent or empty\n')
     assert.deepStrictEqual(boards(d), [])
   })
-  test(`board B1 refusal: Records ${name} [3: the fixture project, still headed # Project and listing E5 on its roster, has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}]`, () => {
+  test(`board B1 refusal: Records ${name} [3: the fixture project, still headed # Project and listing E5 on its roster, has ${name === 'absent' ? 'no Records line' : 'an empty Records line'}, and the tree is the board with that Records edit, byte for byte]`, () => {
+    diskFrame(d, declared(BOARD, { edits: [[P, `Records: ${REC}\n`, edit]] }))
     const t = text(path.join(d, P))
     assert.ok(shape(t))
     assert.ok(/^# Project: /m.test(t) && /^\| E5 \| Lanes \| docs\/epics\/E5\.md \|$/m.test(t), 'the project heading or the E5 roster row is gone')
@@ -644,7 +718,8 @@ test('board B2 refusal: CLI a current epic whose record is headed Epic E9 [1]: b
   assert.deepStrictEqual(boards(misTree), [])
 })
 
-const noDir = path.join(tmp, 'board-no-records-dir'); writeTree(noDir, mutate([[P, `Records: ${REC}`, 'Records: .doctrine/missing']], BOARD))
+const MISSING_DIR_EDITS = [[P, `Records: ${REC}`, 'Records: .doctrine/missing']]
+const noDir = path.join(tmp, 'board-no-records-dir'); writeTree(noDir, mutate(MISSING_DIR_EDITS, BOARD))
 test('board B1 [1]: a Records directory that does not exist exits 1 with exactly the one cannot-write line (ENOENT), never a stack trace, and writes nothing', () => {
   const before = listing(noDir), r = cli('board', noDir)
   assert.deepStrictEqual(listingAfter(noDir), before)
@@ -652,7 +727,8 @@ test('board B1 [1]: a Records directory that does not exist exits 1 with exactly
   assert.equal(r.stderr, `dctr-project: cannot write ${path.join(noDir, '.doctrine/missing/board.md')} (ENOENT)\n`)
   assert.deepStrictEqual(boards(noDir), [])
 })
-test('board B1 [3: that tree names Records .doctrine/missing, which does not exist]', () => {
+test('board B1 [3: that tree names Records .doctrine/missing, which does not exist, and is the board with that Records edit, byte for byte]', () => {
+  diskFrame(noDir, declared(BOARD, { edits: MISSING_DIR_EDITS }))
   assert.ok(/^Records: \.doctrine\/missing$/m.test(text(path.join(noDir, P))) && !fs.existsSync(path.join(noDir, '.doctrine/missing')))
 })
 
@@ -681,12 +757,13 @@ test('board B1: the board runs since the last check (the mishead and missing-Rec
 // Inside herdr: an env where status's seat reader does call herdr, so a board that called it would trip.
 const hEnv = { ...env, HERDR_ENV: '1', HERDR_PANE_ID: 'p1', HERDR_WORKSPACE_ID: 'w1', DCTR_VIEW_REQUEST_DIR: '' }
 const hTree = path.join(tmp, 'board-herdr'); writeTree(hTree, BOARD)
-test('board B1 [3: in the herdr env, status, run with no herdr marker before it, calls the tripwire herdr, so the env is one where a seat read would trip]', () => {
+test('board B1 [3: in the herdr env, status, run with no herdr marker before it, calls the tripwire herdr, so the env is one where a seat read would trip, and the tree it ran on is the board, byte for byte]', () => {
   assert.ok(!fs.existsSync(trip('herdr')), 'herdr was already called before this run')
   spawn('node', [script, 'status', hTree], { env: hEnv })
   const called = fs.existsSync(trip('herdr'))
   fs.rmSync(trip('herdr'), { force: true })
   assert.ok(called, 'status did not call herdr')
+  diskFrame(hTree, BOARD)
 })
 test('board B1 [1]: inside herdr (HERDR_ENV=1, pane and workspace set, not contained) board exits 0 and calls the tripwire herdr zero times', () => {
   fs.rmSync(trip('herdr'), { force: true })
@@ -696,9 +773,11 @@ test('board B1 [1]: inside herdr (HERDR_ENV=1, pane and workspace set, not conta
 })
 
 // A refusal leaves an existing board byte-identical, and calls no herdr inside herdr.
-const keepTree = refuseTree('keep', [[P, 'Current epic: E5', 'Current epic: none']], (d) => fs.writeFileSync(path.join(d, REC, 'board.md'), 'KEEP THIS BOARD\n'))
-test('board B1 refusal: an existing board [3: before the run the tree holds that board and says Current epic: none]', () => {
+const KEEP_EDITS = [[P, 'Current epic: E5', 'Current epic: none']]
+const keepTree = refuseTree('keep', KEEP_EDITS, (d) => fs.writeFileSync(path.join(d, REC, 'board.md'), 'KEEP THIS BOARD\n'))
+test('board B1 refusal: an existing board [3: before the run the tree holds that board and says Current epic: none, and is the board with that edit and that board.md, byte for byte]', () => {
   // Before any run on this tree: plain reads, so a fixture that cannot be read throws rather than failing an assertion.
+  diskFrame(keepTree, declared(BOARD, { edits: KEEP_EDITS, put: { [`${REC}/board.md`]: 'KEEP THIS BOARD\n' } }), { pre: true })
   assert.equal(fs.readFileSync(path.join(keepTree, REC, 'board.md'), 'utf8'), 'KEEP THIS BOARD\n')
   assert.ok(fs.statSync(path.join(keepTree, REC, 'board.md')).isFile())
   assert.ok(/^Current epic: none$/m.test(fs.readFileSync(path.join(keepTree, P), 'utf8')))
