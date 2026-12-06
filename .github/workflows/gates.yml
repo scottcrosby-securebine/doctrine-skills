@@ -89,13 +89,13 @@ jobs:
         # result file says exit=N, and herdr is called zero times. Needs only node and bash.
         run: node hooks/dctr-gate.selftest.mjs
 
-      - name: interactive pane launcher tamper test
-        # Three clauses over dctr-pane.mjs: every refusal path trips AND calls herdr zero times
-        # (tripwire on PATH), a valid session is not refused, and the fixtures are proved to carry
-        # their defects without calling the checker. Also asserts BOTH script(1) invocations, so the
-        # macOS argument shape — file first, no -c — is checked on Linux without a Mac. One table then runs the launcher in
-        # the herdr TUI and in herdr-core against a fake of both; the herdr-core half types and presses Enter through python3.
-        run: node hooks/dctr-pane.selftest.mjs
+      - name: interactive pane launcher tests
+        # node --test over hooks/dctr-pane.mjs: in process, recorderLine's two script(1) shapes (the macOS one, file first
+        # and no -c, checked on Linux without a Mac), openDecision, the cap count and dctr-state's lock and marker readers;
+        # then the launcher as a process under a tripwire herdr (type's refusals before its recorder lookup and profile's
+        # refusal each calling herdr zero times), the lock's renewal, and one table over a fake of both hosts in the herdr TUI
+        # and in herdr-core, whose herdr-core half types and presses Enter through python3. Needs node, sh, bash and python3.
+        run: node --test hooks/dctr-pane.test.mjs hooks/dctr-pane.integration.test.mjs
 
       - name: seat hook teardown tamper test
         # The destructive paths: SubagentStop and SessionEnd. A close that failed keeps its record,
