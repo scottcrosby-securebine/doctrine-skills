@@ -12,7 +12,8 @@
 // conditions (bwrap absent, as the probe below reads it) are the old selftest's. Every child this file spawns runs
 // under a timeout that kills it with SIGKILL, and a child that times out, fails to spawn or dies on a signal throws
 // its error rather than failing an assertion, except the bwrap probe, whose failure is the skip, and the python3
-// probe, whose failure to spawn is the fact it asserts; the fake host's own children are not bounded, and its
+// probe, whose failure to spawn is the fact it asserts, and the opens of the 'within the bound' row, each killed at
+// OPEN_BOUND_MS and its timeout asserted, since the bound is that row's outcome; the fake host's own children are not bounded, and its
 // supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
 // that moves TMPDIR puts it back in a finally. Every module-scope table, emptied, trips a test.
 
@@ -26,7 +27,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { SIDE_CAP, isSideSeat } from './dctr-naming.mjs'
-import { acquireLock, breakIfOrphaned, herdr, ownPidNs, panesDir, PIDLESS_STALE_FACTOR, releaseLock } from './dctr-state.mjs'
+import { acquireLock, breakIfOrphaned, herdr, ownPidNs, panesDir, PIDLESS_STALE_FACTOR, releaseLock, stateDir } from './dctr-state.mjs'
 
 // fileURLToPath, not `.pathname`, which percent-encodes: under a path containing a space the launcher's own isMain
 // comparison failed and every subcommand became a silent exit-0 no-op.
@@ -520,6 +521,19 @@ test('open underCap with no markers: exit 0, pane=w1:pNEW and no overflow=tab; t
   assert.ok(herdrSaw(new RegExp(`^pane split .* --cwd ${CWD_RE}( |$)`, 'm')), callLog())
 }))
 
+test('open codexShell with CLAUDE_CODE_SESSION_ID empty and CODEX_SESSION_ID codex-pane-s: exit 0, no missing-session refusal, the pane split recorded, and that Codex session\'s state directory made', underTmp(() => {
+  const md = panesDir()
+  fs.rmSync(md, { recursive: true, force: true }); fs.mkdirSync(md, { recursive: true })
+  fs.rmSync(stateDir('codex-pane-s'), { recursive: true, force: true })
+  const t = freshTee('codexShell.log')
+  fs.writeFileSync(calls, '')
+  const r = run(['open', 'codexShell', t, 'true'], { CLAUDE_CODE_SESSION_ID: '', CODEX_SESSION_ID: 'codex-pane-s' })
+  assert.equal(r.code, 0, r.out.trim() || r.err.trim())
+  assert.doesNotMatch(r.out + r.err, /no CLAUDE_CODE_SESSION_ID/)
+  assert.ok(herdrSaw(/^pane split w1:p1 /m), callLog())
+  assert.ok(fs.existsSync(stateDir('codex-pane-s')))
+}))
+
 test(`open router7 with ${SIDE_CAP} side markers the layout carries: exit 0, overflow=tab w1:t7, tab create carries --cwd of the launcher cwd, marker w1_p7.json holds tabId w1:t7 and is no side seat; the fixture really held ${SIDE_CAP} side markers`, underTmp(() => {
   const md = panesDir()
   fs.rmSync(md, { recursive: true, force: true }); fs.mkdirSync(md, { recursive: true })
@@ -623,10 +637,19 @@ const panes = (tab) => allTabs().find((t) => t.id === tab)?.panes ?? []
 const callsOf = () => fs.readFileSync(W.calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const count = (what) => callsOf().filter((c) => `${c.bin} ${c.args.join(' ')}`.startsWith(what)).length
 const creates = () => count(CREATE[W.h].split) + count(CREATE[W.h].tab)
-const go = (args, { fail = {}, ...env } = {}) => {
+// With `bound`, the one row whose outcome is the launcher's own bound: a child killed at `bound` returns timedOut true for an
+// assertion, a failed spawn still throws. Without it, sp's 60-second limit throws as everywhere else.
+const OPEN_BOUND_MS = 20000
+const go = (args, { fail = {}, ...env } = {}, bound) => {
   const e = { ...process.env, PATH: `${fakeBin}:${process.env.PATH}`, ...ENV[W.h], TMPDIR: W.dir, CLAUDE_CODE_SESSION_ID: 'both', DCTR_VIEW_REQUEST_DIR: '',
     DCTR_FAKE_STATE: W.state, DCTR_FAKE_CALLS: W.calls, DCTR_FAKE_OWNER: String(process.pid), DCTR_FAKE_FAIL: JSON.stringify(fail), DCTR_FAKE_TEE: W.tee, DCTR_FAKE_FAIL_IN_PANE: '{}', ...env }
   for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k]
+  if (bound) {
+    const r = spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', cwd: tmp, env: e, ...LIMIT, timeout: bound })
+    const timedOut = r.error?.code === 'ETIMEDOUT'
+    if (r.error && !timedOut) throw r.error
+    return { code: r.status, out: r.stdout, err: r.stderr, timedOut }
+  }
   const r = sp(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', cwd: tmp, env: e }, 60000)
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
@@ -1013,7 +1036,8 @@ const TABLE = [
     } },
   { row: 'open on a connection that ends at once, or whose recorder cannot be looked up, shows its output and writes its state within the bound; the herdr TUI does as it always did',
     run(h) {
-      const t0 = Date.now(), one = (o) => { const r = go(['open', 'brief', W.tee, 'echo refused'], o); return { r, s: readState_() } }
+      // Here the bound is the outcome under test, so each open's timeout is returned for an assertion rather than thrown.
+      const t0 = Date.now(), one = (o) => { const r = go(['open', 'brief', W.tee, 'echo refused'], o, OPEN_BOUND_MS); return { r, s: readState_() } }
       fresh(h, 0, { recorderGone: true }); const ended = one({}); reap()
       fresh(h); const failed = one({ fail: { [READ_REC[h]]: 'transport' } }); reap()
       fresh(h); const empty = one({ fail: { [READ_REC[h]]: 'empty' } })
@@ -1022,6 +1046,7 @@ const TABLE = [
     ok: ({ all, ms }) => {
       assert.ok(ms < 55000, `${ms}ms`)
       for (const { r, s } of all) {
+        assert.equal(r.timedOut, false, `open ran past ${OPEN_BOUND_MS}ms`)
         assert.equal(r.code, 0, r.err)
         assert.match(r.out, /refused/)
         assert.match(r.out, /owner=user/)
