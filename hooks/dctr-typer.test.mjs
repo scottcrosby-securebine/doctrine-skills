@@ -19,8 +19,12 @@
 // test sets is not always one the loop can produce beside the others: some rows set a combination the loop does not
 // reach, to pin which check comes first. Among them: a failed pane reading on a record no longer active (the loop
 // reads no pane there and passes null), notIdle on a focused pane (the loop resets it to 0), sessionWait with no
-// restore file (the loop passes 0), and the ported synthetic sweep, which passes typedNew false on every row. The
-// production-shaped sweep passes on every row the values the loop passes.
+// restore file (the loop passes 0), and the ported synthetic sweep, which passes one resume sent and typedNew false on
+// every row. The production-shaped sweep's rows are observations the Claude Code loop can pass after the /clear: in the
+// resume stage no resume sent, sessionWait 0 with no restore file and never more than waited with one, and a row not yet
+// cycled only where no earlier poll could have set the flag; in the confirm stage a restore file, the cycle flag
+// already set, one or two resumes sent, sessionWait no less than waited, and nothing typed; no pane reading is missing,
+// as the loop reads the pane while auto-cycle is active.
 // Every module-scope table, emptied, trips a test.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -245,10 +249,9 @@ const PANES = table('PANES', [['old', idle], ['another', NEWP], ['error', { erro
   ['empty', { ...idle, session: '' }]])
 const NO_READING = table('NO_READING', ['error', 'missing', 'no session', 'empty'])
 
-// E8-D28: every sweep row's whole answer, written per row class, not computed: [stage, restore file or none, pane reading
-// (a no-reading name stands for all four)] -> [whether a row not yet cycled carries the cycle flag, the answer at waited
-// 100 and sessionWait 100, 100 and 500, 500 and 100, 500 and 500]; a row with no restore file passes sessionWait 0 in
-// both of its sessionWait columns.
+// E8-D28: every synthetic sweep row's whole answer, written per row class, not computed: [stage, restore file or none,
+// pane reading (a no-reading name stands for all four)] -> [whether a row not yet cycled carries the cycle flag, the
+// answer at waited 100 and sessionWait 100, 100 and 500, 500 and 100, 500 and 500].
 const WR = wait('waiting for the restore file'), WFT = wait('waiting for the first turn'), WOLD = wait('herdr still reports the old session')
 const R18OLD = pause('R18', '/clear did not take: session old still running')
 const SWEEP = table('SWEEP', {
@@ -258,13 +261,46 @@ const SWEEP = table('SWEEP', {
   'resume restore old': [true, [WOLD, NOSESSION, WOLD, NOSESSION]],
   'resume restore another': [true, [RESUMES, RESUMES, RESUMES, RESUMES]],
   'resume restore no reading': [true, [LOOKUP, LOOKUP, LOOKUP, LOOKUP]],
-  'confirm none old': [false, [WFT, WFT, UNREAD, UNREAD]],
-  'confirm none another': [true, [WFT, WFT, UNREAD, UNREAD]],
-  'confirm none no reading': [false, [WFT, WFT, UNREAD, UNREAD]],
+  'confirm none old': [false, [WFT, WFT, WOLD, NOSESSION]],
+  'confirm none another': [true, [WFT, WFT, R16, R16]],
+  'confirm none no reading': [false, [WFT, WFT, LOOKUP, LOOKUP]],
   'confirm restore old': [true, [WFT, WFT, WOLD, NOSESSION]],
   'confirm restore another': [true, [WFT, WFT, RESUMES, RESUMES]],
   'confirm restore no reading': [true, [WFT, WFT, LOOKUP, LOOKUP]],
 })
+// The synthetic row's whole answer from SWEEP: its row class, its waited and sessionWait column, and the cycle flag.
+const sweepWant = ({ stage, restore, pname, waited, sessionWait, cycled }) => {
+  const key = `${stage} ${restore ? 'restore' : 'none'} ${NO_READING.includes(pname) ? 'no reading' : pname}`
+  assert.ok(SWEEP[key], `SWEEP has no row class ${key}`)
+  const [flag, answers] = SWEEP[key], answer = answers[(waited === 500 ? 2 : 0) + (sessionWait === 500 ? 1 : 0)]
+  return flag && !cycled ? cyc(answer) : answer
+}
+
+// E8-D28: the production-shaped rows, each with its whole answer per pane reading class, written as data: [stage,
+// restore file or none, resumes sent, waited, sessionWait, cycled, { old, another, 'no reading' }]. The pane readings
+// are those the loop passes: herdr naming the old session, the new session (the restore file's), or failing, naming no
+// session (undefined, as the loop reads a reply without one) or an empty one.
+const PROD_PANES = table('PROD_PANES', [['old', idle], ['another', NEWP], ['error', { error: true }],
+  ['no session', { status: 'idle', focused: false, session: undefined }], ['empty', { ...idle, session: '' }]])
+const PROD = table('PROD', [
+  ['resume', null, 0, 100, 0, false, { old: WR, another: cyc(WR), 'no reading': WR }],
+  ['resume', null, 0, 100, 0, true, { old: WR, another: WR, 'no reading': WR }],
+  ['resume', null, 0, 500, 0, false, { old: R18OLD, another: cyc(R14), 'no reading': LOOKUP }],
+  ['resume', null, 0, 500, 0, true, { old: R18OLD, another: R14, 'no reading': LOOKUP }],
+  ['resume', NEW, 0, 100, 0, false, { old: cyc(WOLD), another: cyc(RESUMES), 'no reading': cyc(LOOKUP) }],
+  ['resume', NEW, 0, 500, 0, false, { old: cyc(WOLD), another: cyc(RESUMES), 'no reading': cyc(LOOKUP) }],
+  ['resume', NEW, 0, 100, 0, true, { old: WOLD, another: RESUMES, 'no reading': LOOKUP }],
+  ['resume', NEW, 0, 100, 100, true, { old: WOLD, another: RESUMES, 'no reading': LOOKUP }],
+  ['resume', NEW, 0, 500, 0, true, { old: WOLD, another: RESUMES, 'no reading': LOOKUP }],
+  ['resume', NEW, 0, 500, 100, true, { old: WOLD, another: RESUMES, 'no reading': LOOKUP }],
+  ['resume', NEW, 0, 500, 500, true, { old: NOSESSION, another: RESUMES, 'no reading': LOOKUP }],
+  ['confirm', NEW, 1, 100, 100, true, { old: WFT, another: WFT, 'no reading': WFT }],
+  ['confirm', NEW, 1, 100, 500, true, { old: WFT, another: WFT, 'no reading': WFT }],
+  ['confirm', NEW, 1, 500, 500, true, { old: NOSESSION, another: RESUMES, 'no reading': LOOKUP }],
+  ['confirm', NEW, 2, 100, 100, true, { old: WFT, another: WFT, 'no reading': WFT }],
+  ['confirm', NEW, 2, 100, 500, true, { old: WFT, another: WFT, 'no reading': WFT }],
+  ['confirm', NEW, 2, 500, 500, true, { old: R15, another: R15, 'no reading': R15 }],
+])
 
 // The three property checks of old clause 1f3 on one sweep row: (a) the cycle flag, (b) where R14 and R18 may fall,
 // (c) a reading naming no session.
@@ -274,7 +310,7 @@ const sweepChecks = (bad, { stage, restore, pname, waited, cycled }, r, tag) => 
   if (r.code === 'R14' && pname !== 'another') bad.push(`(b) ${tag}`)
   if (r.code === 'R18' && pname !== 'old') bad.push(`(b) ${tag}`)
   if (rows(NO_READING).includes(pname) && r.code === 'R16') bad.push(`(c) ${tag}`)
-  if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== 'could not type into the pane: herdr could not read the pane') bad.push(`(c) ${tag}`)
+  if (rows(NO_READING).includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== 'could not type into the pane: herdr could not read the pane') bad.push(`(c) ${tag}`)
 }
 // Every sweep row: stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled.
 const sweepRows = () => {
@@ -284,34 +320,36 @@ const sweepRows = () => {
   return out
 }
 
-test('typerStep over the 192 synthetic rows of old clause 1f3 (stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled or not, one resume sent, typedNew false on every row): the cycle flag exactly when a restore file or herdr names another session and not yet cycled; R14 only on another session, R18 only on the old one; no reading never R16, and R17 lookup in the resume stage with no restore file at 500 ms (E8-D28, RT2-B1)', () => {
-  const classBad = []
+test('typerStep over the 192 synthetic rows of old clause 1f3 (stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled or not, one resume sent, typedNew false on every row): the cycle flag exactly when a restore file or herdr names another session and not yet cycled; R14 only on another session, R18 only on the old one; no reading never R16, and R17 lookup in the resume stage with no restore file at 500 ms; each return whole as SWEEP has it for its row class (E8-D28, RT2-B1)', () => {
+  const classBad = [], got = [], want = []
   let classCount = 0
   for (const row of sweepRows()) {
     classCount++
     const { stage, restore, pane, waited, sessionWait, cycled } = row
     const r = ts({ stage, restore, pane, waited, sessionWait, cycled, resumes: 1, typedNew: false })
-    sweepChecks(classBad, row, r, `${stage} restore=${Boolean(restore)} pane=${row.pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}: ${JSON.stringify(r)}`)
+    const tag = `${stage} restore=${Boolean(restore)} pane=${row.pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}`
+    sweepChecks(classBad, row, r, `${tag}: ${JSON.stringify(r)}`)
+    got.push(r)
+    want.push(sweepWant(row))
+    if (!isDeepStrictEqual(r, want.at(-1))) classBad.push(`(whole) ${tag}: ${JSON.stringify(r)}`)
   }
   assert.equal(classCount, 192)
   assert.deepStrictEqual(classBad, [])
+  assert.deepStrictEqual(got, want)
 })
 
-test('typerStep over 192 production-shaped resume and confirm rows (stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500 where a restore file is seen and 0 where none is, cycled or not, one resume sent, the new transcript read with nothing typed where a restore file names it and unread where none does): each return whole as SWEEP has it for its row class, and the same cycle flag, R14, R18 and no-reading properties as the synthetic rows (E8-D28, RT2-B1)', () => {
+test('typerStep over the production-shaped rows after the /clear (resume stage, no resume sent: no restore file at waited 100 or 500 with sessionWait 0, cycled or not; a restore file at waited 100 or 500, sessionWait 0 not yet cycled, or cycled with sessionWait 0, 100 or 500 no more than waited; confirm stage, a restore file, cycled, one or two resumes sent: waited 100 with sessionWait 100 or 500, waited 500 with sessionWait 500; each over five pane readings, the old session, the new one, a failed reading, no session and an empty one; the new transcript read with nothing typed where a restore file names it and unread where none does): each return whole as PROD has it for its row and pane reading, and the same cycle flag, R14, R18 and no-reading properties as the synthetic rows (E8-D28, RT2-B1)', () => {
   const classBad = [], got = [], want = []
-  for (const row of sweepRows()) {
-    const { stage, restore, pane, waited, cycled } = row, sessionWait = restore ? row.sessionWait : 0
-    const r = ts({ stage, restore, pane, waited, sessionWait, cycled, resumes: 1 })
-    const tag = `${stage} restore=${Boolean(restore)} pane=${row.pname} waited=${waited} sessionWait=${row.sessionWait} cycled=${cycled}`
-    sweepChecks(classBad, row, r, `${tag}: ${JSON.stringify(r)}`)
-    const key = `${stage} ${restore ? 'restore' : 'none'} ${NO_READING.includes(row.pname) ? 'no reading' : row.pname}`
-    assert.ok(SWEEP[key], `SWEEP has no row class ${key}`)
-    const [flag, answers] = SWEEP[key], answer = answers[(waited === 500 ? 2 : 0) + (row.sessionWait === 500 ? 1 : 0)]
-    got.push(r)
-    want.push(flag && !cycled ? cyc(answer) : answer)
-    if (!isDeepStrictEqual(r, want.at(-1))) classBad.push(`(whole) ${tag}: ${JSON.stringify(r)}`)
+  for (const [stage, restore, resumes, waited, sessionWait, cycled, answers] of rows(PROD)) {
+    for (const [pname, pane] of rows(PROD_PANES)) {
+      const r = ts({ stage, restore, pane, waited, sessionWait, cycled, resumes })
+      const tag = `${stage} restore=${Boolean(restore)} resumes=${resumes} pane=${pname} waited=${waited} sessionWait=${sessionWait} cycled=${cycled}`
+      sweepChecks(classBad, { stage, restore, pname, waited, cycled }, r, `${tag}: ${JSON.stringify(r)}`)
+      got.push(r)
+      want.push(answers[NO_READING.includes(pname) ? 'no reading' : pname])
+      if (!isDeepStrictEqual(r, want.at(-1))) classBad.push(`(whole) ${tag}: ${JSON.stringify(r)}`)
+    }
   }
-  assert.equal(got.length, 192)
   assert.deepStrictEqual(classBad, [])
   assert.deepStrictEqual(got, want)
 })
@@ -446,9 +484,9 @@ test('typerStep after the /clear with a restore file, each with the cycle flag: 
 // RB6-1: a user line cut off before its end, with no newline.
 const PART = '{"type":"user","message":{"content":"stop, I am taking over"'
 
-test('transcriptEntries: two lines and a blank are two entries, not partial; a system line then a cut line is one entry, partial; a cut line before a last line is null; one line with no newline is not partial; empty text is no entries (RB6-1)', () => {
-  const two = transcriptEntries('{"type":"user"}\n\n{"type":"assistant"}\n'), cut = transcriptEntries(`{"type":"system"}\n${PART}`)
-  const damaged = transcriptEntries(`{"type":"system"}\n${PART}\n{"type":"assistant"}\n`), one = transcriptEntries('{"type":"user"}'), empty = transcriptEntries('')
+test('transcriptEntries on Claude Code (host claude, as the typer passes it): two lines and a blank are two entries, not partial; a system line then a cut line is one entry, partial; a cut line before a last line is null; one line with no newline is not partial; empty text is no entries (RB6-1)', () => {
+  const two = transcriptEntries('{"type":"user"}\n\n{"type":"assistant"}\n', 'claude'), cut = transcriptEntries(`{"type":"system"}\n${PART}`, 'claude')
+  const damaged = transcriptEntries(`{"type":"system"}\n${PART}\n{"type":"assistant"}\n`, 'claude'), one = transcriptEntries('{"type":"user"}', 'claude'), empty = transcriptEntries('', 'claude')
   assert.equal(two?.entries.length, 2)
   assert.equal(two.partial, false)
   assert.equal(cut?.partial, true)

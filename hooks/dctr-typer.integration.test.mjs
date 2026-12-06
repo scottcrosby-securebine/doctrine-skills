@@ -20,18 +20,26 @@
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
 // tests titled "fixture:" assert nothing the typer or the gate printed or wrote. Those for clauses 3a, 3a2, 3a4, 3c,
-// 3c2, 3c4 and 3c5, and the Codex clause 3c test, read built fixtures and run no typer. Those for clauses 3a5, 3a6, 3b,
-// 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The bad-launch fixture test,
+// 3c2, 3c4 and 3c5, the key-line test and the Codex clause 3c test read built fixtures and run no typer. Those for
+// clauses 3a5, 3a6, 3b, 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The bad-launch fixture test,
 // those for clauses 3w4, 3w5, 3w6 and 3e, and the Codex clause 3i and 3j tests read module constants and files this
-// file writes as it loads, and run nothing. Each typer child runs under a 20 s spawnSync timeout (300 s for the long
-// claim case), each gate child under 20 s, the gate the Codex shim spawns under 10 s, and each git call under 30 s. A
-// child of this file that does not exit normally (it timed out, failed to spawn, or was killed by a signal) throws
-// before any assertion of its test, and so does a Codex case whose shim's own gate run did not exit normally. Files go under a temp directory
+// file writes as it loads, and run nothing. Each typer child runs under a 60 s spawnSync timeout, the long claim case
+// under 300 s and the times-not-json case under 120 s, each long enough for READ_BOUND polls at its own poll; each gate
+// child runs under 20 s, the gate the Codex shim spawns under 10 s, and each git call under 30 s.
+//
+// The typer and the prompt gate exit 0 on every path they own, so a typer or gate child, the gate the Codex shim runs
+// included, that exits any other way (another status, a signal, a timeout, a failed spawn) throws before any assertion
+// of its test. So does a typer run in which a herdr shim failed on its own: a shim that cannot read its state or write
+// its log records the error beside its state, and a failed herdr call the typer logged that the shim did not fail on
+// purpose throws too. A git call that fails throws. A file a test reads throws when it is missing or does not parse,
+// except the gated marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the
+// typer's hook.log, which a typer that logged nothing never wrote and which then holds no failed call.
+// Every child runs in an environment this file builds, never the caller's: PATH (this file's shim first, then this
+// node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and each child's own
+// variables; git also gets no global or system config, no hooks and no excludes file. Files go under a temp directory
 // this file makes, sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names each case
 // by what its fixture holds and the outcome the test asserts for it, nothing beyond those inputs.
 
-// A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
-delete process.env.HC_TERMINAL_ID
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -39,7 +47,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { TYPER_TIMES } from './dctr-typerstep.mjs'
-import { RESUME_LINE, R17_WHY, pauseToastArgs, autocycleTokenArgs, pausedToken } from './dctr-pauses.mjs'
+import { RESUME_LINE, R17_WHY, pauseToastArgs, autocycleTokenArgs, pausedToken, claimKey } from './dctr-pauses.mjs'
+import { PREFIX } from './dctr-naming.mjs'
 import { restoreFile, claimFile, reserveMarker, autoCycleDir, paneClaimHeld, gatedFile } from './dctr-state.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import { RESUME_MARK } from './dctr-promptgate.mjs'
@@ -50,6 +59,9 @@ import { CODEX_RESUME_LINE } from './dctr-codexhost.mjs'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-typer-int-'))
 process.env.TMPDIR = tmp
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }))
+const home = path.join(tmp, 'home'), xdg = path.join(home, '.config'); fs.mkdirSync(xdg, { recursive: true })
+// A child's environment, built here and never inherited: only PATH comes from the caller, behind the shim and this node.
+const baseEnv = (shimBin) => ({ PATH: `${shimBin}:${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: xdg, TMPDIR: tmp })
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { assert.ok(t.length > 0, 'the table is empty'); return t }
@@ -88,20 +100,24 @@ const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/usr/bin/env node
 const fs = require('fs')
 const args = process.argv.slice(2)
-let st = {}; try { st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8')) } catch {}
+// A failure of the shim's own (its state or log unreadable, a write that failed) is recorded beside its state for the
+// test to throw on; a failed call the script asks for counts in st.failed.
+try {
+const st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8'))
 const save = () => fs.writeFileSync(process.env.SHIM_STATE, JSON.stringify(st))
 const logged = { args }
 if (args[0] === 'pane' && args[1] === 'get') {
   st.gets = (st.gets || 0) + 1
   // Past the bound: a failed read, and the stop file, which ends the wait on another claim too.
   if (st.gets > st.bound) {
-    save(); fs.mkdirSync(require('path').dirname(st.stopFile), { recursive: true }); fs.writeFileSync(st.stopFile, '')
+    st.failed = (st.failed || 0) + 1; save(); fs.mkdirSync(require('path').dirname(st.stopFile), { recursive: true }); fs.writeFileSync(st.stopFile, '')
     fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify({ args }) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1)
   }
   if (st.appendAt && st.gets === st.appendAt.n) fs.appendFileSync(st.appendAt.file, st.appendAt.line + '\\n')
   if (st.removeAt && st.gets === st.removeAt.n) { fs.rmSync(st.removeAt.file, { force: true }); logged.removed = true }
   // replyAfterGets: the reply to the resume line lands on the Nth read after it, not as it is typed.
   if (st.pending && st.gets === st.pending.at) { fs.appendFileSync(st.newTranscript, st.pending.text); delete st.pending; logged.replied = true }
+  if (st.fail || (st.failAfterClear && st.clearedAt)) st.failed = (st.failed || 0) + 1
   save()
   if (st.fail || (st.failAfterClear && st.clearedAt)) { fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(logged) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"boom"}}\\n'); process.exit(1) }
   if (st.clearedAt) st.getsSinceClear = (st.getsSinceClear || 0) + 1
@@ -117,7 +133,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
 }
 fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(logged) + '\\n')
 if (args[0] === 'pane' && args[1] === 'run') {
-  if (st.runFails) { process.stderr.write('{"error":{"code":"server_error"}}\\n'); process.exit(1) }
+  if (st.runFails) { st.failed = (st.failed || 0) + 1; save(); process.stderr.write('{"error":{"code":"server_error"}}\\n'); process.exit(1) }
   if (args[3] === '/clear') {
     st.clearedAt = Date.now(); save()
     if (st.onClear === 'write' || st.onClear === 'stale') fs.writeFileSync(st.restoreFile, JSON.stringify({ session_id: st.onClear === 'stale' ? st.session : st.newSession, transcript_path: st.newTranscript }))
@@ -132,23 +148,48 @@ if (args[0] === 'pane' && args[1] === 'run') {
     if (st.replyAfterGets) { st.pending = { at: (st.gets || 0) + st.replyAfterGets, text }; save() } else fs.appendFileSync(st.newTranscript, text)
   }
 }
+} catch (e) { fs.appendFileSync(process.env.SHIM_STATE + '.err', String((e && e.stack) || e) + '\\n'); process.exit(3) }
 process.exit(0)
 `)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const jl = (...es) => es.map((e) => JSON.stringify(e) + '\n').join('')
-const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
-for (const k of ['HERDR_PANE_ID', 'HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'CLAUDE_PROJECT_DIR']) delete env[k]
+const env = baseEnv(bin)
 
 // Pane gets each shim answers before it answers as a failed read: well above the most any case makes, and low enough
-// that a typer stuck polling reaches it, on Codex too at two shim spawns a poll, well inside the child timeout.
+// that a typer stuck polling reaches it, on Codex too at two shim spawns a poll, inside its child timeout.
 const READ_BOUND = 100
+const CHILD_MS = 60000
 
-/** Throws unless a spawnSync child exited by itself: a timeout, a failed spawn or a signal is no answer from it. */
-function exitedNormally(r, what) {
+/** Throws unless a spawnSync child exited by itself with status 0, as the typer and the gate do on every path they
+ *  own: another status, a signal, a timeout or a failed spawn is no answer from it. */
+function exitedZero(r, what) {
   if (r.error) throw r.error
-  if (r.signal || r.status === null) throw new Error(`${what} did not exit normally: signal ${r.signal}, status ${r.status}`)
+  if (r.status !== 0) throw new Error(`${what} did not exit 0: signal ${r.signal}, status ${r.status}, stderr ${String(r.stderr).slice(0, 2000)}`)
+}
+/** A JSON file's value, or null when it does not exist; one that cannot be read or does not parse throws. */
+function jsonOrAbsent(file) {
+  let text
+  try { text = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
+  return JSON.parse(text)
+}
+/** A shim log's calls, one JSON line each; the log is created empty when the case is built, so a missing one throws. */
+const shimCalls = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+// The typer's hook.log lines for a herdr call that failed or answered with no pane.
+const HERDR_FAILED = / auto-cycle typer: (herdr pane (get|run|read) failed|herdr pane get carried no pane|autocycle token not published|auto-cycle toast not raised)/
+/** The shim's state after a typer run, throwing when the shim failed on its own: its error file, a gate run it could not
+ *  judge, or a failed herdr call in the typer's hook.log (under `tmpdir`, for `session`) the shim did not fail on purpose. */
+function shimAfter(f, tmpdir, session) {
+  const err = `${f.shimState}.err`
+  if (fs.existsSync(err)) throw new Error(`the herdr shim failed on its own: ${fs.readFileSync(err, 'utf8')}`)
+  const st = JSON.parse(fs.readFileSync(f.shimState, 'utf8'))
+  if (st.gateError) throw new Error(`the shim's prompt gate run gave no verdict: ${st.gateError}`)
+  let log = ''
+  try { log = fs.readFileSync(path.join(tmpdir, `${PREFIX}-${session}`, 'hook.log'), 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw e }
+  const failed = log.split('\n').filter((l) => HERDR_FAILED.test(l)).length
+  if (failed !== (st.failed || 0)) throw new Error(`the typer logged ${failed} failed herdr calls where the shim failed ${st.failed || 0} on purpose:\n${log}`)
+  return st
 }
 
 /** One typer case's fixture in its own project, session and pane. `st` is the shim's script; `pre` edits the fixture
@@ -161,27 +202,32 @@ function buildTyper(name, st = {}, { pre, recordRepo = 'same', noStopAt = false,
   if (recordRepo !== 'same') fs.mkdirSync(path.join(recRoot, '.git'), { recursive: true })
   const record = path.join(recRoot, '.doctrine/records/r.md')
   const session = `s-${name}`, pane = `w1:p-${name}`
-  write(record, `# record\n- State: Open\n- auto-cycle: on cap 10 tier 60%\n- auto-cycle: warned ${session} 60%\n- auto-cycle: ready\n`)
+  const recordText = `# record\n- State: Open\n- auto-cycle: on cap 10 tier 60%\n- auto-cycle: warned ${session} 60%\n- auto-cycle: ready\n`
+  write(record, recordText)
+  // The key line as the Stop computes it at launch (claimKey, as dctr-cycle.mjs does), on the record before `pre` edits it.
+  const keyLine = claimKey(parseRecord(recordText).entries, session)
   const transcript = path.join(dir, 'old.jsonl')
   write(transcript, jl({ type: 'user', message: { content: 'go' } }, { type: 'assistant', message: { content: 'done\nauto-cycle: ready' } }))
   const length = fs.statSync(transcript).size
   const newTranscript = path.join(dir, 'new.jsonl'); write(newTranscript, '')
   const shimState = path.join(dir, 'shim.json'), shimLog = path.join(dir, 'shim.log')
   const stopAt = Date.parse('2026-09-24T07:04:08.432Z')
-  const f = { dir, proj, recRoot, record, session, pane, transcript, length, newTranscript, shimState, shimLog, stopAt }
+  const f = { dir, proj, recRoot, record, session, pane, transcript, length, newTranscript, shimState, shimLog, stopAt, keyLine, recordText }
+  fs.writeFileSync(shimLog, '')
   fs.mkdirSync(autoCycleDir(), { recursive: true })
   fs.writeFileSync(shimState, JSON.stringify({ session, newSession: `${session}-new`, status: 'idle', restoreFile: restoreFile(pane), onClear: 'write', reply: true, newTranscript,
     bound: READ_BOUND, stopFile: path.join(proj, '.doctrine/auto-cycle.stop'), ...st }))
   pre?.(f)
-  f.launch = launch({ pane, session, transcript, length, record, hash: 'abc123', project: proj, n: 3, phase: 'e8-fixture', keyLine: 5, ...(noStopAt ? {} : { stopAt }) })
+  f.launch = launch({ pane, session, transcript, length, record, hash: 'abc123', project: proj, n: 3, phase: 'e8-fixture', keyLine, ...(noStopAt ? {} : { stopAt }) })
   return f
 }
 
 /** The typer run on a built fixture. The record is read whole after the run; only `recordMayGo` lets it be missing. */
-function runTyper(f, { extraEnv = {}, timeout = 20000, recordMayGo = false } = {}) {
-  const r = spawnSync('node', [typer, f.launch], { env: { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), SHIM_STATE: f.shimState, SHIM_LOG: f.shimLog, ...extraEnv }, encoding: 'utf8', timeout })
-  exitedNormally(r, 'the typer')
-  const calls = fs.existsSync(f.shimLog) ? fs.readFileSync(f.shimLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
+function runTyper(f, { extraEnv = {}, timeout = CHILD_MS, recordMayGo = false } = {}) {
+  const r = spawnSync(process.execPath, [typer, f.launch], { env: { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), SHIM_STATE: f.shimState, SHIM_LOG: f.shimLog, ...extraEnv }, encoding: 'utf8', timeout })
+  exitedZero(r, 'the typer')
+  shimAfter(f, tmp, f.session)
+  const calls = shimCalls(f.shimLog)
   const runs = calls.filter((c) => c.args[0] === 'pane' && c.args[1] === 'run')
   const recText = recordMayGo && !fs.existsSync(f.record) ? null : fs.readFileSync(f.record, 'utf8'), lines = (recText ?? '').split('\n')
   return {
@@ -223,7 +269,7 @@ const R14 = '["- auto-cycle paused: cleared, but the new session did not start d
 const CYCLE3 = '["- auto-cycle: cycle 3 tree abc123"]'
 
 const normal = typerCase('normal')
-const taken = typerCase('taken', {}, { pre: (f) => { reserveMarker(claimFile(f.session, 5)) } })
+const taken = typerCase('taken', {}, { pre: (f) => { reserveMarker(claimFile(f.session, f.keyLine)) } })
 const stopped = typerCase('stopfile', {}, { pre: (f) => write(path.join(f.proj, '.doctrine/auto-cycle.stop'), '') })
 const stoppedRec = typerCase('stopfile-rec', {}, { recordRepo: 'other', pre: (f) => write(path.join(f.recRoot, '.doctrine/auto-cycle.stop'), '') })
 const stopLate = typerCase('stopfile-while-waiting', { focusedGets: 100000 }, { pre: (f) => {
@@ -289,7 +335,8 @@ const BAD_LAUNCHES = [
   ['an argument that is not JSON', null, () => '{"pane": '],
 ]
 const badLaunches = once(() => rows(BAD_LAUNCHES).map(([what, field, launch], i) => ({ what, field, launch, c: typerCase(`bad-launch-${i}`, {}, { launch })() })))
-const badTimes = typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' } })
+// Polls at TYPER_TIMES' 1 s, so its timeout leaves room for READ_BOUND of them.
+const badTimes = typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' }, timeout: (READ_BOUND + 20) * TYPER_TIMES.poll })
 const laneBusy = typerCase('foreign-idle-then-working', { status: 'working' }, { pre: (f) => fs.appendFileSync(f.record, '- auto-cycle paused: session idle, waiting for you [session s-lane]\n') })
 // A restore file at the /clear, herdr naming the old session at every read.
 const herdrOld = typerCase('restore-herdr-old', { newSessionAfterGets: 1e9 })
@@ -299,8 +346,10 @@ const focusLateRestore = typerCase('focused-then-late-restore', { focusedGets: 2
 const focusLateSession = typerCase('focused-then-late-session', { focusedGets: 20, newSessionAfterGets: 15 })
 const restoreDir = typerCase('restore-path-a-directory', {}, { pre: (f) => fs.mkdirSync(restoreFile(f.pane), { recursive: true }) })
 const recordGone = typerCase('record-removed', { focusedGets: 100000 }, { recordMayGo: true, pre: (f) => setShim(f, () => ({ removeAt: { n: 2, file: f.record } })) })
-// The restore file on the fifteenth read after the /clear (300 ms of polls), then the reply on the tenth read after the
-// resume line: 200 ms after it, under the 300 ms first-turn bound, and past that bound counted from the /clear.
+// The restore file written on the fifteenth read after the /clear and found on the next poll, 300 ms into the stage,
+// where the resume line goes; then the reply on the tenth read after the resume line, 180 ms after it since the read
+// right after a send waits nothing, under the 300 ms first-turn bound, and 480 ms after the /clear, past that bound
+// counted from the /clear.
 const lateReply = typerCase('late-restore-late-reply', { onClear: 'late', restoreAfterGets: 15, replyAfterGets: 10 })
 const BUSY_REASON = 'could not type into the pane: the session stayed busy'
 
@@ -713,15 +762,17 @@ function gateRun(name, payload, { restored, pane = `w9:p-${name}`, tmpdir, scrip
   if (!tmpdir) fs.mkdirSync(dir, { recursive: true })
   const at = (fn) => { const was = process.env.TMPDIR; process.env.TMPDIR = dir; try { return fn() } finally { process.env.TMPDIR = was } }
   if (restored !== undefined && pane) at(() => write(restoreFile(pane), JSON.stringify({ session_id: restored, transcript_path: '/x.jsonl' })))
-  const e = { ...env, DCTR_TYPER_TIMES: JSON.stringify(T), TMPDIR: dir }
-  // A pane is a herdr TUI pane's, so the gate reads it (herdrPane), whatever terminal runs the suite.
+  const e = { ...env, TMPDIR: dir }
+  // A pane is a herdr TUI pane's, so the gate reads it (herdrPane).
   if (pane) Object.assign(e, { HERDR_PANE_ID: pane, HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
   if (core) Object.assign(e, CORE)
   const r = spawnSync(process.execPath, [script], { input: raw ?? JSON.stringify(payload), env: e, encoding: 'utf8', timeout: 20000 })
-  exitedNormally(r, 'the gate')
+  exitedZero(r, 'the gate')
+  // What the gate printed is its answer: a block both hosts honour is one JSON line, and anything else fails as one.
   let out = null
   try { out = r.stdout === '' ? '' : JSON.parse(r.stdout) } catch { out = { unparsed: r.stdout } }
-  const gated = pane && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? at(() => { try { return JSON.parse(fs.readFileSync(gatedFile(pane), 'utf8')) } catch { return null } }) : null
+  // No gated marker where TMPDIR is not a directory (no file can sit under it) or none was written; one that does not parse throws.
+  const gated = pane && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? at(() => jsonOrAbsent(gatedFile(pane))) : null
   return { code: r.status, out, gated, err: r.stderr }
 }
 const assertBlocked = (g, what) => {
@@ -948,6 +999,18 @@ test('fixture: in the paused-before record the ready line is line 5, the key lin
   assert.ok(es.find((e) => e.sub === 'paused')?.line > 5, t)
 })
 
+// not an old clause: the key line each launch carries
+test('fixture: the normal case launches with key line 5 and the record it built has the ready line as line 5, its last line; the Codex normal case launches with key line 7 and the record it built has the ready line as line 7, its last line', () => {
+  const c = normal.built(), x = cNormal.built()
+  const cl = c.recordText.split('\n'), xl = x.recordText.split('\n')
+  assert.equal(JSON.parse(c.launch).keyLine, 5)
+  assert.equal(cl[4], '- auto-cycle: ready')
+  assert.deepStrictEqual(cl.slice(5), [''])
+  assert.equal(JSON.parse(x.launch).keyLine, 7)
+  assert.equal(xl[6], '- auto-cycle: ready')
+  assert.deepStrictEqual(xl.slice(7), [''])
+})
+
 // clause 3c
 test('fixture: the record-repo stop file sits in the record\'s repo, a folder holding a .git directory, and not in the session\'s', () => {
   const c = stoppedRec.built()
@@ -1053,11 +1116,15 @@ const cbin = path.join(tmp, 'codex-bin'); fs.mkdirSync(cbin)
 fs.writeFileSync(path.join(cbin, 'herdr'), `#!/usr/bin/env node
 const fs = require('fs')
 const args = process.argv.slice(2)
-let st = {}; try { st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8')) } catch {}
+// A failure of the shim's own (its state or log unreadable, a write that failed) is recorded beside its state for the
+// test to throw on; a failed call the script asks for counts in st.failed.
+try {
+const st = JSON.parse(fs.readFileSync(process.env.SHIM_STATE, 'utf8'))
 const save = () => fs.writeFileSync(process.env.SHIM_STATE, JSON.stringify(st))
 fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(args) + '\\n')
 // Past the bound every pane get and pane read fails, as a failed read does, and the stop file ends the wait on another claim.
 const failed = () => {
+  st.failed = (st.failed || 0) + 1; save()
   fs.mkdirSync(require('path').dirname(st.stopFile), { recursive: true }); fs.writeFileSync(st.stopFile, '')
   process.stderr.write('{"error":{"code":"server_error","message":"bound"}}\\n'); process.exit(1)
 }
@@ -1067,7 +1134,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
   const session = st.resumed ? st.newSession : st.session
   console.log(JSON.stringify({ result: { pane: { pane_id: args[2], agent_status: st.status || 'done', focused: st.gets <= (st.focusedGets || 0), ...(session ? { agent_session: { value: session } } : {}) } } }))
 } else if (args[0] === 'pane' && args[1] === 'read') {
-  if (st.readFails) { process.stderr.write('{"error":{"code":"server_error"}}\\n'); process.exit(1) }
+  if (st.readFails) { st.failed = (st.failed || 0) + 1; save(); process.stderr.write('{"error":{"code":"server_error"}}\\n'); process.exit(1) }
   if (st.gets > st.bound) failed()
   // readSeq: what the first reads return, one each, whatever the stage; blankReads: what the first reads after a /clear
   // that took return, one each, before the new chat's composer is drawn; blankStays: what every read after it returns
@@ -1099,13 +1166,16 @@ if (args[0] === 'pane' && args[1] === 'get') {
     if (st.cleared && !st.resumed) { st.resumed = true; if (st.onResume !== 'none') restore() }
     const session = st.cleared ? st.newSession : st.session
     const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8', timeout: 10000 })
-    // A gate run that did not exit normally is no verdict: recorded for the case to throw on, and the send fails.
-    if (g.error || g.signal || g.status === null) { st.gateError = g.error ? String(g.error.message) : 'signal ' + g.signal + ', status ' + g.status; save(); process.exit(2) }
-    let verdict = 'pass'
-    try { if (g.stdout) verdict = JSON.parse(g.stdout).decision } catch { verdict = 'unparsed' }
+    // The gate exits 0 on every path it owns, printing nothing (pass) or a decision. Any other run is no verdict:
+    // recorded for the case to throw on, and the send fails.
+    let verdict = null
+    if (!g.error && g.status === 0) { if (g.stdout === '') verdict = 'pass'; else try { verdict = JSON.parse(g.stdout).decision } catch { /* no verdict */ } }
+    if (verdict !== 'pass' && verdict !== 'block') {
+      st.gateError = g.error ? String(g.error.message) : 'signal ' + g.signal + ', status ' + g.status + ', stdout ' + JSON.stringify(g.stdout) + ', stderr ' + JSON.stringify(g.stderr); save(); process.exit(2)
+    }
     st.gate = [...(st.gate || []), { session, verdict, code: g.status }]
     save()
-    if (verdict === 'pass' && g.status === 0) {
+    if (verdict === 'pass') {
       // abort: the resume turn interrupted before any answer (st.abortLines, RESUME_ABORTED); silent: no answer yet.
       const lines = st.onResume === 'abort' ? st.abortLines : st.onResume === 'silent' || st.onResume === 'none' ? [msg('user', args[3])]
         : [...(st.firstLines || []), msg('user', args[3]), msg('user', '<skill>\\n<name>doctrine:doctrine-resume</name>'), msg('assistant', 'Resuming.')]
@@ -1113,23 +1183,22 @@ if (args[0] === 'pane' && args[1] === 'get') {
     }
   }
 }
+} catch (e) { fs.appendFileSync(process.env.SHIM_STATE + '.err', String((e && e.stack) || e) + '\\n'); process.exit(3) }
 process.exit(0)
 `)
 fs.chmodSync(path.join(cbin, 'herdr'), 0o755)
-// No GIT_* variable the caller set (a git hook's GIT_INDEX_FILE, GIT_DIR) reaches the fixture's git calls.
-const genv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
-  // Nor does the caller's global or system config: a global core.hooksPath would run the caller's hooks on a commit.
-  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
-const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
-const cenv = { ...genv, PATH: `${cbin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_PANE_ID: 'wX:p1', CLAUDE_CONFIG_DIR: path.join(tmp, 'config') }
-for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete cenv[k]
-// A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane, whatever terminal runs the suite.
-Object.assign(cenv, { HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
+// git under an environment it owns: no caller variable (a git hook's GIT_INDEX_FILE or GIT_DIR, a HOME or
+// XDG_CONFIG_HOME whose ignore file would stage nothing), no global or system config, no hooks, no excludes file, and
+// the fixture's files staged by name.
+const genv = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: xdg, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
 // A CLAUDE_PROJECT_DIR naming another directory: a Codex session inherits whatever launched it, and must read its own cwd.
 const decoy = path.join(tmp, 'decoy'); fs.mkdirSync(decoy)
-cenv.CLAUDE_PROJECT_DIR = decoy
+// A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane.
+const cenv = { ...baseEnv(cbin), HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_CONFIG_DIR: path.join(tmp, 'config'), CLAUDE_PROJECT_DIR: decoy }
 const cjl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
-const ccalls = (f) => (fs.existsSync(f.shimLog) ? fs.readFileSync(f.shimLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+const ccalls = (f) => shimCalls(f.shimLog)
 const recLines = (f, re) => fs.readFileSync(f.record, 'utf8').split('\n').filter((l) => re.test(l))
 
 /** A git repo with one commit, whose memory file names a handoff naming the record; `lines` follow the on line. */
@@ -1137,12 +1206,13 @@ function codexProject(name, { lines = [] } = {}) {
   const dir = path.join(tmp, 'fx', name), proj = path.join(dir, 'proj')
   fs.mkdirSync(proj, { recursive: true })
   git(proj, 'init', '-q'); write(path.join(proj, 'src.txt'), 'one\n'); write(path.join(proj, '.gitignore'), 'SESSION_MEMORY.md\ndocs/handoffs/\n')
-  git(proj, 'add', '-A'); git(proj, 'commit', '-q', '-m', 'init')
+  git(proj, 'add', '-f', 'src.txt', '.gitignore'); git(proj, 'commit', '-q', '-m', 'init')
   const record = path.join(proj, '.doctrine/records/r.md')
   write(record, ['# e10-fixture record', 'Wrapper: doctrine-code', '', '- State: Open', '- auto-cycle: on cap 10 tier 10000', ...lines, ''].join('\n'))
   write(path.join(proj, 'SESSION_MEMORY.md'), '# Session memory\n\n## Next Session Kickoff\nhandoff: docs/handoffs/h.md | state: open\n')
   write(path.join(proj, 'docs/handoffs/h.md'), 'supersedes: none\nphase: `e10-fixture`, state: Open\nrecord: `.doctrine/records/r.md`\nwrapper: doctrine-code\n\n# Handoff\n')
-  return { name, dir, proj, record, shimLog: path.join(dir, 'shim.log'), shimState: path.join(dir, 'shim.json') }
+  const shimLog = path.join(dir, 'shim.log'); fs.writeFileSync(shimLog, '')
+  return { name, dir, proj, record, shimLog, shimState: path.join(dir, 'shim.json') }
 }
 /** One Codex typer case's fixture: the repo, the old rollout, an empty new one, the shim's script and the launch. */
 function buildCodex(name, st = {}) {
@@ -1154,22 +1224,24 @@ function buildCodex(name, st = {}) {
   write(newT, '')
   const restorePath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.restored'), gatedPath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.gated')
   if (st.staleGated) write(gatedPath, JSON.stringify({ session_id: OLD, at: 1 }))
-  const stagedGated = (() => { try { return JSON.parse(fs.readFileSync(gatedPath, 'utf8')) } catch { return null } })()
+  const stagedGated = jsonOrAbsent(gatedPath)
   write(f.shimState, JSON.stringify({ session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT,
     gateScript: path.join(import.meta.dirname, 'dctr-promptgate.mjs'), ups: F.UPS_RESUME_0160, bound: READ_BOUND, stopFile: path.join(f.proj, '.doctrine/auto-cycle.stop'), ...st }))
-  const launch = JSON.stringify({ pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine: 6, host: 'codex' })
-  return { ...f, caseTmp, gatedPath, newT, stagedGated, launch }
+  // The key line as the Stop computes it at launch (claimKey, as dctr-cycle.mjs does).
+  const recordText = fs.readFileSync(f.record, 'utf8'), keyLine = claimKey(parseRecord(recordText).entries, OLD)
+  const launch = JSON.stringify({ pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine, host: 'codex' })
+  return { ...f, caseTmp, gatedPath, newT, stagedGated, launch, keyLine, recordText }
 }
-/** The typer run on Codex on a built fixture; a timeout or a failed spawn throws before any test asserts. */
+/** The typer run on Codex on a built fixture; a child that did not exit 0, or a shim that failed on its own, throws
+ *  before any test asserts. */
 function runCodex(f, env = {}) {
-  const r = spawnSync('node', [typer, f.launch], { env: { ...cenv, TMPDIR: f.caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: JSON.stringify(CT), ...env }, encoding: 'utf8', timeout: 20000 })
-  exitedNormally(r, 'the typer')
-  const shim = (() => { try { return JSON.parse(fs.readFileSync(f.shimState, 'utf8')) } catch { return {} } })()
-  if (shim.gateError) throw new Error(`the shim's prompt gate run did not exit normally: ${shim.gateError}`)
+  const r = spawnSync(process.execPath, [typer, f.launch], { env: { ...cenv, TMPDIR: f.caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: JSON.stringify(CT), ...env }, encoding: 'utf8', timeout: CHILD_MS })
+  exitedZero(r, 'the typer')
+  const shim = shimAfter(f, f.caseTmp, OLD)
   const calls = ccalls(f)
   const runs = calls.filter((c) => c[1] === 'run')
   const gate = shim.gate || []
-  const gated = (() => { try { return JSON.parse(fs.readFileSync(f.gatedPath, 'utf8')) } catch { return null } })()
+  const gated = jsonOrAbsent(f.gatedPath)
   const turn = fs.readFileSync(f.newT, 'utf8').includes('"Resuming."')
   return { ...f, code: r.status, calls, sends: `${runs.filter((c) => c[3] === '/clear').length},${runs.filter((c) => c[3] === CODEX_RESUME_LINE).length}`,
     paused: recLines(f, /^- auto-cycle paused: /), cycled: recLines(f, /^- auto-cycle: cycle /), otherSends: runs.filter((c) => c[3] !== '/clear' && c[3] !== CODEX_RESUME_LINE),
