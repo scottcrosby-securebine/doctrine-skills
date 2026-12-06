@@ -310,7 +310,7 @@ const sweepChecks = (bad, { stage, restore, pname, waited, cycled }, r, tag) => 
   if (r.code === 'R14' && pname !== 'another') bad.push(`(b) ${tag}`)
   if (r.code === 'R18' && pname !== 'old') bad.push(`(b) ${tag}`)
   if (rows(NO_READING).includes(pname) && r.code === 'R16') bad.push(`(c) ${tag}`)
-  if (rows(NO_READING).includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== 'could not type into the pane: herdr could not read the pane') bad.push(`(c) ${tag}`)
+  if (NO_READING.includes(pname) && stage === 'resume' && !restore && waited === 500 && r.reason !== 'could not type into the pane: herdr could not read the pane') bad.push(`(c) ${tag}`)
 }
 // Every sweep row: stage, restore file or none, six pane readings, waited 100 or 500, sessionWait 100 or 500, cycled.
 const sweepRows = () => {

@@ -117,9 +117,10 @@ if (args[0] === 'pane' && args[1] === 'get') {
   if (st.removeAt && st.gets === st.removeAt.n) { fs.rmSync(st.removeAt.file, { force: true }); logged.removed = true }
   // replyAfterGets: the reply to the resume line lands on the Nth read after it, not as it is typed.
   if (st.pending && st.gets === st.pending.at) { fs.appendFileSync(st.newTranscript, st.pending.text); delete st.pending; logged.replied = true }
-  if (st.fail || (st.failAfterClear && st.clearedAt)) st.failed = (st.failed || 0) + 1
+  const failing = st.fail || (st.failAfterClear && st.clearedAt)
+  if (failing) st.failed = (st.failed || 0) + 1
   save()
-  if (st.fail || (st.failAfterClear && st.clearedAt)) { fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(logged) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"boom"}}\\n'); process.exit(1) }
+  if (failing) { fs.appendFileSync(process.env.SHIM_LOG, JSON.stringify(logged) + '\\n'); process.stderr.write('{"error":{"code":"server_error","message":"boom"}}\\n'); process.exit(1) }
   if (st.clearedAt) st.getsSinceClear = (st.getsSinceClear || 0) + 1
   save()
   if (st.onClear === 'late' && st.getsSinceClear === st.restoreAfterGets) fs.writeFileSync(st.restoreFile, JSON.stringify({ session_id: st.newSession, transcript_path: st.newTranscript }))
@@ -1198,7 +1199,6 @@ const decoy = path.join(tmp, 'decoy'); fs.mkdirSync(decoy)
 // A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane.
 const cenv = { ...baseEnv(cbin), HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_CONFIG_DIR: path.join(tmp, 'config'), CLAUDE_PROJECT_DIR: decoy }
 const cjl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
-const ccalls = (f) => shimCalls(f.shimLog)
 const recLines = (f, re) => fs.readFileSync(f.record, 'utf8').split('\n').filter((l) => re.test(l))
 
 /** A git repo with one commit, whose memory file names a handoff naming the record; `lines` follow the on line. */
@@ -1238,7 +1238,7 @@ function runCodex(f, env = {}) {
   const r = spawnSync(process.execPath, [typer, f.launch], { env: { ...cenv, TMPDIR: f.caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: JSON.stringify(CT), ...env }, encoding: 'utf8', timeout: CHILD_MS })
   exitedZero(r, 'the typer')
   const shim = shimAfter(f, f.caseTmp, OLD)
-  const calls = ccalls(f)
+  const calls = shimCalls(f.shimLog)
   const runs = calls.filter((c) => c[1] === 'run')
   const gate = shim.gate || []
   const gated = jsonOrAbsent(f.gatedPath)
