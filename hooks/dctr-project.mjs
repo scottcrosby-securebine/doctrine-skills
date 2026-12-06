@@ -49,7 +49,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { herdr, codexStateDir } from './dctr-state.mjs'
-import { codexTerminal, ID_RE, termHost } from './dctr-lib.mjs'
+import { codexTerminal, ID_RE, termHost } from './dctr-naming.mjs'
 import { parseRecord, restoreState, docHeader, SECTION_LINE } from './dctr-record.mjs'
 
 export const PROJECT_PATH = 'docs/PROJECT.md'
