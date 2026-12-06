@@ -9,9 +9,9 @@
 // tested in hooks/dctr-host.test.mjs), clause 1 a not-found answer or a failed call and what
 // the method makes of it, clause 2 the known-good answer, clause 3 the fixture's own reply read straight from the fake
 // with no seam. Part B, the table: placement, the cap, overflow, focus and close for the seat hook and the gate
-// launcher, every row run once per host and asserted on the model the fake keeps and on what the hooks leave (the
-// launcher's status and output, result and count files, markers, the state directory), each host calling only its own
-// CLIs.
+// launcher, every row run once per host. Across the table, a row's assertions read some of: the model the fake keeps,
+// its call log, the launcher's status and output, result and count files, markers, the state directory and what a
+// pane printed; and every row asserts each host called only its own CLIs.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
 // Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
@@ -753,8 +753,9 @@ const gateWith = (h, extra) => {
   return { status: g.status, done, pane }
 }
 
-/** One table: every row runs in both hosts against a fresh model and session, and asserts on the model and on what the
- *  hooks leave (the launcher's status and output, result and count files, markers, the state directory). `check`
+/** One table: every row runs in both hosts against a fresh model and session. Across the table, a row's assertions read
+ *  some of the fake's model and call log, the launcher's status and output, result and count files, markers, the state
+ *  directory and what a pane printed. `check`
  *  asserts each conjunct of the old row's `ok`, in its order. */
 const TABLE = [
   { row: 'SessionEnd closes the panes of the two markers and removes the state directory',
