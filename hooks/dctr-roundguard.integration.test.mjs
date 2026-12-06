@@ -429,7 +429,9 @@ test('3s: without the guard: under the pipe preload a 200,000-byte write followe
 })
 
 test('3n: every key of C and D, and every BASH entry, was obtained by a proof above through prove()', () => {
+  // One assertion over every name, first, so a failure names each unproved key of C, D and BASH at once, an emptied
+  // table included; the emptiness checks after.
+  assert.deepStrictEqual([...unproved({ C, D }, proved), ...BASH.filter((k) => !proved.has(k))], [])
   for (const [t, tab] of rows({ C, D })) list(Object.keys(tab), t)
-  // One assertion over every name, so a failure names each unproved key of C, D and BASH at once.
-  assert.deepStrictEqual([...unproved({ C, D }, proved), ...list(BASH).filter((k) => !proved.has(k))], [])
+  list(BASH)
 })

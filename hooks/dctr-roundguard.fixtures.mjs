@@ -1,6 +1,6 @@
 // The round guard's fixture tables, shared by hooks/dctr-roundguard.test.mjs, which hands them to roundGuardDecision
 // and followLinks and proves them without either, and hooks/dctr-roundguard.integration.test.mjs, which runs the ones
-// in BASH under real bash. Each defective fixture sits beside its twin. Nothing here reads the disk or spawns a process.
+// in BASH under real bash. Most defective fixtures sit beside an allowed twin. Nothing here reads the disk or spawns a process.
 import { parseRecord } from './dctr-record.mjs'
 
 export const LINE = (n) => `- round: ${n} closed 2026-10-14T10:00:00Z at abc1234 blockers 0 alarm 0`
@@ -9,7 +9,7 @@ export const ENV = { tmpDirs: ['/tmp', '/var/tmpx'], home: '/home/u', cwd: '/hom
 export const REC = '/home/u/r/.doctrine/records/r.md'
 export const bash = (command) => ['Bash', { command }]
 
-// ---------------------------------------------------------------- the fixtures, each defective one beside its twin
+// ---------------------------------------------------------------- the fixtures, most defective ones beside a twin
 
 export const F = {
   bashNoToken: bash(`echo '${LINE(3)}' >> ${REC}`),

@@ -534,9 +534,10 @@ test('3l: without the guard: the six H.unknown fixtures open with cd "$D", cd -,
 })
 
 test('3n: every key of F, R, G, GR, H, LK and FS was obtained by a proof above through prove() or is in BASH, and every BASH entry names a key of those tables', () => {
-  for (const [t, tab] of rows(TABLES)) list(Object.keys(tab), t)
-  for (const k of list(BASH)) { const [t, key] = k.split('.'); assert.ok(Object.hasOwn(TABLES[t] ?? {}, key), k) }
+  // The names first, so an emptied table still leaves every unproved key named; the emptiness and BASH checks after.
   assert.deepStrictEqual(unproved(TABLES, new Set([...proved, ...BASH])), [])
+  for (const k of list(BASH)) { const [t, key] = k.split('.'); assert.ok(Object.hasOwn(TABLES[t] ?? {}, key), k) }
+  for (const [t, tab] of rows(TABLES)) list(Object.keys(tab), t)
 })
 
 test('3o: unproved over a synthetic table S whose key tmpOut2 no proof obtained names S.tmpOut2 and only that; S really holds tmpOut2 unrecorded and seen recorded', () => {
