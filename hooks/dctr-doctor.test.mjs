@@ -8,7 +8,8 @@
 // The observations are the live captures in dctr-doctor.fixtures.json (written by `dctr-doctor.mjs --save`), as taken
 // and edited the way one host update would move them (most edits change one fact; a few make the two edits one change
 // implies, such as a gate that never runs and the turn that then follows). A test title names the capture (codex or
-// claude), the edit made to it or the input built from it, and the answer the test asserts for that input; a title
+// claude), the edit made to it or the input built from it (or, for the file scan and { host: "codex" }, the input that
+// stands in for a capture), and the answer the test asserts for that input; a title
 // starting "fixture proof" names a fixture and the fact the test reads from it without calling any unit. The account
 // identifiers planted for the scan and redaction tests are built at run time, so this file carries none of them. The
 // files read beside the captures are every file under hooks/ and the skills plugin's skills/, for the identifier scan.
@@ -39,6 +40,11 @@ const PAYLOAD_TAMPERS = [['SessionStart', 'E1'], ['UserPromptSubmit', 'E2'], ['S
   ['codex', 'claude'].map((host) => [`${ev} carries no ${k}`, host, [code], (o) => { o.log.filter((e) => e.event === ev).forEach((e) => { delete e[k]; e.keys = e.keys.filter((x) => x !== k) }) },
     (o) => o.log.filter((e) => e.event === ev).every((e) => !(k in e))])))
 
+/** A Stop for the turn of the marked prompt at log index `i` in session `s0`, shaped as the logger writes one: a captured
+ *  Stop's fields and keys, with that prompt's session, transcript, cwd, restored reading and turn_id, a moment after it. */
+const stopAfter = (o, i, s0) => ({ ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false, turn_id: o.log[i].turn_id })
+/** The entry right after the startup session's marked prompt is a Stop of that prompt's turn. */
+const turnFollowsMarked = (o) => { const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0); return i >= 0 && o.log[i + 1]?.event === 'Stop' && o.log[i + 1].session_id === s0 && o.log[i + 1].turn_id === o.log[i].turn_id }
 // [name, host, codes that must drift, tamper, proof of the defect read without the verdict]
 const TAMPERS = [
   ['the host never reached its prompt', 'codex', ['L1'], (o) => { o.launched = false }, (o) => o.launched === false],
@@ -54,12 +60,12 @@ const TAMPERS = [
   ['the prompt gate is not trusted, so it never runs', 'codex', ['G1', 'T1'], (o) => {
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
     o.blocked.gated = null
-    o.log.splice(i + 1, 0, { ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
-  }, (o) => o.blocked.gated === null && o.log.filter((e) => e.event === 'Stop').length === 3],
+    o.log.splice(i + 1, 0, stopAfter(o, i, s0))
+  }, (o) => o.blocked.gated === null && o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o)],
   ['the host ignores the gate\'s block: a turn follows the marked line', 'codex', ['G1'], (o) => {
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
-    o.log.splice(i + 1, 0, { ...copy(o.log.find((e) => e.event === 'Stop')), t: o.log[i].t + 1, restored: o.log[i].restored, session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false })
-  }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3],
+    o.log.splice(i + 1, 0, stopAfter(o, i, s0))
+  }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o)],
   ['the cycle hook leaves no sign it ran on Stop', 'claude', ['T1'], (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') },
     (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
   ['UserPromptSubmit runs before SessionStart(clear) wrote the restore file', 'codex', ['O1'], (o) => {
@@ -88,7 +94,7 @@ const TAMPERS = [
     (o) => o.pane.agent_session === sessionOf(o, 'startup')],
   ['SessionEnd carries no session_id', 'codex', ['E4'], (o) => { o.log.filter((e) => e.event === 'SessionEnd').forEach((e) => { delete e.session_id; e.keys = e.keys.filter((x) => x !== 'session_id') }) },
     (o) => o.log.filter((e) => e.event === 'SessionEnd').every((e) => !('session_id' in e))],
-  // The watcher's reads (watchedTurn, codexTurnState in dctr-watch.mjs): each event and field name it keys on.
+  // The watcher's reads (watchedTurn and codexTurnState, in dctr-codexhost.mjs): each event and field name it keys on.
   ['task_started is renamed', 'codex', ['R4'], (o) => { o.transcript.text = o.transcript.text.replaceAll('"task_started"', '"turn_started"') },
     (o) => !o.transcript.text.includes('"task_started"')],
   ['last_agent_message is renamed', 'codex', ['R4'], (o) => { o.transcript.text = o.transcript.text.replaceAll('"last_agent_message"', '"final_message"') },
@@ -346,9 +352,9 @@ test('fixture proof: TAMPERS, PAYLOAD_TAMPERS, AREAS, SHOWN, PLANT, plantedLines
 })
 
 test('doctorVerdict on { host: "codex" }: does not throw, and returns one row for each DOCTOR_SIGNALS code, every one ok false', () => {
-  let rows
-  assert.doesNotThrow(() => { rows = doctorVerdict({ host: 'codex' }) })
-  assert.ok(Array.isArray(rows), JSON.stringify(rows))
-  assert.deepEqual(rows.map((r) => r.code).sort(), Object.keys(DOCTOR_SIGNALS).sort())
-  assert.ok(rows.every((r) => r.ok === false))
+  // Every read of the return sits inside the guarded call, as the old clause's try held it, so a malformed return fails here.
+  let codes, allFalse
+  assert.doesNotThrow(() => { const rows = doctorVerdict({ host: 'codex' }); codes = rows.map((r) => r.code).sort(); allFalse = rows.every((r) => r.ok === false) })
+  assert.deepEqual(codes, Object.keys(DOCTOR_SIGNALS).sort())
+  assert.equal(allFalse, true)
 })
