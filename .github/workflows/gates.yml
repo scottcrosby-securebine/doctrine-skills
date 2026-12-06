@@ -295,12 +295,15 @@ jobs:
         # sets up. Needs only node and git.
         run: node hooks/dctr-lane.selftest.mjs
 
-      - name: sender tamper test
-        # Drives hooks/dctr-send.mjs on fixture runs with a herdr shim that plays the lane's pane: the held and
-        # inbox files byte for byte, the claim before the read, the nudge only on a ready, unwarned, unclaimed
-        # pane, the wake's three lines on a handed-off session, its give-up, the relay lines, and zero herdr
-        # calls when contained; and wake-all's selection, retries, partial wakes, interrupted runs and lock.
-        run: node hooks/dctr-send.selftest.mjs
+      - name: sender tests
+        # node --test: the fast file calls in process the decisions hooks/dctr-send.mjs imports, with the arguments it
+        # passes them; the integration file drives hooks/dctr-send.mjs on fixture runs with a herdr shim that plays the
+        # lane's pane, through cases: the held and inbox files byte for byte, the claim before the read, a send typing
+        # nothing beside another live claim, on a failed or empty reading, or when a warned line naming the pane's session
+        # lands during its first read, the wake's three lines on a handed-off session, its give-up, the relay lines, zero herdr calls when
+        # contained; and wake-all's selection, retries, partial wakes, interrupted runs and lock, and its restart and
+        # nudge of a warned session that has not handed off.
+        run: node --test hooks/dctr-send.test.mjs hooks/dctr-send.integration.test.mjs
 
       - name: lane watcher tamper test
         # Drives hooks/dctr-lanewatch.mjs's polls over fixture runs with a herdr shim playing each pane: reports,
