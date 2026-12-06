@@ -13,7 +13,8 @@
 // checks calls statusFor(root) fresh and renders its lines escaped in a <pre>; nothing read is kept between
 // requests (E5-S14), and nothing is written but the response (E5-S12, S13).
 //
-// Pure functions (startRefusal, requestDecision, pageHtml, errorHtml) are exported for hooks/dctr-page.selftest.mjs.
+// startRefusal (which stats the tracking root), requestDecision, pageHtml and errorHtml are exported for
+// hooks/dctr-page.test.mjs.
 
 import fs from 'node:fs'
 import net from 'node:net'

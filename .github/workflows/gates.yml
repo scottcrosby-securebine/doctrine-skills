@@ -126,11 +126,14 @@ jobs:
         # check after every step: legal steps clean, illegal steps named, and every prescribed fix clean.
         run: node hooks/dctr-project.history.selftest.mjs
 
-      - name: status page server tamper test
-        # Three clauses over hooks/dctr-page.mjs: the start refusals, the per-request method, path, Host and
-        # Basic-auth decision, and the escaped page, pure and then on a spawned server over a fixture tracking
-        # root whose page must equal what status prints. Tripwire herdr on PATH; binds loopback, and a LAN address where the host has one.
-        run: node hooks/dctr-page.selftest.mjs
+      - name: status page server tests
+        # node --test over hooks/dctr-page.mjs: startRefusal, requestDecision and pageHtml/errorHtml in process, each
+        # return compared whole, and selected --host spellings proved by plain listeners; then the server spawned over a
+        # fixture tracking root, its page equal to what status prints, every refusal before listening leaving no
+        # listener at a loopback address that refused a connection before it, and its herdr snapshot calls (one per
+        # statusFor that reaches its seat reader) counted through a shim.
+        # Tripwire herdr on PATH; binds loopback, ::1 where the host can, and a LAN address where the host has one. Needs node and sh.
+        run: node --test hooks/dctr-page.test.mjs hooks/dctr-page.integration.test.mjs
 
       - name: record line parser tests
         # node --test over hooks/dctr-record.mjs: every record line form is returned with its fields, no prose line
