@@ -9,7 +9,9 @@
 // tested in hooks/dctr-host.test.mjs), clause 1 a not-found answer or a failed call and what
 // the method makes of it, clause 2 the known-good answer, clause 3 the fixture's own reply read straight from the fake
 // with no seam. Part B, the table: placement, the cap, overflow, focus and close for the seat hook and the gate
-// launcher, every row run once per host and asserted on the model the fake keeps, each host calling only its own CLIs.
+// launcher, every row run once per host and asserted on the model the fake keeps and on what the hooks leave (the
+// launcher's status and output, result and count files, markers, the state directory), each host calling only its own
+// CLIs.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
 // Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
@@ -35,9 +37,11 @@ const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const HERE = import.meta.dirname
 // The fake's bin goes first on PATH, which a ':' would split so the installed herdr, herdr-app or hc answered instead;
 // and clause 1o2 looks for the typed text's cat_x in every argument, which a path holding it would carry innocently.
-// Checked before anything is made.
-if (/[:\n]|cat_x/.test(os.tmpdir()) || /cat_x/.test(HERE)) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} or the checkout ${JSON.stringify(HERE)} holds a ':', a newline or cat_x, which would put the installed host CLIs on PATH or fail clause 1o2 on correct code`)
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-host-'))
+// Absolute and real, so the bin a hook's own cwd resolves is the one this file made. Checked before anything is made.
+const tmpRoot = fs.realpathSync(path.resolve(os.tmpdir()))
+if (tmpRoot.includes(':')) throw new Error(`the temp directory ${JSON.stringify(tmpRoot)} holds a ':', which would split the fake's PATH entry and put the installed host CLIs on PATH`)
+if (/cat_x/.test(tmpRoot) || /cat_x/.test(HERE)) throw new Error(`the temp directory ${JSON.stringify(tmpRoot)} or the checkout ${JSON.stringify(HERE)} holds cat_x, which clause 1o2 would find in an argument on correct code`)
+const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dctr-host-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 for (const name of ['herdr', 'herdr-app', 'hc']) {
@@ -324,7 +328,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
     assert.ok(hasPane(model(), 'P1'))
     assert.ok(!hasPane(model(), 'P2'))
     // The close's detached hc rm of t2 lands before the next test's fresh model, so clause 2i sees only closeTab's.
-    if (h === 'hc') waitFor(() => model().terminals?.t2 === 'removed')
+    if (h === 'hc') assert.ok(waitFor(() => model().terminals?.t2 === 'removed'), 't2 removed before the next test')
   })
   test(`clause 2h/1h ${h}: closeTab of T2 is closed, again gone, and a failed close of T1 throws`, () => {
     fresh()
@@ -749,7 +753,8 @@ const gateWith = (h, extra) => {
   return { status: g.status, done, pane }
 }
 
-/** One table: every row runs in both hosts against a fresh model and session, and asserts on the model alone. `check`
+/** One table: every row runs in both hosts against a fresh model and session, and asserts on the model and on what the
+ *  hooks leave (the launcher's status and output, result and count files, markers, the state directory). `check`
  *  asserts each conjunct of the old row's `ok`, in its order. */
 const TABLE = [
   { row: 'SessionEnd closes the panes of the two markers and removes the state directory',
@@ -851,7 +856,7 @@ const TABLE = [
       assert.ok(hasPane(model(), pane))
       assert.ok(Boolean(markers().find((x) => x.role === 'gate')))
     } },
-  { row: 'a gate whose focus could not be read at completion keeps its pane and its record',
+  { row: 'a gate whose pane lookup fails at completion (herdr pane get in the TUI; in herdr-core herdr-app ls, which fails its own-pane lookup before any focus read) keeps its pane and its record',
     run(h) { return gateWith(h, { DCTR_FAKE_FAIL_IN_PANE: JSON.stringify({ [READ[h].pane]: 'transport' }) }) },
     check({ status, done, pane }) {
       assert.equal(status, 0)
