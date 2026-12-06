@@ -61,7 +61,7 @@ case "$1" in
     env > "$STUB_DIR/env"; ls -ld "$XDG_RUNTIME_DIR" > "$STUB_DIR/runtime" 2>&1
     mkdir -p "$XDG_CONFIG_HOME/herdr" && : > "$XDG_CONFIG_HOME/herdr/herdr.sock"
     [ -n "$STUB_SAVE" ] && echo '{}' > "$DCTR_DOCTOR_RUN/observations.json"
-    [ -n "$STUB_ORPHAN" ] && ( perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sleep 301 & )
+    [ -n "$STUB_ORPHAN" ] && ( perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sleep 301 & echo $! > "$STUB_DIR/orphan.pid" )
     [ -n "$STUB_TREE" ] && { perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sleep 302 & echo $! > "$STUB_DIR/tree.pid"; }
     [ -n "$STUB_TREE" ] && ( env -u DCTR_DOCTOR_RUN sleep 303 & echo $! > "$STUB_DIR/group.pid" )
     echo "$DCTR_DOCTOR_RUN" > "$STUB_DIR/root"; sleep 300 & echo "$$ $!" > "$STUB_DIR/server.pid"; wait ;;
@@ -75,6 +75,14 @@ const gone = (p) => { if (String(p).startsWith('/proc')) { const e = new Error('
 const rd = fs.readdirSync, rf = fs.readFileSync
 fs.readdirSync = (p, ...a) => { gone(p); return rd(p, ...a) }
 fs.readFileSync = (p, ...a) => { gone(p); return rf(p, ...a) }`)
+// A /proc for a host without one: it lists the pid the stub server recorded for its orphan and gives that pid the
+// environment entry the orphan really inherits, the run's marker, and nothing else. FAKE_PROC_STUB is read when the
+// module loads, before the doctor replaces its environment.
+const FAKE_PROC = 'data:text/javascript,' + encodeURIComponent(`import fs from 'node:fs'
+const stub = process.env.FAKE_PROC_STUB, rd = fs.readdirSync, rf = fs.readFileSync
+const orphan = () => { try { return rf(stub + '/orphan.pid', 'utf8').trim() } catch { return null } }
+fs.readdirSync = (p, ...a) => (String(p) === '/proc' ? [orphan()].filter(Boolean) : rd(p, ...a))
+fs.readFileSync = (p, ...a) => { const m = /^\\/proc\\/(\\d+)\\/environ$/.exec(String(p)); if (m && m[1] === orphan()) return 'DCTR_DOCTOR_RUN=' + rf(stub + '/root', 'utf8').trim() + '\\0'; return rf(p, ...a) }`)
 // The system tools the fixtures run, linked into one dir without herdr, codex or claude: a stub whose exec fails must
 // not fall through PATH to a real host binary, which would start a real server.
 const SYS = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-doctor-sys-'))
@@ -89,7 +97,7 @@ after(() => fs.rmSync(SYS, { recursive: true, force: true }))
 // from the stub's processes, which are platform binaries whose environment ps does not show, and the orphan outside the
 // server's tree, which only the /proc scan finds, is not staged.
 const hasProc = fs.existsSync('/proc/self'), REAL_TMP = fs.realpathSync('/tmp')
-const stubPids = (stub) => ['server.pid', 'tree.pid', 'group.pid'].flatMap((f) => { try { return fs.readFileSync(path.join(stub, f), 'utf8').trim().split(' ') } catch (e) { if (e.code === 'ENOENT') return []; throw e } })
+const stubPids = (stub) => ['server.pid', 'tree.pid', 'group.pid', 'orphan.pid'].flatMap((f) => { try { return fs.readFileSync(path.join(stub, f), 'utf8').trim().split(' ') } catch (e) { if (e.code === 'ENOENT') return []; throw e } })
 const stubAlive = (stub) => stubPids(stub).filter((pid) => { const r = spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }); if (r.error) throw r.error; return r.status === 0 && !/^Z/.test(r.stdout.trim()) })
 /** pid, ppid and pgid as ps gives them, or null for a pid ps does not know. */
 const psIds = (pid) => { const r = spawnSync('ps', ['-o', 'pid=,ppid=,pgid=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim().split(/\s+/).map(Number) : null }
@@ -106,7 +114,7 @@ const envOf = (text) => Object.fromEntries(String(text ?? '').split('\n').filter
  *  the doctor's TMPDIR names), window (a versionSleep run's state at the signal), shape (the tree and group children's
  *  places), trustKeys (the project keys each host's trust lines name), linked (a tmpLink run's TMPDIR is a symlink to
  *  tmp), calls (what the stub herdr was asked), path (the doctor's PATH), pathSh (each kept root's path.sh) }. */
-async function interrupted({ sig = 'SIGINT', args = [], noProc = false, save = false, orphan = false, herdrScript = STUB_HERDR, signal = true, tmpLen = 0, versionSleep = 0, tmpLink = false, host = 'claude' }) {
+async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc = false, save = false, orphan = false, herdrScript = STUB_HERDR, signal = true, tmpLen = 0, versionSleep = 0, tmpLink = false, host = 'claude' }) {
   // Under /tmp, not os.tmpdir(): macOS's is a /var/folders path long enough that the doctor rightly refuses its sockets.
   // Its real path, since the doctor measures its own (macOS's /tmp is a link to /private/tmp).
   const base = fs.mkdtempSync(path.join(REAL_TMP, 'dctr-doctor-int-')), stub = path.join(base, 'stub'), bin = path.join(base, 'bin')
@@ -132,9 +140,9 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, save = f
   if (tmpLink) fs.symlinkSync(tmp, path.join(base, 'tlink'))
   // Read without the doctor: the TMPDIR handed over is a symlink, and it resolves to the real dir the scratch dir lands in.
   const linked = tmpLink ? fs.lstatSync(path.join(base, 'tlink')).isSymbolicLink() && fs.realpathSync(path.join(base, 'tlink')) === fs.realpathSync(tmp) && path.join(base, 'tlink') !== fs.realpathSync(tmp) : null
-  const env = { PATH: `${bin}:${SYS}`, HOME: path.join(base, 'home'), TMPDIR: tmpLink ? path.join(base, 'tlink') : tmp, ...decoys }
+  const env = { PATH: `${bin}:${SYS}`, HOME: path.join(base, 'home'), TMPDIR: tmpLink ? path.join(base, 'tlink') : tmp, ...decoys, ...(fakeProc ? { FAKE_PROC_STUB: stub } : {}) }
   const parent = envOf(spawnSync(path.join(bin, 'herdr'), ['environ'], { env, encoding: 'utf8', timeout: 30000 }).stdout)
-  const child = spawn(process.execPath, [...(noProc ? ['--import', NO_PROC] : []), DOCTOR, '--host', host, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...(noProc ? ['--import', NO_PROC] : []), ...(fakeProc ? ['--import', FAKE_PROC] : []), DOCTOR, '--host', host, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (d) => { stderr += d })
   child.stdout.resume()
@@ -143,9 +151,12 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, save = f
   const started = signal && Boolean(await waitFor(() => (versionSleep ? fs.existsSync(path.join(stub, 'versioning')) :
     fs.existsSync(path.join(stub, 'server.pid')) && /pane run/.test(fs.readFileSync(path.join(stub, 'calls'), 'utf8'))), 60000))
   const window = versionSleep && started ? { roots: fs.readdirSync(tmp).filter((d) => d.startsWith('dctr-doctor-')).length, server: fs.existsSync(path.join(stub, 'server.pid')) } : null
-  // The orphan, seen before the signal: a sleep 301 carrying the run's marker.
-  let orphans = 0
-  if (started && orphan) await waitFor(() => { const r = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim(); orphans = markerProcs(r).filter((pid) => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('301') } catch { return false } }).length; return orphans }, 20000)
+  // The orphan, seen before the signal: a sleep 301 carrying the run's marker where /proc shows it, else the pid the
+  // stub recorded for it, alive, and its [pid, ppid, pgid] as ps gives them.
+  let orphans = 0, orphanIds = null
+  if (started && orphan && !fakeProc) await waitFor(() => { const r = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim(); orphans = markerProcs(r).filter((pid) => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('301') } catch { return false } }).length; return orphans }, 20000)
+  if (started && orphan) orphanIds = await waitFor(() => { try { return psIds(fs.readFileSync(path.join(stub, 'orphan.pid'), 'utf8').trim()) } catch { return null } }, 20000)
+  if (fakeProc) orphans = orphanIds ? 1 : 0
   // The tree and group children's places, read before the signal: [pid, ppid, pgid] for each and the server, and, where
   // /proc shows it, whether the group child carries the run's marker.
   const shape = started && !versionSleep ? await waitFor(() => { try {
@@ -184,13 +195,15 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, save = f
   for (const pid of stubPids(stub)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ }
   fs.rmSync(base, { recursive: true, force: true })
   if (outer) fs.rmSync(outer, { recursive: true, force: true })
-  return { code, roots, left, procs, started, runRoot, orphans, stderr, decoys, parent, seen, runtime, tmp, window, shape, trustKeys, linked, calls, path: env.PATH, pathSh }
+  return { code, roots, left, procs, started, runRoot, orphans, orphanIds, stderr, decoys, parent, seen, runtime, tmp, window, shape, trustKeys, linked, calls, path: env.PATH, pathSh }
 }
 const RUNS = {
   // TMPDIR handed through a symlink, kept so the trust key the doctor wrote can be read.
   linked: { args: ['--keep'], tmpLink: true }, linkedCodex: { args: ['--keep'], tmpLink: true, host: 'codex' },
   // The plain run's server also leaves an orphan outside its tree, which only the /proc scan finds.
-  plain: { orphan: hasProc }, noProc: { noProc: true }, term: { sig: 'SIGTERM', noProc: true }, keep: { args: ['--keep'] }, save: { args: ['--save'], save: true },
+  plain: { orphan: hasProc }, noProc: { noProc: true },
+  // The orphan staged on every host, with the stand-in /proc where the host has none of its own.
+  fakeProc: { orphan: true, fakeProc: !hasProc }, term: { sig: 'SIGTERM', noProc: true }, keep: { args: ['--keep'] }, save: { args: ['--save'], save: true },
   // A herdr whose interpreter is missing: found on PATH, so the prerequisites pass, and its spawn fails.
   spawnFail: { herdrScript: '#!/nonexistent/sh\n', signal: false },
   // TMPDIRs of 62 and 60 bytes: at 62 herdr's socket path is 100 bytes and Claude Code's, at a 7-digit pid, 105; at 60
@@ -199,6 +212,9 @@ const RUNS = {
   // Interrupted while the stub claude answers --version, after the scratch dir exists and before the server starts.
   version: { versionSleep: 3 },
 }
+test('fixture proof: RUNS, DECOYS and SCRATCH are not empty', () => {
+  for (const [name, t] of Object.entries({ RUNS: Object.keys(RUNS), DECOYS, SCRATCH })) assert.ok(t.length > 0, name)
+})
 let ints = {}
 before(async () => {
   // A known umask, under which a runtime dir left at the mode mkdir gives it is not 0700.
@@ -207,8 +223,19 @@ before(async () => {
 })
 const show = (r) => JSON.stringify({ ...r, stderr: r.stderr.slice(-300) })
 
-test('the plain run with an orphan outside the herdr server\'s tree, which only the /proc scan finds', { skip: hasProc ? false : 'no /proc on this host: the plain run stages no orphan; a Linux run drives it' }, () => {
-  assert.ok(ints.plain.orphans > 0, show(ints.plain))
+test(`RUNS.fakeProc, the doctor interrupted with SIGINT while the stub server's orphan runs outside its tree and group${hasProc ? '' : ', /proc stood in for'}: exit 130, no scratch dir left, no process left, the orphan included`, () => {
+  const r = ints.fakeProc
+  assert.equal(r.started, true, show(r))
+  assert.equal(r.code, 130, show(r))
+  assert.deepEqual(r.roots, [], show(r))
+  assert.deepEqual(r.procs, [], show(r))
+})
+test('fixture proof: in RUNS.fakeProc, read with ps before the signal, the orphan was alive, no child of the server and in a process group not the server\'s, so neither the walk of its tree nor the group kill reaches it', () => {
+  const r = ints.fakeProc, o = r.orphanIds, sv = r.shape?.server
+  assert.equal(r.orphans, 1, show(r))
+  assert.ok(o && sv, show(r))
+  assert.notEqual(o[1], sv[0])
+  assert.notEqual(o[2], sv[2])
 })
 for (const [name, key] of [['plain', 'plain'], ['without /proc', 'noProc']]) {
   test(`RUNS.${key}, the doctor interrupted with SIGINT (${name}): exit 130, no scratch dir left, no process left carrying its run marker or recorded by the stub`, () => {

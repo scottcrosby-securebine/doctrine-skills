@@ -158,10 +158,6 @@ const TAMPERS = [
     (o) => o.log.findIndex((e) => e.event === 'UserPromptSubmit' && e.session_id === sessionOf(o, 'clear')) < o.log.findIndex((e) => e.event === 'SessionStart' && e.source === 'clear')],
 ]
 
-test('fixture proof: TAMPERS and PAYLOAD_TAMPERS are not empty', () => {
-  assert.ok(TAMPERS.length > 0 && PAYLOAD_TAMPERS.length > 0)
-})
-
 for (const [name, host, want, tamper, proof] of TAMPERS) {
   test(`doctorVerdict on the ${host} capture where ${name}: exactly ${want.join(', ')} drift, and doctorExit of its rows is 1`, () => {
     const o = copy(caps[host]); tamper(o)
@@ -328,6 +324,10 @@ test('fixture proof: the odd observations number over 80 and hold a transcript s
   assert.ok(odd.some(([, o]) => o.transcript?.text?.startsWith?.('null\n')))
   assert.ok(odd.some(([, o]) => o.log === null))
   assert.ok(odd.length > 80)
+})
+
+test('fixture proof: TAMPERS, PAYLOAD_TAMPERS, AREAS, SHOWN, PLANT, plantedLines, KEYS and the odd observations are not empty', () => {
+  for (const [name, t] of Object.entries({ TAMPERS, PAYLOAD_TAMPERS, AREAS, SHOWN, PLANT: Object.keys(PLANT), plantedLines, KEYS, odd })) assert.ok(t.length > 0, name)
 })
 
 test('doctorVerdict on { host: "codex" }: does not throw, and returns one row for each DOCTOR_SIGNALS code, every one ok false', () => {
