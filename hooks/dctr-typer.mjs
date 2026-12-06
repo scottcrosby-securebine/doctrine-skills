@@ -19,10 +19,11 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { typerStep, typedAfter, userTyped, transcriptEntries, TYPER_TIMES } from './dctr-typerstep.mjs'
 import {
-  typerStep, typedAfter, userTyped, transcriptEntries, TYPER_TIMES, READY_STATUSES, RESUME_LINE, autoCycleActive, stopFileRepo, repoOf, pauseReason, R17_WHY,
-  CODEX_RESUME_LINE, composerIdle, codexAborted, pausedSinceClaim as pausedSinceClaimOf,
-} from './dctr-lib.mjs'
+  READY_STATUSES, RESUME_LINE, autoCycleActive, stopFileRepo, repoOf, pauseReason, R17_WHY, pausedSinceClaim as pausedSinceClaimOf,
+} from './dctr-pauses.mjs'
+import { CODEX_RESUME_LINE, composerIdle, codexAborted } from './dctr-codexhost.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import {
   herdr, herdrText, claimFile, restoreFile, gatedFile, reserveMarker, writeMarker, appendRecordLine, appendPaused, alertPaused,
