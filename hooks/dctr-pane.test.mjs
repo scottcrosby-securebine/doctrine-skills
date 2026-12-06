@@ -5,10 +5,11 @@
 // publishNs, ownPidNs, statFields), the marker directories, every cell of openDecision, the marker writers and
 // liveSeatsPartial, and isPaneNotFound. The launcher run as a process, the tripwire herdr, the bwrap namespaces and the
 // fake host are in hooks/dctr-pane.integration.test.mjs. A title names the case its fixture belongs to and that
-// fixture's answer; arguments a title does not name are the test's own. Every return of an export is compared whole;
-// ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Tests that share one fixture, as the
-// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, no /proc, no namespace identity with an init start
-// time) are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
+// fixture's answer; arguments a title does not name are the test's own. Every return of an export is compared whole,
+// and the markerMtimeMs liveSeatsPartial puts on each seat, which deepStrictEqual does not see because it is not
+// enumerable, is compared to its marker file's mtimeMs; ownPidNs's random token, where its /proc is not its own, is matched as a UUID. Tests that share one fixture, as the
+// old selftest's clauses did, run in one test in the old order. Fixture proofs read the fixture without the code under test. The skip conditions (root, no /proc, ownPidNs null or
+// carrying no '@') are the old selftest's. Files go under a temp directory this file makes and removes in `after`; a test that
 // moves TMPDIR or the umask puts it back in a finally. Every module-scope table, emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -102,12 +103,11 @@ test(`seatPlacement on one array of ${SIDE_CAP - 1} side seat markers, session p
   assert.equal(seatPlacement(seats.concat(interactive), 'w1:p1'), 'tab')
 })
 
-test('interactivePanes under a TMPDIR this file controls, with no marker directory: an array, []', () => underTmp(() => {
-  fs.rmSync(panesDir(), { recursive: true, force: true })
-  const read = interactivePanes()
-  assert.ok(Array.isArray(read))
-  assert.deepStrictEqual(read, [])
-}))
+// The old observation, under the TMPDIR the suite started with and whatever markers are there. By its contract the reader
+// throws on a marker there that does not parse, and this test then fails on that throw.
+test('interactivePanes under the TMPDIR this process started with, its markers as they are: an array; a marker there that does not parse throws instead', () => {
+  assert.ok(Array.isArray(interactivePanes()))
+})
 
 // ---------------------------------------------------------------- the cap and the lock steal
 
@@ -163,25 +163,26 @@ test('breakIfOrphaned on a pid-less lock aged 10000, stale 1000: true, and it is
   assert.ok(!fs.existsSync(probeLock))
 })
 
-test('breakIfOrphaned on a pid-less lock aged 3000, past the ordinary window and inside the pid-less one: not broken, never moved, still there', () => {
-  freshLock(null); ageBy(probeLock, STALE * 3)
+test('breakIfOrphaned at one age 3000 (past the ordinary window, inside the pid-less one): a pid-less lock not broken, never moved, still there; a lock whose pid 2147483646 is not running true, and it is gone', () => {
+  const mid = new Date(Date.now() - STALE * 3)
+  freshLock(null); fs.utimesSync(probeLock, mid, mid)
   assertUnmoved(probeLock, STALE)
-})
-
-test('breakIfOrphaned on a lock aged 3000 whose pid 2147483646 is not running: true, and it is gone', () => {
-  freshLock(DEAD); ageBy(probeLock, STALE * 3)
+  freshLock(DEAD); fs.utimesSync(probeLock, mid, mid)
   assert.equal(breakIfOrphaned(probeLock, STALE), true)
   assert.ok(!fs.existsSync(probeLock))
 })
 
-test('breakIfOrphaned on a lock aged 10000 whose pid file (2147483646) has mode 000: false and still there; the fixture pid file really cannot be read', { skip: ROOT_FILES }, () => {
-  freshLock(DEAD); fs.chmodSync(path.join(probeLock, 'pid'), 0o000); ageBy(probeLock, STALE * 10)
+test('breakIfOrphaned on a lock aged 10000 whose pid file (2147483646) has mode 000: false, the lock and its pid file still there; the fixture pid file really cannot be read (EACCES)', { skip: ROOT_FILES }, () => {
+  const pidFile = path.join(probeLock, 'pid')
+  freshLock(DEAD); fs.chmodSync(pidFile, 0o000); ageBy(probeLock, STALE * 10)
   try {
     assert.equal(breakIfOrphaned(probeLock, STALE), false)
     assert.ok(fs.existsSync(probeLock))
-    assert.throws(() => fs.readFileSync(path.join(probeLock, 'pid'), 'utf8'))
+    assert.ok(fs.existsSync(pidFile))
+    assert.throws(() => fs.readFileSync(pidFile, 'utf8'), { code: 'EACCES' })
   } finally {
-    try { fs.chmodSync(path.join(probeLock, 'pid'), 0o600) } catch { /* gone */ }
+    // Only a pid file the break carried off is not restored, so a broken lock fails above as the assertion it is.
+    if (fs.existsSync(pidFile)) fs.chmodSync(pidFile, 0o600)
     fs.rmSync(probeLock, { recursive: true, force: true })
   }
 })
@@ -310,7 +311,7 @@ test('a lock aged past both windows, pid 2147483646, ns pid:[1] with mode 000: l
     assert.equal(breakIfOrphaned(nsLock, STALE), false)
     assert.ok(fs.existsSync(nsLock))
     assert.throws(() => fs.readFileSync(path.join(nsLock, 'ns'), 'utf8'), { code: 'EACCES' })
-  } finally { try { fs.chmodSync(path.join(nsLock, 'ns'), 0o600) } catch { /* gone */ } }
+  } finally { if (fs.existsSync(path.join(nsLock, 'ns'))) fs.chmodSync(path.join(nsLock, 'ns'), 0o600) }
 })
 
 test("holderAlive on this pid in this namespace, judged from this namespace: true", () => {
@@ -394,16 +395,12 @@ test("breakStaleLock on a lock of this pid in ns pid:[1]: condemned as this pid 
   assert.ok(!fs.existsSync(nsLock))
 })
 
-test('breakStaleLock on a fresh lock of this pid in ns pid:[1], condemned as that holder with a cutoff one pid-less window back: the fixture is newer than the cutoff, false and put back', () => {
+test('breakStaleLock condemning this pid in ns pid:[1] with one cutoff, one pid-less window back: on a fresh such lock, newer than the cutoff, false and put back; then on one aged past the pid-less window, true and gone', () => {
   make(LIVE, FOREIGN, 0)
   const cutoff = Date.now() - STALE * PIDLESS_STALE_FACTOR
   assert.ok(fs.statSync(nsLock).mtimeMs > cutoff)
   assert.equal(breakStaleLock(nsLock, { pid: LIVE, ns: FOREIGN }, cutoff), false)
   assert.ok(fs.existsSync(nsLock))
-})
-
-test('breakStaleLock on a lock of this pid in ns pid:[1] aged past the pid-less window, condemned as that holder with that cutoff: true, and it is gone', () => {
-  const cutoff = Date.now() - STALE * PIDLESS_STALE_FACTOR
   make(LIVE, FOREIGN, OLD)
   assert.equal(breakStaleLock(nsLock, { pid: LIVE, ns: FOREIGN }, cutoff), true)
   assert.ok(!fs.existsSync(nsLock))
@@ -467,7 +464,7 @@ test("acquireLock under umask 0477: throws, and the lock is left judgeable as { 
     assert.throws(() => fs.readFileSync(path.join(probe, 'ns')), { code: 'EACCES' })
   } finally {
     process.umask(oldUmask)
-    for (const d of [um, probe]) { try { fs.chmodSync(d, 0o700) } catch { /* already gone */ } ; fs.rmSync(d, { recursive: true, force: true }) }
+    for (const d of [um, probe]) { if (fs.existsSync(d)) fs.chmodSync(d, 0o700); fs.rmSync(d, { recursive: true, force: true }) }
   }
 })
 
@@ -495,7 +492,7 @@ test("the stat fixture really has a ') ' inside its command name", () => {
 })
 
 test("holderAlive on this pid naming this process's namespace inode under init start time 1: null", {
-  skip: !(OWN !== null && OWN.includes('@')) && 'this process has no namespace identity with an init start time (no /proc)',
+  skip: !(OWN !== null && OWN.includes('@')) && "ownPidNs is null or carries no '@' (no /proc)",
 }, () => {
   const reused = `${OWN.slice(0, OWN.indexOf('@'))}@1`
   assert.equal(holderAlive({ pid: String(process.pid), ns: reused }, OWN), null)
@@ -515,7 +512,7 @@ test('acquireLock under umask 0777: throws; the fixture umask really makes the p
     assert.throws(() => fs.writeFileSync(path.join(probe, 'pid'), '1'))
   } finally {
     process.umask(oldUmask)
-    for (const d of [noWrite, probe]) { try { fs.chmodSync(d, 0o700) } catch { /* already gone */ } ; fs.rmSync(d, { recursive: true, force: true }) }
+    for (const d of [noWrite, probe]) { if (fs.existsSync(d)) fs.chmodSync(d, 0o700); fs.rmSync(d, { recursive: true, force: true }) }
   }
 })
 
@@ -647,7 +644,7 @@ test("openDecision's source: no fs call, no read, write, exists, rm or mkdir cal
 
 // ---------------------------------------------------------------- the shared marker writers
 
-test("one seat directory, in the old order: writeMarker good.json { agent good, paneId w1:g } leaves that record and no .tmp. sibling; reserveMarker held.json leaves '{}' and a second reservation of it throws; with broken.json ('not json') added, liveSeatsPartial gives seats [good, {}] and unreadable [broken.json], held.json still '{}' and good.json intact; the fixture broken.json really does not parse", () => underTmp(() => {
+test("one seat directory, in the old order: writeMarker good.json { agent good, paneId w1:g } leaves that record and no .tmp. sibling; reserveMarker held.json leaves '{}' and a second reservation of it throws; with broken.json ('not json') added, liveSeatsPartial gives seats [good, {}], each carrying its marker file's mtimeMs, and unreadable [broken.json], held.json still '{}' and good.json intact; the fixture broken.json really does not parse", () => underTmp(() => {
   const dir = seatsDir('unit-session')
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
   try {
@@ -666,6 +663,8 @@ test("one seat directory, in the old order: writeMarker good.json { agent good, 
     assert.equal(partial.unreadable.length, 1)
     assert.ok(partial.unreadable[0].endsWith('broken.json'))
     assert.deepStrictEqual(partial, { seats: [{ agent: 'good', paneId: 'w1:g' }, {}], unreadable: [path.join(dir, 'broken.json')] })
+    assert.equal(partial.seats[0].markerMtimeMs, fs.statSync(path.join(dir, 'good.json')).mtimeMs)
+    assert.equal(partial.seats[1].markerMtimeMs, fs.statSync(path.join(dir, 'held.json')).mtimeMs)
     assert.equal(fs.readFileSync(path.join(dir, 'held.json'), 'utf8'), '{}')
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'good.json'), 'utf8')), { agent: 'good', paneId: 'w1:g' })
     assert.throws(() => JSON.parse(fs.readFileSync(path.join(dir, 'broken.json'), 'utf8')))

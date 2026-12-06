@@ -7,8 +7,10 @@
 // overflow to a tab with its sweeps. Then the lock's renewal across a slow herdr call, in a sandbox where
 // `bwrap --unshare-pid` runs and on this host otherwise; the launcher through a symlinked hooks directory; and one table
 // over the fake host (hooks/dctr-host.fake.mjs), every row in the herdr TUI and in herdr-core, which needs python3 (the
-// herdr-core rows type through it). Every child's environment drops the variables the launcher, the tripwire and the
-// fake read (DCTR_*, HERDR_*, HC_*, TERM_PROGRAM, CODEX_SESSION_ID, CLAUDE_CODE_SESSION_ID) unless the test sets them. A
+// herdr-core rows type through it). Every child this file spawns gets this process's environment less the variables the
+// launcher, the tripwire and the fake read (DCTR_*, HERDR_*, HC_*, TERM_PROGRAM, CODEX_SESSION_ID,
+// CLAUDE_CODE_SESSION_ID), with only what the test sets put back; each launcher run also gets a TMPDIR the test
+// controls, so no marker in the invoking shell's marker directory reaches it. The one exception is named below. A
 // file reader here reads a missing file as absent and throws on any other error. A title names the case its fixture belongs to and that fixture's answer; arguments a title does
 // not name are the test's own. Tests of one block run in order on the fixture state the block's earlier tests leave,
 // as the clauses of the selftest they replace did. Fixture proofs read the fixture without the launcher. The skip
@@ -17,9 +19,10 @@
 // its error rather than failing an assertion, except the bwrap probe, whose failure is the skip, the python3 probe,
 // whose failure to spawn is the fact it asserts, the opens of the 'within the bound' row, each killed at OPEN_BOUND_MS
 // and its timeout asserted, since the bound is that row's outcome, and the killed holder, whose SIGKILL from this file is
-// asserted. Two calls run in this process rather than as a child: the slow tripwire's one herdr call in the released-lock
-// test, through dctr-state's herdr() under its own HERDR_TIMEOUT_MS and SIGTERM, whose error throws; the fake host's own
-// children are not bounded, and its supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
+// asserted. One call spawns from this process through the code under test rather than through this file: the slow
+// tripwire's one herdr call in the released-lock test, through dctr-state's herdr() under its own HERDR_TIMEOUT_MS and
+// SIGTERM, whose error throws, and whose child inherits this process's whole environment, with PATH and
+// DCTR_TEST_HERDR_SLEEP set by that test. The fake host's own children are not bounded, and its supervisors die with this process. Files go under a temp directory this file makes and removes in `after`; a test
 // that moves TMPDIR puts it back in a finally. Every module-scope table, emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
@@ -30,7 +33,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { SIDE_CAP, isSideSeat, shq } from './dctr-naming.mjs'
 import { acquireLock, breakIfOrphaned, herdr, ownPidNs, panesDir, PIDLESS_STALE_FACTOR, releaseLock, stateDir } from './dctr-state.mjs'
 
@@ -64,9 +67,10 @@ const readOr = (f, absent) => { try { return fs.readFileSync(f, 'utf8') } catch 
 // A file's mtime, or null when there is no such file; any other error throws.
 const mtimeOr = (f) => { try { return fs.statSync(f).mtimeMs } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
 
-test('scrub on an environment carrying every variable a child reads: only PATH and TMPDIR are left', () => {
+test('scrub on an environment carrying every variable the launcher, the tripwire and the fake read, and DCTR_SESSION_ID: only PATH and TMPDIR are left', () => {
   const planted = { PATH: '/p', TMPDIR: '/t', CODEX_SESSION_ID: 'c', CLAUDE_CODE_SESSION_ID: 's', DCTR_TEST_INJECT: 'i', DCTR_TEST_PANE_GONE: '1',
-    DCTR_TEST_PROCINFO_GONE: '1', DCTR_TEST_HERDR_SLEEP: '9', DCTR_FAKE_FAIL: '{}', DCTR_VIEW_REQUEST_DIR: '/v', HC_TERMINAL_ID: 't1',
+    DCTR_TEST_PROCINFO_GONE: '1', DCTR_TEST_HERDR_SLEEP: '9', DCTR_FAKE_FAIL: '{}', DCTR_FAKE_STATE: '/s', DCTR_FAKE_CALLS: '/c', DCTR_FAKE_OWNER: '1',
+    DCTR_FAKE_TEE: '/e', DCTR_FAKE_FAIL_IN_PANE: '{}', DCTR_SESSION_ID: 'x', DCTR_VIEW_REQUEST_DIR: '/v', HC_TERMINAL_ID: 't1',
     HERDR_ENV: '1', HERDR_PANE_ID: 'p', HERDR_TAB_ID: 't', HERDR_WORKSPACE_ID: 'w', TERM_PROGRAM: 'herdr' }
   assert.deepStrictEqual(scrub(planted), { PATH: '/p', TMPDIR: '/t' })
 })
@@ -120,11 +124,12 @@ const goodState = (over = {}) => ({
   ...over,
 })
 
-/** Run the launcher with the tripwire herdr on PATH. CLAUDE_CODE_SESSION_ID is supplied here rather than inherited, and
- *  a key set to undefined in `env` is deleted. */
+/** Run the launcher with the tripwire herdr on PATH and TMPDIR at this file's temp directory, so its marker directory is
+ *  the one the tests plant. CLAUDE_CODE_SESSION_ID is supplied here rather than inherited, and a key set to undefined in
+ *  `env` is deleted. */
 function run(args, env = {}) {
   const childEnv = {
-    ...scrub(), PATH: `${bin}:${process.env.PATH}`,
+    ...scrub(), PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp,
     HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1', HERDR_PANE_ID: 'w1:p1',
     CLAUDE_CODE_SESSION_ID: 'selftest-session', ...env,
   }
@@ -249,9 +254,10 @@ test('type uptime while the recorder lookup appends ---(more)--- to the tee: exi
   assert.ok(!herdrSaw(/pane send-text/))
 })
 
-test('the inject fixture really grows the tee during a pane process-info lookup, run without the launcher', () => {
+test('the inject fixture really grows the tee during a pane process-info lookup, which exits 0, run without the launcher', () => {
   const sizeBefore = fs.statSync(tee).size
-  sp(path.join(bin, 'herdr'), ['pane', 'process-info', '--pane', 'w1:p2'], { env: { ...scrub(), DCTR_TEST_INJECT: tee }, stdio: 'ignore' })
+  const r = sp(path.join(bin, 'herdr'), ['pane', 'process-info', '--pane', 'w1:p2'], { env: { ...scrub(), DCTR_TEST_INJECT: tee }, stdio: 'ignore' })
+  assert.equal(r.status, 0)
   assert.ok(fs.statSync(tee).size > sizeBefore)
 })
 
@@ -278,7 +284,8 @@ test("the one-word profile fixture 'linux' really is under 80 characters", () =>
 
 // ---------------------------------------------------------------- open on a lookup that cannot answer
 
-test("open over a transcript whose state records w1:pPRIOR, pane get failing with no code: exit 1, could not be looked up, the transcript's bytes kept", () => {
+test("open over a transcript whose state records w1:pPRIOR, under this file's TMPDIR with no marker directory, pane get failing with no code: exit 1, could not be looked up, the transcript's bytes kept", () => {
+  assert.ok(!fs.existsSync(path.join(tmp, path.basename(panesDir()))))
   writeTee('a live session transcript that must survive\n')
   const beforeBytes = fs.statSync(tee).size
   fs.writeFileSync(statePath, JSON.stringify({ paneId: 'w1:pPRIOR', tee, label: 'prior', owner: 'user', cursor: 0 }))
@@ -302,14 +309,14 @@ fs.writeFileSync(path.join(slowbin, 'herdr'), `#!/bin/sh\nsleep "\${DCTR_TEST_HE
 const BW = ['--ro-bind', '/', '/', '--dev', '/dev', '--bind', tmp, tmp, '--unshare-pid', '--die-with-parent']
 // The probe: inside the sandbox the shell is pid 2 and the namespace link is readable. Its failure, to spawn or
 // otherwise, is the skip, so it is not run through sp.
-const probe = spawnSync('bwrap', [...BW, '--proc', '/proc', 'sh', '-c', 'echo $$; readlink /proc/self/ns/pid'], { encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' })
+const probe = spawnSync('bwrap', [...BW, '--proc', '/proc', 'sh', '-c', 'echo $$; readlink /proc/self/ns/pid'], { encoding: 'utf8', env: scrub(), timeout: 30000, killSignal: 'SIGKILL' })
 const [probePid, probeNs] = (probe.stdout || '').trim().split('\n')
 const sandboxed = probe.status === 0 && probePid === '2' && /^pid:\[\d+\]$/.test(probeNs ?? '')
 const NO_BWRAP = !sandboxed && `bwrap --unshare-pid does not run here (${probe.error?.code || (probe.stderr || '').trim().split('\n')[0] || `exit ${probe.status}`}); the namespace clauses are skipped and the renewal clauses use a written foreign namespace`
 
 // One process in a sandbox (or on this host), running `body` with dctr-state's exports in scope.
 const runState = (body, args, { proc = true, async = false } = {}) => {
-  const script = `import fs from 'node:fs'; import path from 'node:path'; const S = await import(${JSON.stringify(STATE_MODULE)}); const argv = process.argv.slice(1); ${body}`
+  const script = `import fs from 'node:fs'; import path from 'node:path'; const S = await import(${JSON.stringify(pathToFileURL(STATE_MODULE).href)}); const argv = process.argv.slice(1); ${body}`
   const cmd = sandboxed ? 'bwrap' : process.execPath
   const argvFull = sandboxed ? [...BW, ...(proc ? ['--proc', '/proc'] : []), 'node', '--input-type=module', '-e', script, ...args] : ['--input-type=module', '-e', script, ...args]
   const opts = { encoding: 'utf8', env: { ...scrub(), PATH: `${slowbin}:${process.env.PATH}` } }
@@ -347,7 +354,7 @@ test("the bwrap sandbox's namespace: not this process's", { skip: NO_BWRAP }, ()
 test('a holder in a bwrap pid namespace (without bwrap, one on this host whose ns file names pid:[1]@0) making 24 herdr calls of 0.3s, judged every 40ms at stale 500: its section outlasts two pid-less windows, never broken, it still holds the lock, and the lock mtime moved more than twice', async () => {
   const lk = path.join(tmp, 'renew-live.lock')
   const child = runState(HOLDER, [lk, '24', FAKE], { async: true })
-  let out = ''; child.stdout.on('data', (d) => { out += d })
+  let out = '', err = ''; child.stdout.on('data', (d) => { out += d }); child.stderr.on('data', (d) => { err += d })
   const done = exited(child)
   const entered = await until(() => fs.existsSync(`${lk}.entered`), 20000)
   const t0 = Date.now()
@@ -361,7 +368,8 @@ test('a holder in a bwrap pid namespace (without bwrap, one on this host whose n
   }
   const section = Date.now() - t0
   const end = await done
-  if (end.signal) throw new Error(`the holder died on ${end.signal}`)
+  // Exit 3 is acquireLock refusing, a lock outcome the assertions below report; any other ending is the holder failing.
+  if (end.signal || (end.code !== 0 && end.code !== 3)) throw new Error(`the holder ended by ${JSON.stringify(end)}: ${err}`)
   assert.ok(entered)
   assert.ok(section > PIDLESS * 2, `${section}ms vs ${PIDLESS}ms`)
   assert.equal(broken, 0)
@@ -414,6 +422,8 @@ test("a sandboxed holder dead without releasing, judged by a later sandbox that 
   const lk = path.join(tmp, 'reuse.lock')
   const initStart = `const st = fs.readFileSync('/proc/1/stat', 'utf8'); const start = st.slice(st.lastIndexOf(')') + 2).split(' ')[19]`
   const first = runState(`${initStart}; if (!S.acquireLock(argv[0])) process.exit(3); process.stdout.write(start); process.exit(0)`, [lk])
+  // Exit 3 is acquireLock refusing, asserted below; any other non-zero exit is the holder failing.
+  if (first.status !== 0 && first.status !== 3) throw new Error(`the first holder exited ${first.status}: ${first.stderr}`)
   const judge = runState(`${initStart}; const ns = path.join(argv[0], 'ns'); const mine = fs.readlinkSync('/proc/self/ns/pid')
     const published = fs.readFileSync(ns, 'utf8'); fs.rmSync(ns); fs.writeFileSync(ns, published.replace(/^pid:\\[\\d+\\]/, mine))
     const pid = fs.readFileSync(path.join(argv[0], 'pid'), 'utf8')
@@ -469,10 +479,11 @@ test('open with DCTR_SESSION_ID x and no CLAUDE_CODE_SESSION_ID: exit 1, no CLAU
   assert.match(alias.err, /no CLAUDE_CODE_SESSION_ID/)
 })
 
-test('the unset fixture really leaves a child without CLAUDE_CODE_SESSION_ID, run without the launcher', () => {
+test('the unset fixture really leaves a child without CLAUDE_CODE_SESSION_ID, the child exiting 0, run without the launcher', () => {
   const e = scrub()
-  const seen = sp(process.execPath, ['-e', 'process.stdout.write(String(process.env.CLAUDE_CODE_SESSION_ID))'], { encoding: 'utf8', env: e }).stdout
-  assert.equal(seen, 'undefined')
+  const r = sp(process.execPath, ['-e', 'process.stdout.write(String(process.env.CLAUDE_CODE_SESSION_ID))'], { encoding: 'utf8', env: e })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'undefined')
 })
 
 // ---------------------------------------------------------------- a pane herdr reports as gone
@@ -614,7 +625,7 @@ test(`open movedGone with that moved gate, pane get answering pane_not_found: th
 
 test('dctr-pane.mjs with no arguments through a symlink to the hooks directory: the link is a symlink to it, and the launcher exits 1 printing its usage', () => {
   const linkDir = path.join(tmp, 'linked-hooks'); fs.symlinkSync(HERE, linkDir)
-  const r = sp(process.execPath, [path.join(linkDir, 'dctr-pane.mjs')], { encoding: 'utf8' })
+  const r = sp(process.execPath, [path.join(linkDir, 'dctr-pane.mjs')], { encoding: 'utf8', env: { ...scrub(), TMPDIR: tmp } })
   assert.ok(fs.lstatSync(linkDir).isSymbolicLink())
   assert.equal(fs.realpathSync(linkDir), fs.realpathSync(HERE))
   assert.equal(r.status, 1, r.stderr)
@@ -629,7 +640,7 @@ for (const name of ['herdr', 'herdr-app', 'hc']) fs.writeFileSync(path.join(fake
 fs.writeFileSync(path.join(fakeBin, 'script'), '#!/bin/sh\nif [ "$2" = -F ]; then f=$3; shift 3; "$@" >> "$f" 2>&1; else sh -c "$4" >> "$5" 2>&1; fi\n', { mode: 0o755 })
 // A PATH carrying every command the rows need except python3.
 const bare = path.join(tmp, 'barebin'); fs.mkdirSync(bare)
-for (const c of ['sh', 'bash', 'chmod', 'sleep', 'node', 'dirname']) fs.symlinkSync(c === 'node' ? process.execPath : sp('sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).stdout.trim(), path.join(bare, c))
+for (const c of ['sh', 'bash', 'chmod', 'sleep', 'node', 'dirname']) fs.symlinkSync(c === 'node' ? process.execPath : sp('sh', ['-c', `command -v ${c}`], { encoding: 'utf8', env: scrub() }).stdout.trim(), path.join(bare, c))
 const HOSTS = ['herdr', 'hc']
 const ENV = {
   herdr: { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' },
@@ -1123,23 +1134,19 @@ test('the fake really lists no pane GONE, answers herdr pane get GONE with exit 
   assert.equal(raw('herdr-app', ['status'], { 'herdr-app status': 'empty' }).stdout.trim(), '{}')
 })
 
-test("the fake's foreground for P2 running sh -c 'script r': script and sh, then with recorderGone zsh and /bin/zsh, in the herdr TUI and herdr-core", () => {
-  fresh('hc')
+// This runs on the model the test above made, as old 1399 and 1405 ran on that one fresh('hc').
+test("on that model, the fake's foreground for P2 running sh -c 'script r': script and sh, then with recorderGone zsh and /bin/zsh, in the herdr TUI and herdr-core; then, recorderGone deleted from the model that left and lag ['none', 'shell'] set, hc get t2 answers missing, then /bin/zsh, then sh", () => {
   const read = () => [JSON.parse(raw('herdr', ['pane', 'process-info', '--pane', 'P2']).stdout).result.process_info.foreground_processes[0].name, JSON.parse(raw('hc', ['get', 't2']).stdout).foreground.argv[0]]
   const m = model(); m.spaces[0].tabs[1].panes[0].argv = ['sh', '-c', 'script r']; fs.writeFileSync(W.state, JSON.stringify(m))
   const a = read(); m.recorderGone = true; fs.writeFileSync(W.state, JSON.stringify(m)); const b = read()
   assert.deepStrictEqual([a, b], [['script', 'sh'], ['zsh', '/bin/zsh']])
-})
-
-test("the fake's hc get t2 foreground with lag ['none', 'shell'] over sh -c 'script r': missing, then /bin/zsh, then sh", () => {
-  fresh('hc')
-  const m = model(); m.spaces[0].tabs[1].panes[0].argv = ['sh', '-c', 'script r']; m.lag = ['none', 'shell']; fs.writeFileSync(W.state, JSON.stringify(m))
+  const late = model(); delete late.recorderGone; late.lag = ['none', 'shell']; fs.writeFileSync(W.state, JSON.stringify(late))
   assert.deepStrictEqual([1, 2, 3].map(() => JSON.parse(raw('hc', ['get', 't2']).stdout).foreground?.argv[0] ?? null), [null, '/bin/zsh', 'sh'])
 })
 
 test("emptying a transcript with sh's ': >' really moves its modification time and leaves 0 bytes", () => {
   const order = fs.mkdtempSync(path.join(tmp, 'emptied-')), f = path.join(order, 't'); fs.writeFileSync(f, OLD)
-  const mtime = fs.statSync(f, { bigint: true }).mtimeNs; sp('sh', ['-c', ': > "$1"', 'sh', f])
+  const mtime = fs.statSync(f, { bigint: true }).mtimeNs; sp('sh', ['-c', ': > "$1"', 'sh', f], { env: scrub() })
   assert.notEqual(fs.statSync(f, { bigint: true }).mtimeNs, mtime)
   assert.equal(fs.statSync(f).size, 0)
 })
