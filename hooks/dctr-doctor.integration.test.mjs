@@ -78,12 +78,15 @@ const gone = (p) => { if (String(p).startsWith('/proc')) { const e = new Error('
 const rd = fs.readdirSync, rf = fs.readFileSync
 fs.readdirSync = (p, ...a) => { gone(p); return rd(p, ...a) }
 fs.readFileSync = (p, ...a) => { gone(p); return rf(p, ...a) }`)
-// A /proc for a host without one: it lists the pid the stub server recorded for its orphan and gives that pid the
-// environment entry the orphan really inherits, the run's marker, and nothing else. FAKE_PROC_STUB is read when the
+// A /proc for a host without one: it lists the pid the stub server recorded for its orphan, while ps shows that pid
+// running the run's tagged sleep 301, and gives that pid the environment entry the orphan really inherits, the run's
+// marker, and nothing else. FAKE_PROC_STUB is read when the
 // module loads, before the doctor replaces its environment.
 const FAKE_PROC = 'data:text/javascript,' + encodeURIComponent(`import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
 const stub = process.env.FAKE_PROC_STUB, rd = fs.readdirSync, rf = fs.readFileSync
-const orphan = () => { try { return rf(stub + '/orphan.pid', 'utf8').trim() } catch { return null } }
+// The recorded pid, only while ps shows it running this run's tagged sleep 301, so a reused pid is never listed.
+const orphan = () => { try { const pid = rf(stub + '/orphan.pid', 'utf8').trim(), r = spawnSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' }); return r.status === 0 && r.stdout.trim() === 'sleep 301.' + rf(stub + '/tag', 'utf8').trim() ? pid : null } catch { return null } }
 fs.readdirSync = (p, ...a) => (String(p) === '/proc' ? [orphan()].filter(Boolean) : rd(p, ...a))
 fs.readFileSync = (p, ...a) => { const m = /^\\/proc\\/(\\d+)\\/environ$/.exec(String(p)); if (m && m[1] === orphan()) return 'DCTR_DOCTOR_RUN=' + rf(stub + '/root', 'utf8').trim() + '\\0'; return rf(p, ...a) }`)
 // The system tools the fixtures run, linked into one dir without herdr, codex or claude: a stub whose exec fails must
@@ -116,11 +119,12 @@ const ancestors = (pid) => {
   return { chain, complete: false }
 }
 /** Whether `pid` runs one of this run's own stub commands: a sleep 300 to 303 carrying the run's tag, or a shell running
- *  the run's stub herdr as its script. A ps that fails or does not list the pid reads as not owned. */
+ *  the run's stub herdr as its script. A pid ps does not list reads as not owned; a ps that cannot run throws. */
 let runCount = 0
 const owned = (pid, base, tag) => {
   const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
-  if (r.status !== 0 || typeof r.stdout !== 'string') return false // ps could not read it: not shown to be this run's
+  if (r.error) throw r.error // ps itself did not run: nothing was measured, as the old selftest's reader threw
+  if (r.status !== 0 || typeof r.stdout !== 'string') return false // ps does not list it: gone
   const cmd = r.stdout.trim().split(/\s+/)
   return ((cmd.length === 2 && cmd[0] === 'sleep' && new RegExp(`^30[0-3]\\.${tag}$`).test(cmd[1])) || (/(^|\/)sh$/.test(cmd[0]) && cmd[1] === path.join(base, 'bin', 'herdr')))
 }
@@ -151,9 +155,11 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
   try {
     const tmp = tmpLen ? path.join(outer ?? base, 't'.repeat(tmpLen - (outer ?? base).length - 1)) : path.join(base, 't')
     for (const d of [stub, bin, tmp, path.join(base, 'home', '.claude')]) fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(stub, 'tag'), tag)
     fs.writeFileSync(path.join(bin, 'herdr'), herdrScript.replace('\n', `\nSTUB_DIR='${stub}' STUB_SAVE=${save ? 1 : ''} STUB_ORPHAN=${orphan ? 1 : ''} STUB_TREE=${versionSleep ? '' : 1} STUB_TAG=${tag}\n`), { mode: 0o755 })
-    // versionSleep: the stub claude marks that --version started, then sleeps that many seconds before it answers.
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; sleep ${versionSleep}; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
+    // versionSleep: the stub claude marks that --version started, then holds its answer until the test has signalled the
+    // doctor and written the release file, or for at most versionSleep times ten tenths of a second.
+    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${versionSleep ? `[ "$1" = --version ] && { : > '${stub}/versioning'; i=0; while [ ! -f '${stub}/release' ] && [ $i -lt ${versionSleep * 10} ]; do sleep 0.1; i=$((i+1)); done; }\n` : ''}echo "0.0.0-stub (Claude Code)"\n`, { mode: 0o755 })
     fs.writeFileSync(path.join(base, 'home', '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'stub', expiresAt: Date.now() + 864e5 } }))
     // A Codex host: a stub codex that answers --version, an API-key login with no token to expire or refresh, and this
     // suite's node, which the doctor runs the Codex install with.
@@ -176,10 +182,14 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     child.stderr.on('data', (d) => { stderr += d })
     child.stdout.resume()
     const exited = new Promise((r) => child.on('exit', (code, signal) => r(code ?? signal)))
-    // A versionSleep run is signalled while --version sleeps; window records what was there at that moment.
+    // A versionSleep run is signalled while the stub holds --version; window records what was there at that moment.
     const started = signal && Boolean(await waitFor(() => (versionSleep ? fs.existsSync(path.join(stub, 'versioning')) :
       fs.existsSync(path.join(stub, 'server.pid')) && /pane run/.test(fs.readFileSync(path.join(stub, 'calls'), 'utf8'))), 60000))
     const window = versionSleep && started ? { roots: fs.readdirSync(tmp).filter((d) => d.startsWith('dctr-doctor-')).length, server: fs.existsSync(path.join(stub, 'server.pid')) } : null
+    // Read before the signal, and before the orphan and tree readings below, which need their setsid and exec done: whether ps shows each pid the stub recorded running one of this run's stub commands.
+    // An orphan still between perl and its exec of sleep reads as not owned, so the reading waits for every pid to settle.
+    const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag))
+    const ownedBefore = started && !versionSleep ? ((await waitFor(() => { const v = ownedReading(); return v.every(Boolean) && v }, 10000)) || ownedReading()) : null
     // The orphan, seen before the signal: on the plain run, a sleep 301 carrying the run's marker where /proc shows it; on
     // every orphan run, the pid the stub recorded for it, alive, with its [pid, ppid, pgid] and its ancestors as ps gives them.
     let orphans = 0, orphanIds = null, orphanUp = null, orphanAlive = false
@@ -194,11 +204,9 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
       const gMarked = hasProc ? fs.readFileSync(`/proc/${g?.[0]}/environ`, 'utf8').split('\0').some((v) => v.startsWith('DCTR_DOCTOR_RUN=')) : null
       return t && g && { tree: t, group: g, gMarked, server: psIds(sv) }
     } catch { return null } }, 20000) : null
-    // Read before the signal: whether ps shows each pid the stub recorded running one of this run's stub commands.
-    // An orphan still between perl and its exec of sleep reads as not owned, so the reading waits for every pid to settle.
-    const ownedReading = () => stubPids(stub).map((pid) => owned(pid, base, tag))
-    const ownedBefore = started && !versionSleep ? ((await waitFor(() => { const v = ownedReading(); return v.every(Boolean) && v }, 10000)) || ownedReading()) : null
     if (signal && started) child.kill(sig)
+    // The version stub answers only now, so the signal reached the doctor while --version was still running.
+    if (versionSleep) fs.writeFileSync(path.join(stub, 'release'), '')
     let timer
     const code = await Promise.race([exited, new Promise((r) => { timer = setTimeout(() => r('timeout'), 60000) })])
     clearTimeout(timer) // a pending timer would hold the runner open for its full minute once every run has exited
@@ -274,7 +282,7 @@ const RUNS = {
   // Claude Code's is 103, the most it binds inside XDG_RUNTIME_DIR.
   long62: { tmpLen: 62, signal: false }, long60: { tmpLen: 60 },
   // Interrupted while the stub claude answers --version, after the scratch dir exists and before the server starts.
-  version: { versionSleep: 3 },
+  version: { versionSleep: 20 },
 }
 test('fixture proof: RUNS, DECOYS, SCRATCH and LOGGED_EVENTS are not empty', () => {
   for (const [name, t] of Object.entries({ RUNS: Object.keys(RUNS), DECOYS, SCRATCH, LOGGED_EVENTS })) assert.ok(t.length > 0, name)
