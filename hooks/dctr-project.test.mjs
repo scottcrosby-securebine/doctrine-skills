@@ -12,8 +12,9 @@
 // wrappers), the port asserts doesNotThrow at that call alone, the fixture's model built outside it, because not
 // throwing was part of that clause; the history walk's try also held the step's edits and the model's build, so there all
 // three sit inside it.
-// The one call whose throw that selftest caught and ignored, its second boardRows of the two-lane board, is made the
-// same way. Every other unit call is bare, so a crash stays a crash. Where that selftest asserted several things on
+// The calls whose throw that selftest caught and ignored, the second evaluations its clause messages made (boardRows of
+// the two-lane board, readCodex on the healthy state dir, trackedRoot on the relative, absolute and no-Tracks models),
+// are made the same way. Every other unit call is bare, so a crash stays a crash. Where that selftest asserted several things on
 // one call's result (parseDoc of the known-good project, readRecords over the records fixture, boardRows of the
 // two-lane board, statusLines in T-status 1 to 5 and 7), the tests share that one result, made by the first of them to
 // run, and read it at the point the selftest did. Where that selftest compared JSON.stringify of a value, the port
@@ -1422,13 +1423,23 @@ for (const [name, root, code] of rows(UNREADABLE_TREES)) {
     withTripEnv(() => assert.throws(() => statusFor(root), (e) => e instanceof Error && e.message === `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`))
   })
 }
-test('statusFor S-A: the two throwing calls above, HERDR_ENV empty and a tripwire herdr first on PATH, called it zero times', () => {
+// The selftest's own two trees, under the names it gave them, each called as it called them.
+const empty = path.join(tmp, 'empty'); fs.mkdirSync(empty)
+const unreadable = path.join(tmp, 'unreadable'); fs.mkdirSync(path.join(unreadable, PROJECT_PATH), { recursive: true })
+test('statusFor S-A [1: on the root named empty (no docs/PROJECT.md) and then the root named unreadable (a directory there) it throws an Error whose message is the one line naming ENOENT and EISDIR]', () => {
+  for (const [root, code] of [[empty, 'ENOENT'], [unreadable, 'EISDIR']]) {
+    withTripEnv(() => assert.throws(() => statusFor(root), (e) => e instanceof Error && e.message === `dctr-project: cannot read docs/PROJECT.md under ${root} (${code})`), code)
+  }
+})
+test('statusFor S-A: the four throwing calls above, HERDR_ENV empty and a tripwire herdr first on PATH, called it zero times', () => {
   assert.ok(rows(TRIP_ENV).length > 0 && TRIP_ENV.PATH.startsWith(`${tripBin}:`) && TRIP_ENV.HERDR_ENV === '')
   assert.ok(statAfter(path.join(tripBin, 'herdr')).mode & 0o100)
   assert.ok(!fs.existsSync(tripHerdr), 'herdr was called')
 })
-test('statusFor S-A [3: of this file\'s two trees, one has no docs/PROJECT.md and the other holds a directory there]', () => {
+test('statusFor S-A [3: of this file\'s four trees, no-project and empty have no docs/PROJECT.md and dir-project and unreadable hold a directory there]', () => {
   assert.ok(!fs.existsSync(path.join(noProject, PROJECT_PATH)) && statAfter(path.join(dirProject, PROJECT_PATH)).isDirectory())
+  assert.ok(!fs.existsSync(path.join(empty, PROJECT_PATH)) && statAfter(path.join(unreadable, PROJECT_PATH)).isDirectory())
+  assert.deepStrictEqual([path.basename(empty), path.basename(unreadable)], ['empty', 'unreadable'])
 })
 
 // ---------------------------------------------------------------- boardRows and boardText (B2 to B4)
@@ -1744,6 +1755,8 @@ test('codex [2]: readCodex on a state dir holding a running, a completed and ano
   const jobs = noThrow(() => readCodex(good, healthy))
   assert.ok(JSON.stringify(jobs) === JSON.stringify(['job-1 running']))
   assert.deepStrictEqual(jobs, ['job-1 running'])
+  // The selftest read the healthy state dir again here (its clause message, a throw caught and ignored), before any broken one.
+  try { readCodex(good, healthy) } catch {}
 })
 
 // Each state dir readCodex must throw on, and the error it throws.
@@ -1977,17 +1990,29 @@ test('members [1]: memberRecords keeps p2\'s record path without its ordering cl
 
 const withTracks = (v) => build(mutate([[P, 'Records: docs/records', `Records: docs/records\nTracks: ${v}`]]))
 const realTmp = fs.realpathSync(tmp), code = path.join(realTmp, 'code'); fs.mkdirSync(code); fs.symlinkSync(code, path.join(realTmp, 'codelink'))
+// The tracking root's real path, saved before any trackedRoot call as the selftest saved it.
+const goodReal = fs.realpathSync(good)
 
 test('tracks [1]: trackedRoot resolves a relative Tracks path against the tracking root, keeps an absolute one, and resolves a symlinked one to its real path', () => {
-  const rel = withTracks('../code'), abs = withTracks(code), linked = withTracks('../codelink')
+  // Each model is built just before its call, in the selftest's order.
+  const rel = withTracks('../code')
   assert.equal(noThrow(() => trackedRoot(good, rel)), code)
+  const abs = withTracks(code)
   assert.equal(noThrow(() => trackedRoot(good, abs)), code)
+  const linked = withTracks('../codelink')
   assert.equal(noThrow(() => trackedRoot(good, linked)), code)
+  // The selftest's clause message evaluated the relative and then the absolute case again, each throw caught and ignored.
+  { const m = withTracks('../code'); try { trackedRoot(good, m) } catch {} }
+  { const m = withTracks(code); try { trackedRoot(good, m) } catch {} }
 })
 
 test('tracks [2]: with no Tracks line trackedRoot returns the tracking root\'s real path', () => {
   const model = build(GOOD)
-  assert.equal(noThrow(() => trackedRoot(good, model)), fs.realpathSync(good))
+  const got = noThrow(() => trackedRoot(good, model))
+  assert.equal(got, goodReal)
+  assert.equal(got, afterRun(fs.realpathSync, good))
+  // The selftest's clause message evaluated it again, a throw caught and ignored.
+  { const m = build(GOOD); try { trackedRoot(good, m) } catch {} }
 })
 
 test('tracks [1]: trackedRoot throws on a Tracks path that does not exist (ENOENT) and on one that is a file', () => {
