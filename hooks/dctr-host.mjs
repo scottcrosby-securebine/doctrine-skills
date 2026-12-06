@@ -33,7 +33,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-lib.mjs'
+import { termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
 import { herdr, hostExec, isPaneNotFound, isTabNotFound } from './dctr-state.mjs'
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either

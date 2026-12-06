@@ -1,0 +1,179 @@
+// node:test suite over hooks/dctr-host.mjs where it runs no process: the not-found readers on built error objects,
+// hcArgv's argv, sameHost, hostFor and each host object's static fields, the TUI's self and both hosts' mine, the
+// herdr-core no-ops and relabelOwn, typeText's byte limit with attachWrite replaced in process, handoffPath and
+// dropHandoff, and gateAnswer over host objects whose lookups are stubbed. No test here spawns a child or puts a fake on
+// PATH; dropHandoff's files go under a temp dir this file makes and removes. What reaches a process, the fake host and
+// the hooks, is hooks/dctr-host.integration.test.mjs. Every module-scope table, emptied, trips a test. Titles name the
+// case each test's fixture belongs to and that fixture's answer (the outcome asserted).
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff,
+} from './dctr-host.mjs'
+
+// A table's rows, failing when the table is emptied.
+const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
+// A call whose throw is the behaviour under test, as a value, as the old selftest's `tried` captured it.
+const tried = (f) => { try { return f() } catch (e) { return { threw: e.message, nothingTyped: Boolean(e.nothingTyped) } } }
+
+const HOST_ENV = {
+  herdr: { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'S1:p1', HERDR_TAB_ID: 'S1:t1' },
+  // The measured herdr-core case: a core first started from a TUI pane leaks that pane's HERDR_* into every terminal.
+  hc: { TERM_PROGRAM: 'ghostty', HC_TERMINAL_ID: 't1', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w2Z', HERDR_PANE_ID: 'w2Z:p1', HERDR_TAB_ID: 'w2Z:t1' },
+}
+
+test('HOST_ENV holds the herdr TUI row and the herdr-core row with leaked HERDR_*', () => {
+  assert.deepStrictEqual(rows(HOST_ENV).map(([k, e]) => [k, e.HC_TERMINAL_ID ?? null, e.HERDR_ENV]), [['herdr', null, '1'], ['hc', 't1', '1']])
+})
+
+// ---------------------------------------------------------------- isAppNotFound, isHcNotFound
+
+test('clause 1k: isAppNotFound is true for `no pane` asked as pane and `no tab` asked as tab, false for `no pane` asked as tab, a transport error and `no pane` outside JSON', () => {
+  assert.equal(isAppNotFound({ stdout: '{"error":"no pane \\"P1\\""}' }, 'pane'), true)
+  assert.equal(isAppNotFound({ stdout: '{"error":"no pane \\"P1\\""}' }, 'tab'), false)
+  assert.equal(isAppNotFound({ stderr: '{"error":"the window is not answering"}' }, 'pane'), false)
+  assert.equal(isAppNotFound({ stderr: 'no pane "x" mentioned in passing' }, 'pane'), false)
+  assert.equal(isAppNotFound({ stderr: '{"error":"no tab \\"T1\\""}' }, 'tab'), true)
+})
+
+test('isHcNotFound is true for hc\'s {"error":{"kind":"not_found"}} on stdout, false for another kind, a herdr-app string error and no streams', () => {
+  assert.equal(isHcNotFound({ stdout: '{"error":{"kind":"not_found","message":"no terminal t9"}}' }), true)
+  assert.equal(isHcNotFound({ stderr: '{"error":{"kind":"transport"}}' }), false)
+  assert.equal(isHcNotFound({ stdout: '{"error":"no pane \\"P1\\""}' }), false)
+  assert.equal(isHcNotFound({}), false)
+})
+
+// ---------------------------------------------------------------- hcArgv
+
+test('hcArgv: a cwd with a space is cd\'d into quoted before the command, no cwd runs the command alone, each then exec\'s the login shell', () => {
+  assert.deepStrictEqual(hcArgv('/w d', 'echo hi'), ['sh', '-c', `cd '/w d' && echo hi; exec "\${SHELL:-/bin/sh}" -l`])
+  assert.deepStrictEqual(hcArgv('', 'true'), ['sh', '-c', `true; exec "\${SHELL:-/bin/sh}" -l`])
+})
+
+// ---------------------------------------------------------------- hostFor, sameHost, the hosts' static fields
+
+test('clause 2s: hostFor picks herdr-core for the HC_TERMINAL_ID terminal with leaked HERDR_*, the herdr TUI for a TUI pane and for an empty environment', () => {
+  assert.equal(hostFor(HOST_ENV.hc).name, 'herdr-core')
+  assert.equal(hostFor(HOST_ENV.herdr).name, 'herdr')
+  assert.equal(hostFor({ TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' }).name, 'herdr')
+  assert.equal(hostFor({}).name, 'herdr')
+})
+
+test('the herdr host: name herdr, startsAtCreation false, tag {}, noSelf naming HERDR_PANE_ID; the herdr-core host: name herdr-core, startsAtCreation true, tag {host: herdr-core}, noSelf naming the terminal id or unset', () => {
+  const t = herdrHost(HOST_ENV.herdr), c = hcHost(HOST_ENV.hc)
+  assert.deepStrictEqual([t.name, t.startsAtCreation, t.tag, t.noSelf], ['herdr', false, {}, 'no HERDR_PANE_ID in the environment'])
+  assert.deepStrictEqual([c.name, c.startsAtCreation, c.tag, c.noSelf], ['herdr-core', true, { host: 'herdr-core' }, 'herdr-app ls could not place this terminal (HC_TERMINAL_ID t1) in a pane'])
+  assert.equal(hcHost({}).noSelf, 'herdr-app ls could not place this terminal (HC_TERMINAL_ID unset) in a pane')
+})
+
+test('sameHost: a record with no host is the TUI\'s, one with host herdr-core is herdr-core\'s, and neither is the other\'s', () => {
+  const t = herdrHost(HOST_ENV.herdr), c = hcHost(HOST_ENV.hc)
+  assert.deepStrictEqual([sameHost(t, {}), sameHost(c, {}), sameHost(t, { host: 'herdr-core' }), sameHost(c, { host: 'herdr-core' })], [true, false, false, true])
+})
+
+// ---------------------------------------------------------------- self, mine, the no-ops
+
+test('herdrHost self: the pane and tab from the environment and the space from HERDR_WORKSPACE_ID, or from the space option over it', () => {
+  assert.deepStrictEqual(herdrHost(HOST_ENV.herdr).self(), { pane: 'S1:p1', tab: 'S1:t1', space: 'S1' })
+  assert.deepStrictEqual(herdrHost(HOST_ENV.herdr, { space: 'W9' }).self(), { pane: 'S1:p1', tab: 'S1:t1', space: 'W9' })
+})
+
+test('herdrHost mine: a TUI marker in the session\'s workspace is mine; one in another workspace and a herdr-core marker in the same workspace are not', () => {
+  const t = herdrHost(HOST_ENV.herdr), me = t.self()
+  assert.equal(t.mine({ paneId: 'S1:p7' }, me), true)
+  assert.equal(t.mine({ paneId: 'W2:p7' }, me), false)
+  assert.equal(t.mine({ paneId: 'S1:p7', host: 'herdr-core' }, me), false)
+})
+
+test('hcHost mine: a herdr-core marker is mine whatever its pane id; a TUI marker (no host) is not', () => {
+  const c = hcHost(HOST_ENV.hc)
+  assert.equal(c.mine({ paneId: 'P7', host: 'herdr-core' }, { pane: 'P1' }), true)
+  assert.equal(c.mine({ paneId: 'P1' }, { pane: 'P1' }), false)
+})
+
+test('herdrHost cannotType is null; hcHost run and renamePane return undefined; hcHost relabelOwn writes the label and a newline to stdout', () => {
+  assert.equal(herdrHost(HOST_ENV.herdr).cannotType(), null)
+  const c = hcHost(HOST_ENV.hc)
+  assert.equal(c.run('P1', 'echo hi'), undefined)
+  assert.equal(c.renamePane('P1', 'lbl'), undefined)
+  const out = [], write = process.stdout.write
+  process.stdout.write = (s) => { out.push(String(s)); return true }
+  try { c.relabelOwn('P1', 'g · exit=4') } finally { process.stdout.write = write }
+  assert.deepStrictEqual(out, ['g · exit=4\n'])
+})
+
+// ---------------------------------------------------------------- typeText's byte limit, attachWrite replaced in process
+
+test('hcHost typeText: 1000 bytes go to attachWrite whole; 1001 ASCII bytes and 501 é (1002 bytes) throw nothingTyped naming the 1000-byte limit and shorter pieces, with no write', () => {
+  const c = hcHost(HOST_ENV.hc), writes = [], SEEN = { tee: '/nowhere/seen.log', size: 7 }
+  c.attachWrite = (terminal, text, seen) => { writes.push([terminal, text, seen]) }
+  const ok = 'a'.repeat(1000)
+  assert.equal(tried(() => c.typeText('P2', 't2', ok, SEEN)), undefined)
+  assert.deepStrictEqual(writes, [['t2', ok, SEEN]])
+  const refusal = (n) => ({ threw: `the text is ${n} bytes and herdr-core takes at most 1000 bytes in one \`type\`; send it in shorter pieces: type one, \`read\`, then type the next`, nothingTyped: true })
+  assert.deepStrictEqual(tried(() => c.typeText('P2', 't2', 'a'.repeat(1001), SEEN)), refusal(1001))
+  assert.deepStrictEqual(tried(() => c.typeText('P2', 't2', 'é'.repeat(501), SEEN)), refusal(1002))
+  assert.equal(writes.length, 1)
+})
+
+// ---------------------------------------------------------------- handoffPath, dropHandoff
+
+test('clause 1p: handoffPath gives agents a1 and a2 under one marker two files, each starting with the marker name and a dot', () => {
+  assert.notEqual(handoffPath('/s/dctr-explore-1.json', 'a1'), handoffPath('/s/dctr-explore-1.json', 'a2'))
+  assert.ok(handoffPath('/s/dctr-explore-1.json', 'a1').startsWith('/s/dctr-explore-1.json.'))
+  assert.equal(handoffPath('/s/dctr-explore-1.json', 'a:1'), '/s/dctr-explore-1.json.a_1.handoff')
+})
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-host-test-'))
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+test('dropHandoff: agent a1\'s hand-off file and its .partial are removed, agent a2\'s under the same marker stays, and no agent id removes nothing', () => {
+  const marker = path.join(tmp, 'dctr-explore-1.json')
+  const files = [handoffPath(marker, 'a1'), `${handoffPath(marker, 'a1')}.partial`, handoffPath(marker, 'a2')]
+  for (const f of files) fs.writeFileSync(f, 'x')
+  dropHandoff(marker, undefined)
+  assert.deepStrictEqual(files.map((f) => fs.existsSync(f)), [true, true, true])
+  dropHandoff(marker, 'a1')
+  assert.deepStrictEqual(files.map((f) => fs.existsSync(f)), [false, false, true])
+})
+
+// ---------------------------------------------------------------- gateAnswer over stubbed lookups
+
+/** A real host object with its two lookups replaced: each records what it was asked and answers `ans`, or throws. */
+const stubbed = (host, ans) => {
+  const asked = []
+  const look = (kind) => (id) => { asked.push([kind, id]); if (ans === 'throw') throw new Error('lookup failed'); return { exists: ans } }
+  return { host: { ...host, paneInfo: look('pane'), tabInfo: look('tab') }, asked }
+}
+const STUB_HOSTS = { herdr: [herdrHost(HOST_ENV.herdr), {}, { host: 'herdr-core' }], hc: [hcHost(HOST_ENV.hc), { host: 'herdr-core' }, {}] }
+
+test('STUB_HOSTS holds the herdr TUI and herdr-core, each with its own tag and the other\'s', () => {
+  assert.deepStrictEqual(rows(STUB_HOSTS).map(([h, [host, tag, foreign]]) => [h, host.name, tag, foreign]),
+    [['herdr', 'herdr', {}, { host: 'herdr-core' }], ['hc', 'herdr-core', { host: 'herdr-core' }, {}]])
+})
+
+test('gateAnswer, each host: a pane gate is found or not_found by paneInfo of its pane; a tab gate by tabInfo of its tab alone; a throwing lookup is failed; another host\'s gate is failed with no lookup', () => {
+  for (const [h, [host, tag, foreign]] of rows(STUB_HOSTS)) {
+    let s = stubbed(host, true)
+    assert.equal(gateAnswer(s.host, { paneId: 'P2', ...tag }), 'found', h)
+    assert.deepStrictEqual(s.asked, [['pane', 'P2']], h)
+    s = stubbed(host, false)
+    assert.equal(gateAnswer(s.host, { paneId: 'P404', ...tag }), 'not_found', h)
+    assert.deepStrictEqual(s.asked, [['pane', 'P404']], h)
+    s = stubbed(host, false)
+    assert.equal(gateAnswer(s.host, { tabId: 'T404', paneId: 'P2', ...tag }), 'not_found', h)
+    assert.deepStrictEqual(s.asked, [['tab', 'T404']], h)
+    s = stubbed(host, true)
+    assert.equal(gateAnswer(s.host, { tabId: 'T2', paneId: 'P404', ...tag }), 'found', h)
+    assert.deepStrictEqual(s.asked, [['tab', 'T2']], h)
+    s = stubbed(host, 'throw')
+    assert.equal(gateAnswer(s.host, { paneId: 'P2', ...tag }), 'failed', h)
+    assert.equal(gateAnswer(s.host, { tabId: 'T2', paneId: 'P2', ...tag }), 'failed', h)
+    s = stubbed(host, true)
+    assert.equal(gateAnswer(s.host, { paneId: 'P2', ...foreign }), 'failed', h)
+    assert.deepStrictEqual(s.asked, [], h)
+  }
+})
