@@ -3025,7 +3025,7 @@ walk('S12', S1_DONE, [
    *  selftest read it. */
   /** A walk's declared start rebuilt from WALK_FROM: its root fixture, or the walk it starts from rebuilt the same way
    *  with that walk's own step ops applied. */
-  const declaredStart = (w) => { const f = WALK_FROM[w]; return typeof f === 'number' ? WALKS[f].reduce(applyOps, declaredStart(f)) : { PROPOSED, START, ADOPT }[f] }
+  const declaredStart = (w) => { const f = WALK_FROM[w]; assert.ok(Object.hasOwn(WALK_FROM, w) && (typeof f === 'number' ? Array.isArray(WALKS[f]) : ['PROPOSED', 'START', 'ADOPT'].includes(f)), `walk ${w} has no declared start in WALK_FROM`); return typeof f === 'number' ? WALKS[f].reduce(applyOps, declaredStart(f)) : { PROPOSED, START, ADOPT }[f] }
   const stepProof = (st, next = st.next, before = st.before) => {
     const { step } = st
     const wantBefore = st.chain.reduce(applyOps, declaredStart(st.walk))
