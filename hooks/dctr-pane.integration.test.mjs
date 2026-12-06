@@ -1,7 +1,8 @@
 // node:test suite driving hooks/dctr-pane.mjs as the command it is, and the parts of its lock that need a real process.
 // The launcher runs with a tripwire `herdr` on PATH that records every call, answers `pane process-info` with a live
 // script(1) recorder (herdr's pane_not_found reply on stderr instead when DCTR_TEST_PROCINFO_GONE is set), fails `pane get` (with herdr's pane_not_found reply on stderr when DCTR_TEST_PANE_GONE is set)
-// and answers layout, split and tab create: type's and profile's refusals each calling herdr zero times, a valid write
+// and answers layout, split and tab create: type's refusals before its recorder lookup (the TYPE_REFUSALS rows) and
+// profile's refusal of a one-word description, each calling herdr zero times, a valid write
 // reaching send-text, a write refused when the recorder lookup answers the pane gone, enter, own and read, the unread window, open's refusal on a lookup that failed, the session id,
 // reopening a pane herdr reports gone, open from a Codex shell (CODEX_SESSION_ID with no CLAUDE_CODE_SESSION_ID), and
 // overflow to a tab with its sweeps. Then the lock's renewal across a slow herdr call, in a sandbox where
@@ -142,7 +143,7 @@ function run(args, env = {}) {
   return { code: r.status, err: String(r.stderr || ''), out: String(r.stdout || '') }
 }
 
-// ---------------------------------------------------------------- type and profile refuse, calling herdr zero times
+// ---------------------------------------------------------------- type refuses before its recorder lookup, and profile refuses, calling herdr zero times
 
 // [title, the state over goodState, the text typed, the env, the refusal]
 const TYPE_REFUSALS = [
@@ -185,11 +186,13 @@ test("type twice on owner user, over the same tee: no tee lock is left after the
   assert.equal(fs.readFileSync(tee, 'utf8'), 'banner\n')
 })
 
-test("profile 'linux' (one word), over the same tee: exit 1, is not one", () => {
+test("profile 'linux' (one word), over the same tee: exit 1, is not one, herdr called zero times", () => {
   writeState(goodState({ profile: 'linux' }))
+  const before = herdrCalls()
   const r = run(['profile', tee, 'linux'])
   assert.equal(r.code, 1, r.err)
   assert.match(r.err, /is not one/)
+  assert.equal(herdrCalls(), before)
 })
 
 // ---------------------------------------------------------------- known good reaches the device

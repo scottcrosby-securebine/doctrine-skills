@@ -5,7 +5,8 @@
 // publishNs, ownPidNs, statFields), the marker directories, every cell of openDecision, the marker writers and
 // liveSeatsPartial, and isPaneNotFound. The launcher run as a process, the tripwire herdr, the bwrap namespaces and the
 // fake host are in hooks/dctr-pane.integration.test.mjs. A title names the case its fixture belongs to and that
-// fixture's answer; arguments a title does not name are the test's own. A return a test asserts on is compared whole,
+// fixture's answer; arguments a title does not name are the test's own. A return of an export named above that a test
+// asserts on is compared whole (this file's own helpers, such as judgeCountingMoves, are not exports),
 // but one: interactivePanes under the TMPDIR this process started with is asserted only to be an array, as the old
 // clause did, since that directory's markers are not this file's to know. A directory export a test calls only to place
 // its fixture (seatsDir and panesDir, where they say where to plant markers) is an input to that test, not its subject,
