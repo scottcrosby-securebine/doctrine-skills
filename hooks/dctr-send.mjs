@@ -61,7 +61,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { herdr } from './dctr-state.mjs'
 import { autoCycleDir, paneClaimHeld, writeMarker, restoreFile, restored, stateDir, handoffLanded, appendRecordLine, sleepMs, takeRunLock, releaseRunLock, ownsRunLock } from './dctr-state.mjs'
-import { laneOf, parseLimits, parseWakeLines, runRole, runRoot, followKickoff, repoOf, sessionWarned, pauseCode, transcriptEntries, READY_STATUSES, RESUME_LINE, paneToken } from './dctr-lib.mjs'
+import { laneOf, parseLimits, parseWakeLines, runRole, runRoot } from './dctr-run.mjs'
+import { followKickoff } from './dctr-kickoff.mjs'
+import { repoOf, sessionWarned, pauseCode, READY_STATUSES, RESUME_LINE } from './dctr-pauses.mjs'
+import { transcriptEntries } from './dctr-typerstep.mjs'
+import { paneToken } from './dctr-naming.mjs'
 
 const WAKE_GIVE_UP_MS = 10000
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
