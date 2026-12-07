@@ -15,10 +15,10 @@
 //
 // Each shim answers every `pane get` past the READ_BOUND-th, and the Codex shim every `pane read` from then on, as a
 // failed read does: exit 1 with an error on stderr. Each shim also writes the stop file in the session's repo at that
-// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane each poll pauses
-// and exits by itself, on either host, inside its child timeout. A typer that loops without reading the pane (a record
-// no longer active, a pause since the claim) never reaches the bound, and its child timeout throws before any assertion.
-// READ_BOUND sits well above the most pane gets any case makes.
+// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane pauses and exits
+// by itself once it reaches the bound. A typer that has not reached it when its child timeout fires, whether it loops
+// without reading the pane (a record no longer active, a pause since the claim) or reads it too slowly, throws there
+// before any assertion. READ_BOUND sits well above the most pane gets any case makes.
 //
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
@@ -27,17 +27,18 @@
 // clauses 3a5, 3a6, 3b, 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The bad-launch fixture test,
 // those for clauses 3w4, 3w5, 3w6 and 3e, and the Codex clause 3i and 3j tests read module constants and files this
 // file writes as it loads, and run nothing. Each typer child runs under a 60 s spawnSync timeout, the long claim case
-// under 300 s and the times-not-json case under 200 s, each long enough for READ_BOUND polls at its own poll with a
-// poll's time again for the shim's spawns; each gate
-// child runs under 20 s, the gate the Codex shim spawns under 10 s, and each git call under 30 s.
+// under 300 s and the times-not-json case under 200 s; each gate child runs under 20 s, the gate the Codex shim spawns
+// under 10 s, and each git call under 30 s.
 //
 // The typer and the prompt gate exit 0 on every path they own, so a typer or gate child, the gate the Codex shim runs
 // included, that exits any other way (another status, a signal, a timeout, a failed spawn) throws before any assertion
 // of its test. So does a typer run in which a herdr shim failed on its own: a shim that cannot read its state or write
 // its log records the error beside its state, and a failed herdr call the typer logged that the shim did not fail on
-// purpose throws too. A git call that fails throws. A file a test reads throws when it is missing or does not parse,
-// except the gated marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the
-// typer's hook.log, which a typer that logged nothing never wrote and which then holds no failed call.
+// purpose throws too. A git call that fails throws. A file a test reads throws when it is missing, except the gated
+// marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the typer's hook.log,
+// which a typer that logged nothing never wrote and which then holds no failed call. A JSON file, a shim log, and a
+// transcript a test reads as entries throw when a line does not parse. Records are read as text,
+// and the transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
 // writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
 // each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and
@@ -61,7 +62,8 @@ import { CODEX_HOOKS } from './dctr-codexinstall.mjs'
 import * as F from './dctr-codex.fixtures.mjs'
 import { CODEX_RESUME_LINE } from './dctr-codexhost.mjs'
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-typer-int-'))
+// Absolute even under a relative TMPDIR, since the typer and this file must name one claim file by one path.
+const tmp = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'dctr-typer-int-'))
 process.env.TMPDIR = tmp
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }))
 const home = path.join(tmp, 'home'), xdg = path.join(home, '.config'); fs.mkdirSync(xdg, { recursive: true })
@@ -164,9 +166,8 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 const jl = (...es) => es.map((e) => JSON.stringify(e) + '\n').join('')
 const env = baseEnv(bin)
 
-// Pane gets each shim answers before it answers as a failed read: well above the most any case makes, and low enough
-// that a typer stuck polling at T that reads the pane each poll reaches it, on Codex too at two shim spawns a poll,
-// inside its child timeout.
+// Pane gets each shim answers before it answers as a failed read: well above the most any case makes. A typer that has
+// not reached it when its child timeout fires throws there.
 const READ_BOUND = 100
 const CHILD_MS = 60000
 
@@ -343,7 +344,7 @@ const BAD_LAUNCHES = [
   ['an argument that is not JSON', null, () => '{"pane": '],
 ]
 const badLaunches = once(() => rows(BAD_LAUNCHES).map(([what, field, launch], i) => ({ what, field, launch, c: typerCase(`bad-launch-${i}`, {}, { launch })() })))
-// Polls at TYPER_TIMES' 1 s, so its timeout leaves room for READ_BOUND of them, each with a poll's time again for the shim.
+// Polls at TYPER_TIMES' 1 s, so its timeout is twice READ_BOUND of those polls.
 const badTimes = typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' }, timeout: 2 * READ_BOUND * TYPER_TIMES.poll })
 const laneBusy = typerCase('foreign-idle-then-working', { status: 'working' }, { pre: (f) => fs.appendFileSync(f.record, '- auto-cycle paused: session idle, waiting for you [session s-lane]\n') })
 // A restore file at the /clear, herdr naming the old session at every read.
@@ -977,9 +978,9 @@ test('fixture: the stop-file-off and stop-file-exited projects hold the stop fil
 
 // clause 3c3
 test('fixture: the takeover transcript holds /clear\'s entries, then a user prompt and a reply; the clear-only one\'s non-meta user entries are /clear\'s command and the resume command; the unreadable one does not exist', () => {
-  const t = fs.readFileSync(takeover().newTranscript, 'utf8')
-  assert.equal(t.trim().split('\n').slice(0, 5).map((l) => JSON.parse(l).type).join(','), 'user,user,system,user,assistant', t)
-  const users = fs.readFileSync(clearOnly().newTranscript, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'user' && !e.isMeta).map((e) => e.message.content)
+  const t = entriesAfter(takeover().newTranscript, 0)
+  assert.equal(t.slice(0, 5).map((e) => e.type).join(','), 'user,user,system,user,assistant', JSON.stringify(t))
+  const users = entriesAfter(clearOnly().newTranscript, 0).filter((e) => e.type === 'user' && !e.isMeta).map((e) => e.message.content)
   assert.equal(users.length, 2, JSON.stringify(users))
   assert.ok(users[0].startsWith('<command-name>/clear</command-name>'), JSON.stringify(users))
   assert.equal(users[1], '<command-message>doctrine:doctrine-resume</command-message>\n<command-name>/doctrine:doctrine-resume</command-name>\n<command-args>(typed by doctrine auto-cycle, not a ruling)</command-args>')
@@ -1047,7 +1048,7 @@ test('fixture: the late-session shim answered the old session on exactly three r
   const clearIdx = firstClear(c)
   assert.equal(c.calls.filter((x, i) => i > clearIdx && x.session === c.session).length, 3, 'shim fixtures wrong')
   assert.equal(fs.readFileSync(silent().newTranscript, 'utf8'), '', 'shim fixtures wrong')
-  assert.ok(fs.readFileSync(normal().newTranscript, 'utf8').includes('"assistant"'), 'shim fixtures wrong')
+  assert.ok(entriesAfter(normal().newTranscript, 0).some((e) => e.type === 'assistant'), 'shim fixtures wrong')
 })
 
 // clause 3x
