@@ -35,8 +35,11 @@ const rows = (t) => list(Object.entries(t))
 
 const hook = path.join(import.meta.dirname, 'dctr-roundguard.mjs')
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-roundguard-')))   // macOS: os.tmpdir() is under the /var link
-after(() => fs.rmSync(tmp, { recursive: true, force: true }))   // registered before the next dir, so a failure there still removes this one
-const durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+// A record dir outside every tmp dir. If it cannot be made the file fails as it loads, before after() can run, so
+// the first dir is removed here.
+let durable
+try { durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-')) } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e }
 after(() => fs.rmSync(durable, { recursive: true, force: true }))
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
@@ -437,7 +440,9 @@ test('3s: without the guard: under the pipe preload a 200,000-byte write followe
 test('3n: every key of C and D, and every BASH entry, was obtained by a proof above through prove()', () => {
   // One assertion over every name, first, so a failure names each unproved key of C, D and BASH at once, an emptied
   // table included; the emptiness checks after.
-  assert.deepStrictEqual([...unproved({ C, D }, proved), ...BASH.filter((k) => !proved.has(k))], [])
+  // C and D read both from the registry and as defined, so a key added to either is named.
+  const names = [...unproved({ C: TABLES.C, D: TABLES.D }, proved), ...unproved({ C, D }, proved), ...BASH.filter((k) => !proved.has(k))]
+  assert.deepStrictEqual([...new Set(names)], [])
   for (const [t, tab] of rows({ C, D })) list(Object.keys(tab), t)
   list(BASH)
 })
