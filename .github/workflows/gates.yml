@@ -270,10 +270,16 @@ jobs:
         # Notification and StopFailure events, the tree hash, and zero herdr calls in a contained session.
         run: node hooks/dctr-cycle.selftest.mjs
 
-      - name: auto-cycle typer tamper test
-        # Drives hooks/dctr-typer.mjs with a herdr shim that plays the pane: the /clear and resume sends per
-        # case, the claim, focus, the restore file, the first-turn confirm, and zero herdr calls when contained.
-        run: node hooks/dctr-typer.selftest.mjs
+      - name: auto-cycle typer tests
+        # node --test over hooks/dctr-typer.mjs: in process, the decisions it imports (typerStep and the
+        # transcript readers in dctr-typerstep.mjs, pausedSinceClaim, autoCycleActive, stopFileRepo and pauseReason
+        # in dctr-pauses.mjs, composerIdle and codexAborted in dctr-codexhost.mjs) and the prompt gate's decision
+        # (promptGate) the resume line passes through; then the typer run with a herdr shim that plays the pane, on
+        # Claude Code and on Codex: the /clear and resume sends per case, the claim, focus, the restore file, the
+        # first-turn confirm, and zero herdr calls when contained; the prompt gate run as hooks.json registers it;
+        # and fixture proofs that read a built fixture without the typer, or what a shim did in a run. Needs node
+        # and git (the Codex cases are git repos).
+        run: node --test hooks/dctr-typer.test.mjs hooks/dctr-typer.integration.test.mjs
 
       - name: lane worktree command tamper test
         # Drives hooks/dctr-lane.mjs end to end over git fixture repos with a logging herdr shim on PATH: create,
