@@ -71,18 +71,12 @@ jobs:
         # Exit 2 means the sidecar did not load and no clause ran.
         run: node tools/brief-registry.mjs --selftest
 
-      - name: herdr seat hook tamper test
-        # Every decision in the modules hooks/dctr-lib.mjs re-exports is pure, so this needs no herdr server, no codex
-        # plugin and no Claude Code. What it cannot cover is the live path: the first real run
-        # found a defect nineteen passing clauses did not, and clause 1m exists because of it.
-        run: node hooks/dctr-seat.selftest.mjs
-
-      - name: contained-posture containment tamper test
-        # The behavioral guarantee the pure test cannot reach: the seat hook, run as hooks.json registers it,
-        # calls herdr, hc and herdr-app zero times in the herdr TUI, in herdr-core and contained, and a contained
-        # agent (DCTR_VIEW_REQUEST_DIR set) writes no marker and no view request.
-        # Proves the negative with tripwires on PATH. Needs only node.
-        run: node hooks/dctr-seat.contained.selftest.mjs
+      - name: seat hook tests
+        # node --test over hooks/dctr-seat.mjs: in process, the decisions it calls; then the hook spawned with a tripwire or
+        # fake herdr first on PATH: the markers and the destructive SubagentStop and SessionEnd paths, the hook as
+        # hooks.json registers it calling herdr, hc and herdr-app zero times in the herdr TUI, in herdr-core and contained,
+        # and the markers, gate session and /clear sweep on Codex payloads. Needs node, sh and bash.
+        run: node --test hooks/dctr-seat.test.mjs hooks/dctr-seat.integration.test.mjs
 
       - name: gate launcher tests
         # node --test over hooks/dctr-gate.mjs: the decisions it calls, in process; then the launcher spawned on its
@@ -98,12 +92,6 @@ jobs:
         # refusal each calling herdr zero times), the lock's renewal, and one table over a fake of both hosts in the herdr TUI
         # and in herdr-core, whose herdr-core half types and presses Enter through python3. Needs node, sh, bash and python3.
         run: node --test hooks/dctr-pane.test.mjs hooks/dctr-pane.integration.test.mjs
-
-      - name: seat hook teardown tamper test
-        # The destructive paths: SubagentStop and SessionEnd. A close that failed keeps its record,
-        # one unreadable marker does not abandon the readable seats, and a healthy teardown still
-        # removes everything. Drives the hook with a tripwire herdr; needs only node and bash.
-        run: node hooks/dctr-seat.teardown.selftest.mjs
 
       - name: host seam tests, herdr TUI and herdr-core
         # node --test over hooks/dctr-host.mjs: the exports and host methods that call no CLI, and gateAnswer on stub
@@ -319,10 +307,6 @@ jobs:
         # Restore, gauge, auto-cycle, typer and watcher driven end to end on Codex payloads and rollouts, with a
         # logging herdr shim on PATH.
         run: node hooks/dctr-codex.hooks.selftest.mjs
-
-      - name: Codex seat markers tamper test
-        # The seat hook, gate session and /clear sweep on Codex payloads, with a tripwire herdr.
-        run: node hooks/dctr-seat.codex.selftest.mjs
 
       - name: Codex install tamper test
         # dctr-codex.mjs install on scratch Codex homes: entries, trust hashes, network access, foreign entries
