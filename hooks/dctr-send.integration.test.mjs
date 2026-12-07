@@ -167,7 +167,7 @@ function sender(fx, args, { env = {}, cwd = fx.own } = {}) {
     c.on('error', reject)
     c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
     const kill = setTimeout(() => { killed = true; c.kill('SIGKILL') }, 30000)
-    // killed only when the watchdog's timer fired before close and close reports SIGKILL; a child that exited first is not killed.
+    // killed only when the watchdog's timer fired before close and close reports SIGKILL.
     c.on('close', (code, signal) => {
       clearTimeout(kill)
       resolve({ code, killed: killed && signal === 'SIGKILL', out: out.trim(), err: err.trim(), pid: c.pid, took: Date.now() - t0, end: Date.now() })
