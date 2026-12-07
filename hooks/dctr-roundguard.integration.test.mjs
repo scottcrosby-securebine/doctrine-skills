@@ -40,8 +40,9 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-roundgua
 let durable
 process.on('exit', () => { for (const d of [tmp, durable]) if (d) fs.rmSync(d, { recursive: true, force: true }) })
 durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
-// A ':' in the temp dir would split PATH at the stub dirs put first on it, so the stubs might never run: refuse instead.
-if (tmp.includes(':')) throw new Error(`the temp dir ${tmp} holds a ':', which would split PATH`)
+// A ':' in the temp dir would split PATH at the stub dirs put first on it, and a space, quote, $, backtick or backslash
+// in either dir would be split or expanded by the fixture commands that write these paths unquoted: refuse instead.
+for (const d of [tmp, durable]) if (/[:\s'"$`\\]/.test(d)) throw new Error(`the dir ${d} holds a character the PATH or the fixture commands would split or expand`)
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > '${tripwire.replaceAll("'", "'\\''")}'\nexit 0\n`)
@@ -68,6 +69,13 @@ const { rec, recTmp } = D
 fs.writeFileSync(rec, '# r\n- gate: ~/gates/g.out exit=0\n')
 fs.writeFileSync(recTmp, `# r\n- gate: ${scratchTmp}/scratchpad/gate.out exit=0\n`)
 const IN = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: scratchTmp, HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1', HERDR_PANE_ID: 'p1' }
+// The tripwire must be the herdr a child finds and must leave its marker when run (a noexec temp dir would let a later
+// herdr run unseen): run it once through PATH, then clear the marker, and refuse the file if it did not.
+{
+  const t = spawnSync('herdr', [], { env: IN })
+  if (t.error || t.status !== 0 || !fs.existsSync(tripwire)) throw new Error(`the tripwire herdr in ${bin} did not run first on PATH`)
+  fs.rmSync(tripwire)
+}
 delete IN.DCTR_VIEW_REQUEST_DIR
 // A preload that writes to stdout as macOS does to a pipe: past 64 KB the rest goes out asynchronously, so a process
 // that exits before the write's callback loses it. On Linux a pipe write is synchronous and never cut short.
@@ -377,6 +385,8 @@ test('3m: without the guard, under real bash with a stub node: each twin with th
   const sh = (cmd, cwd) => {
     fs.mkdirSync(cwd, { recursive: true })
     const r = spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${stub}:${process.env.PATH}` } })
+    // A bash that never started or was killed is thrown, never read as a fixture outcome.
+    if (r.error || r.signal) throw r.error ?? new Error(`bash was killed by ${r.signal}: ${cmd}`)
     return { out: r.stdout, code: r.status }
   }
   const box = path.join(durable, 'bash'), recB = path.join(box, 'r.md')
@@ -435,7 +445,7 @@ test('3m: without the guard, under real bash with a stub node: each twin with th
 test('3s: without the guard: under the pipe preload a 200,000-byte write followed at once by exit is cut short, and one that exits in its callback is whole', () => {
   // The pipe preload emulates what it claims: past 64 KB, a write followed at once by exit is cut short and one that
   // exits in its callback is whole, on any host.
-  const piped = (code) => spawnSync('node', ['--import', pathToFileURL(asyncPipe).href, '-e', code], { encoding: 'utf8' }).stdout.length
+  const piped = (code) => { const r = spawnSync('node', ['--import', pathToFileURL(asyncPipe).href, '-e', code], { encoding: 'utf8' }); if (r.error || r.signal || r.status !== 0) throw r.error ?? new Error(`the piped child ended with ${r.signal ?? r.status}`); return r.stdout.length }
   const p = { exitAtOnce: piped("process.stdout.write('x'.repeat(200000)); process.exit(0)"), exitInCallback: piped("process.stdout.write('x'.repeat(200000), () => process.exit(0))") }
   assert.ok(p.exitAtOnce < 200000, JSON.stringify(p))
   assert.equal(p.exitInCallback, 200000)
