@@ -7,8 +7,6 @@
 // no file is written; the one file read is the hub's SKILL.md. Every module-scope table, emptied, trips a test. Titles
 // name the cases each test runs and the outcome it asserts.
 
-// A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
-delete process.env.HC_TERMINAL_ID
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -24,10 +22,10 @@ const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert
 
 // Copied verbatim from hooks/dctr-gauge.selftest.mjs and built in its order, so each timestamp is the one its old clause read.
 let seq = 0
-const entry = (used, { uuid = `u${++seq}`, side = false, apiError = false, msgId = 'msg_1' } = {}) => JSON.stringify({
+const entry = (used, { uuid = `u${++seq}`, side = false, apiError = false } = {}) => JSON.stringify({
   parentUuid: null, isSidechain: side, type: 'assistant', uuid, timestamp: `2026-09-23T12:00:${String(seq % 60).padStart(2, '0')}.000Z`,
   ...(apiError ? { isApiErrorMessage: true } : {}),
-  message: { id: msgId, role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
+  message: { id: 'msg_1', role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
 })
 const user = () => JSON.stringify({ type: 'user', uuid: `u${++seq}`, isSidechain: false, message: { role: 'user', content: 'x' } })
 const lines = (...ls) => ls.join('\n') + '\n'

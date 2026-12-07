@@ -42,13 +42,13 @@ const rows = (t) => { assert.ok(t.length > 0, 'the table is empty'); return t }
 // ---------------------------------------------------------------- transcript fixtures, in the probed shape
 
 let seq = 0
-const entry = (used, { uuid = `u${++seq}`, side = false, apiError = false, msgId = 'msg_1' } = {}) => JSON.stringify({
-  parentUuid: null, isSidechain: side, type: 'assistant', uuid, timestamp: `2026-09-23T12:00:${String(seq % 60).padStart(2, '0')}.000Z`,
-  ...(apiError ? { isApiErrorMessage: true } : {}),
-  message: { id: msgId, role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
+const entry = (used, { uuid = `u${++seq}` } = {}) => JSON.stringify({
+  parentUuid: null, isSidechain: false, type: 'assistant', uuid, timestamp: `2026-09-23T12:00:${String(seq % 60).padStart(2, '0')}.000Z`,
+  message: { id: 'msg_1', role: 'assistant', usage: { input_tokens: used === 0 ? 0 : 2, cache_creation_input_tokens: used === 0 ? 0 : 1000, cache_read_input_tokens: used === 0 ? 0 : used - 1002, output_tokens: 10 } },
 })
 const user = () => JSON.stringify({ type: 'user', uuid: `u${++seq}`, isSidechain: false, message: { role: 'user', content: 'x' } })
-const lines = (...ls) => ls.join('\n') + '\n'
+// The lines given, nested arrays flattened, each ending in a newline.
+const lines = (...ls) => ls.flat(Infinity).join('\n') + '\n'
 const W = 200000
 
 // ---------------------------------------------------------------- Claude Code fixture trees and the run
@@ -69,12 +69,14 @@ function fixture(name, { state = 'Open', cycle = ['- auto-cycle: on cap 10 tier 
 const bridge = (sessionId, window = W, other = null) => write(bridgeFile(sessionId), JSON.stringify({ session_id: other || sessionId, window, used: null, pct: null, t: Date.now() }))
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
 delete env.CLAUDE_PROJECT_DIR
-const run = (f, sessionId, more = {}) => {
-  const r = sp(process.execPath, [hook], { input: JSON.stringify(P({ session_id: sessionId, transcript_path: f.transcript, cwd: f.proj, ...more })), env, encoding: 'utf8' })
+// One gauge batch: the payload on stdin under hookEnv, through sp, its stdout parsed where it is JSON.
+const fire = (payload, hookEnv) => {
+  const r = sp(process.execPath, [hook], { input: JSON.stringify(payload), env: hookEnv, encoding: 'utf8' })
   let j = null
   try { j = r.stdout ? JSON.parse(r.stdout) : null } catch { /* the test's assertion on j reports it */ }
   return { code: r.status, out: r.stdout, err: r.stderr, ctx: j?.hookSpecificOutput?.additionalContext || '', j }
 }
+const run = (f, sessionId, more = {}) => fire(P({ session_id: sessionId, transcript_path: f.transcript, cwd: f.proj, ...more }), env)
 const warnedLines = (f) => fs.readFileSync(f.recordAbs, 'utf8').split('\n').filter((l) => /^- auto-cycle: warned /.test(l))
 const latchOf = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(sid), 'gauge.json'), 'utf8')) } catch { return null } }
 const isWarning = (r) => r.ctx.includes('auto-cycle: ready')
@@ -442,7 +444,6 @@ test('2s2: huge-tail, a 2200 KB tool result after the 130000 entry before-huge: 
 const decoy = path.join(tmp, 'decoy'); fs.mkdirSync(decoy)
 const cEnv = { ...env, HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_PROJECT_DIR: decoy, CLAUDE_CONFIG_DIR: path.join(tmp, 'config') }
 for (const k of ['HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete cEnv[k]
-const jl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
 /** A project whose memory file names a handoff naming the record, as the Codex suite builds it; `lines` follow the on
  *  line. A `.git` directory marks the project as its repo (the suite's `git init`; the gauge reads only its presence). */
 function project(name, { on = '- auto-cycle: on cap 10 tier 10000', lines = [], state = 'Open' } = {}) {
@@ -454,14 +455,9 @@ function project(name, { on = '- auto-cycle: on cap 10 tier 10000', lines = [], 
   write(path.join(proj, 'docs/handoffs/h.md'), 'supersedes: none\nphase: `e10-fixture`, state: Open\nrecord: `.doctrine/records/r.md`\nwrapper: doctrine-code\n\n# Handoff\n')
   return { name, dir, proj, record }
 }
-const rollout = (f, id, ls) => { const p = path.join(f.dir, 'sessions', `rollout-2026-09-28T18-52-46-${id}.jsonl`); write(p, ls.length ? jl(ls) : ''); return p }
+const rollout = (f, id, ls) => { const p = path.join(f.dir, 'sessions', `rollout-2026-09-28T18-52-46-${id}.jsonl`); write(p, ls.length ? lines(ls) : ''); return p }
 const as = (base, f, id, transcript, more = {}) => ({ ...base, session_id: id, transcript_path: transcript, cwd: f.proj, ...more })
-const gauge = (payload, extra = {}) => {
-  const r = sp(process.execPath, [hook], { input: JSON.stringify(payload), env: { ...cEnv, ...extra }, encoding: 'utf8' })
-  let j = null
-  try { j = r.stdout ? JSON.parse(r.stdout) : null } catch { /* the test's assertion on j reports it */ }
-  return { code: r.status, out: r.stdout, err: r.stderr, j }
-}
+const gauge = (payload, extra = {}) => fire(payload, { ...cEnv, ...extra })
 const recLines = (f, re) => fs.readFileSync(f.record, 'utf8').split('\n').filter((l) => re.test(l))
 
 // The tier sits above the floor (the first reading 17503 plus 65000), so a crossing needs a later, larger reading:
@@ -476,10 +472,10 @@ let g2, g3
 
 test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below the tier; the next PostToolUse warns as PostToolUse additionalContext with 95000 tokens of a 258400-token window, appends - auto-cycle: warned g1 90000, latch first reading 17503 at 2026-09-28T18:53:17.141Z', () => {
   const g0 = post('g1')
-  fs.appendFileSync(gT, jl(up95))
+  fs.appendFileSync(gT, lines(up95))
   const g1 = post('g1'), l1c = latchOf('g1')
   g2 = post('g1')
-  fs.appendFileSync(gT, jl(up99))
+  fs.appendFileSync(gT, lines(up99))
   g3 = post('g1')
   assert.equal(g0.code, 0, g0.err)
   assert.equal(g0.out, '')
@@ -504,7 +500,7 @@ test('codex 1b2: gauge, a second PostToolUse after the same token_count stands d
 test('codex 1b3: gauge, session g2 on TUI_TURN then up95 warns once more, with its own line - auto-cycle: warned g2 90000', () => {
   const g2T = rollout(gg, 'g2', F.TUI_TURN)
   post('g2', g2T)
-  fs.appendFileSync(g2T, jl(up95))
+  fs.appendFileSync(g2T, lines(up95))
   const g4 = post('g2', g2T)
   assert.ok(g4.j?.hookSpecificOutput?.additionalContext.includes('auto-cycle: ready'), g4.out)
   assert.equal(warned().length, 2)
@@ -555,7 +551,7 @@ let isoG
 test('codex 1b8: gauge-iso, tier 100000, beside another session\'s newer rollout at 230000: reads only its own rollout, silent, latch first reading 17503, no warned line', () => {
   isoG = project('gauge-iso', { on: '- auto-cycle: on cap 10 tier 100000' })
   const isoT = rollout(isoG, 'i1', F.TUI_TURN)
-  write(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), jl(F.TUI_TURN.map((l) => l.replace('"input_tokens":17503', '"input_tokens":230000'))))
+  write(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), lines(F.TUI_TURN.map((l) => l.replace('"input_tokens":17503', '"input_tokens":230000'))))
   const iso = gauge(as(F.POST_MAIN, isoG, 'i1', isoT))
   assert.equal(iso.code, 0, iso.err)
   assert.equal(iso.out, '')
