@@ -30,15 +30,22 @@ process.env.TMPDIR = tmp
 
 const hook = path.join(import.meta.dirname, 'dctr-gauge.mjs')
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
-const tripwire = path.join(tmp, 'herdr-was-called')
-// The marker path reaches the shim through DCTR_TRIPWIRE in the children's env, never as shell source; unset, it fails.
+// The shim writes its marker beside itself, the path taken from its own $0 with no command and no environment, so a
+// caller that filters the env still fires it; the path is never shell source.
+const SHIM = '#!/bin/sh\n: > "${0%/*}/herdr-was-called"\nexit 0\n'
 const herdrShim = path.join(bin, 'herdr')
-fs.writeFileSync(herdrShim, '#!/bin/sh\n: > "${DCTR_TRIPWIRE:?}"\nexit 0\n')
-fs.chmodSync(path.join(bin, 'herdr'), 0o755)
+const tripwire = path.join(bin, 'herdr-was-called')
+fs.writeFileSync(herdrShim, SHIM)
+fs.chmodSync(herdrShim, 0o755)
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
-// spawnSync under LIMIT; a timeout or a failed spawn throws, so it is never read as an assertion's failure.
-const sp = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { ...opts, ...LIMIT }); if (r.error) throw r.error; return r }
+// spawnSync under LIMIT; a timeout, a failed spawn or a child killed by a signal throws, so none is read as an assertion's failure.
+const sp = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { ...opts, ...LIMIT })
+  if (r.error) throw r.error
+  if (r.signal) throw new Error(`${cmd} was killed by ${r.signal}`)
+  return r
+}
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { assert.ok(t.length > 0, 'the table is empty'); return t }
 
@@ -70,7 +77,7 @@ function fixture(name, { state = 'Open', cycle = ['- auto-cycle: on cap 10 tier 
   return { proj, recordAbs, transcript: path.join(proj, 't.jsonl') }
 }
 const bridge = (sessionId, window = W, other = null) => write(bridgeFile(sessionId), JSON.stringify({ session_id: other || sessionId, window, used: null, pct: null, t: Date.now() }))
-const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, DCTR_TRIPWIRE: tripwire }
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
 delete env.CLAUDE_PROJECT_DIR
 // One gauge batch: the payload on stdin under hookEnv, through sp, its stdout parsed where it is JSON.
 const fire = (payload, hookEnv) => {
@@ -124,7 +131,7 @@ test('2b: main, a reading of 130000 past tier 120000: one PostToolBatch object c
   })
 })
 
-test('2c: main, a second reading of 140000 in sess-1: no second warning, the record\'s warned lines still the one line - auto-cycle: warned sess-1 120000, the latch warned', () => {
+test('2c: main, the third batch in sess-1, a reading of 140000 (the second past the tier): no second warning, the record\'s warned lines still the one line - auto-cycle: warned sess-1 120000, the latch warned', () => {
   fs.appendFileSync(main.transcript, lines(user(), entry(140000)))
   m3 = run(main, 'sess-1')
   assert.equal(m3.code, 0, m3.err)
@@ -242,7 +249,7 @@ test('2i2: stop-session (the stop file in the session\'s repo) and stop-record (
 
 // E8-D10: three unknown readings in a row, end to end.
 const unk = fixture('unknown')
-test('2j: unknown, no transcript, three batches: an unknown fact twice with no warning and no 0 tokens, then the warning naming the 200000 window in context and systemMessage, its output whole (gaugeContext for used null, window 200000, tier 120000, tierText unknown, the fact reading 3 in a row; systemMessage auto-cycle warning at unknown tokens of a 200000-token window, tier unknown, with that fact), and the line - auto-cycle: warned sess-u unknown', () => {
+test('2j: unknown, no transcript, three batches: the first states an unknown fact with no warning and no 0 tokens, the second gives no warning, the third is the warning naming the 200000 window in context and systemMessage, its output whole (gaugeContext for used null, window 200000, tier 120000, tierText unknown, the fact reading 3 in a row; systemMessage auto-cycle warning at unknown tokens of a 200000-token window, tier unknown, with that fact), and the line - auto-cycle: warned sess-u unknown', () => {
   bridge('sess-u')
   const k = [run(unk, 'sess-u'), run(unk, 'sess-u'), run(unk, 'sess-u')]
   assert.ok(!isWarning(k[0]), k[0].out)
@@ -697,12 +704,12 @@ test('codex 3c, 3d: without the gauge, TUI_TURN carries input_tokens 17503 and i
   assert.ok(fs.readFileSync(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), 'utf8').includes('"input_tokens":230000'))
 })
 
-test('3w: without the gauge, the herdr found first on the children\'s PATH is the shim, and run with DCTR_TRIPWIRE naming tmp/probe-$HOME (a literal $) it exits 0 and writes that file; with DCTR_TRIPWIRE unset it exits non-zero', () => {
-  const probe = path.join(tmp, 'probe-$HOME')
-  const r = sp('herdr', [], { env: { ...env, DCTR_TRIPWIRE: probe }, encoding: 'utf8' })
-  assert.equal(r.status, 0, r.stderr)
-  assert.ok(fs.existsSync(probe))
+test('3w: without the gauge, the herdr found first on the children\'s PATH is the shim, and the shim\'s bytes copied into tmp/shim-$HOME (a literal $) and run with an empty env exit with status 0 and write herdr-was-called beside the copy', () => {
   assert.equal(sp('sh', ['-c', 'command -v herdr'], { env, encoding: 'utf8' }).stdout.trim(), herdrShim)
-  const unset = { ...env }; delete unset.DCTR_TRIPWIRE
-  assert.notEqual(sp('herdr', [], { env: unset, encoding: 'utf8' }).status, 0)
+  const dir = path.join(tmp, 'shim-$HOME'), copy = path.join(dir, 'herdr')
+  write(copy, fs.readFileSync(herdrShim, 'utf8')); fs.chmodSync(copy, 0o755)
+  assert.equal(fs.readFileSync(copy, 'utf8'), SHIM)
+  const r = sp(copy, [], { env: {}, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(fs.existsSync(path.join(dir, 'herdr-was-called')))
 })
