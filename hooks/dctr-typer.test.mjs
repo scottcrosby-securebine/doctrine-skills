@@ -14,8 +14,8 @@
 // no resume sent, no first turn, nothing waited, timings T, and host undefined, composer null and gated null, as on
 // Claude Code, whose launch carries no host and whose typer reads no pane text and no gated marker. typedNew and
 // aborted take what the typer passes for the stage and restore file unless a test sets them: past the /clear with a
-// restore file the new transcript is read, so typedNew is false, and aborted, in the confirm stage, is false on Codex
-// and undefined on Claude Code (only the Codex reader adds it); otherwise both are null. A title names each fact its
+// restore file the new transcript is read, so typedNew is false, and aborted, in the confirm stage with typedNew not
+// null, is false on Codex and undefined on Claude Code (only the Codex reader adds it); otherwise both are null. A title names each fact its
 // test sets apart from BASE and the answer it asserts for that observation; a fact it does not name is BASE's. A fact a
 // test sets is not always one the loop can produce beside the others: some rows set a combination the loop does not
 // reach, to pin which check comes first. Among them: a failed pane reading on a record no longer active (the loop

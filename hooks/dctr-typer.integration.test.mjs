@@ -5,9 +5,9 @@
 // transcript whose folder does not exist). The shim never reaches a
 // herdr server. Every typer case runs at the fixture timings T, a 20 ms poll, except the long claim case, which runs at
 // CLAIM_TIMES, and the times-not-json case, whose DCTR_TYPER_TIMES does not parse, so it runs at TYPER_TIMES. Then the
-// prompt gate, hooks/dctr-promptgate.mjs, spawned as hooks.json registers it (the payload on stdin, HERDR_PANE_ID and
-// TMPDIR in its environment), on both hosts' captured UserPromptSubmit payloads, and its registration read from
-// hooks/hooks.json and the Codex install. Then the typer launched as on Codex (host codex), copied from the typer cases
+// prompt gate, hooks/dctr-promptgate.mjs, spawned as hooks.json registers it (the payload on stdin, TMPDIR in its
+// environment, and HERDR_PANE_ID where the case gives it a pane), on both hosts' captured UserPromptSubmit payloads,
+// and its registration read from hooks/hooks.json and the Codex install. Then the typer launched as on Codex (host codex), copied from the typer cases
 // of dctr-codex.hooks.selftest.mjs: each case a git repo of its own, the old session's rollout the real capture
 // TUI_TURN, the timings CT (T's values), and a second shim playing a codex-cli 0.160.0 pane from the PANE_0160_*
 // captures, which runs the real prompt gate on every line the typer sends but the /clear. Titles starting "Codex," are
@@ -764,7 +764,7 @@ test('the record removed on the second read while the pane stays focused: nothin
 
 // ---------------------------------------------------------------- the prompt gate end to end
 
-// The gate script run as each host runs it: the payload on stdin, HERDR_PANE_ID and TMPDIR in its environment. A block
+// The gate script run as each host runs it: the payload on stdin, TMPDIR and, given a pane, HERDR_PANE_ID. A block
 // is stdout {"decision":"block","reason":...} and exit 0, the form both hosts honour (probe-ups U1, U4).
 const gateScript = path.join(import.meta.dirname, 'dctr-promptgate.mjs')
 // herdr-core, measured 2026-11-21: a core first started from a herdr TUI pane hands that pane's HERDR_* to every terminal it runs.
