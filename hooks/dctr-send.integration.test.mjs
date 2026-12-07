@@ -894,7 +894,7 @@ test('clause 2y3: a marker the typing shim writes after this send listed its mar
 
 const L = (i) => `2026-11-09T04:00:0${i}.000Z`
 const WAKE_ENV = { DCTR_WAKEALL_RETRY_MS: '100', DCTR_WAKEALL_WINDOW_MS: '600' }
-/** A run with one session per role: `a` is fixture()'s git lane at PANE, `orchestrator` its own checkout (the .git marker directory) at w0:p0, any
+/** A run with one pane per role: `a` is fixture()'s git lane at PANE, `orchestrator` its own checkout fx.own (marked by its .git directory) at w0:p0, any
  *  other role a lane directory of its own at w2:p<n>, each with a kickoff chain to an Open record. `limits` and `events`
  *  are written as given; <run>/tmpdir names the fixture's TMPDIR. */
 function wakeFx(roles, { limits = [], events = [], shim = {} } = {}) {
