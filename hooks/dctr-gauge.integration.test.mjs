@@ -1,12 +1,13 @@
 // node:test suite driving hooks/dctr-gauge.mjs, the context gauge, as hooks.json runs it: one `node` process per batch,
 // its payload on stdin, under a TMPDIR this file makes and removes, with a tripwire `herdr` first on PATH that the
-// gauge must never exec (SC1). The Claude Code cases (the port of hooks/dctr-gauge.selftest.mjs's clause 2) run over
-// fixture trees of a memory file, a handoff, a record, a transcript and a bridge file; the Codex cases (the gauge
-// clauses of hooks/dctr-codex.hooks.selftest.mjs, 1b to 1b10, 2b and 1f's PostToolUse run) run on the real Codex
-// PostToolUse payloads and rollouts of dctr-codex.fixtures.mjs, with an inherited CLAUDE_PROJECT_DIR naming another
-// directory. The proofs at the end show the fixture trees carry what the cases rest on, without running the gauge (the
-// old clause 3d to 3h2). Each old clause's conjuncts are asserted one by one where it ran. Tests share the trees and
-// run in file order. Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails
+// gauge must never exec (SC1). The Claude Code cases (the port of the deleted hooks/dctr-gauge.selftest.mjs's clause 2,
+// plus 2j2 and 2t) run over fixture trees of a memory file, a handoff, a record, a transcript, a bridge file and, for
+// 2t, a planted latch; the Codex cases (the gauge clauses of hooks/dctr-codex.hooks.selftest.mjs, 1b to 1b10, 2b and
+// 1f's PostToolUse run) run on the real Codex PostToolUse payloads and rollouts of dctr-codex.fixtures.mjs, with an
+// inherited CLAUDE_PROJECT_DIR naming another directory. Tests named 3d to 3k, and codex 3c, 3d, prove the fixtures
+// carry what the cases rest on, without running the gauge. Each old clause's conjuncts are asserted one by one, after
+// the same runs as in the old clause. Tests share the trees and run in file order. A helper that reads a file returns
+// null only where the file does not exist and throws on any other error. Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails
 // to spawn throws its error rather than failing an assertion. Every module-scope table, emptied, trips a test. Titles
 // name the cases each test runs and the outcome it asserts.
 
@@ -30,7 +31,7 @@ process.env.TMPDIR = tmp
 const hook = path.join(import.meta.dirname, 'dctr-gauge.mjs')
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
-fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\ntouch ${JSON.stringify(tripwire)}\nexit 0\n`)
+fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > ${JSON.stringify(tripwire)}\nexit 0\n`)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
@@ -72,13 +73,19 @@ delete env.CLAUDE_PROJECT_DIR
 // One gauge batch: the payload on stdin under hookEnv, through sp, its stdout parsed where it is JSON.
 const fire = (payload, hookEnv) => {
   const r = sp(process.execPath, [hook], { input: JSON.stringify(payload), env: hookEnv, encoding: 'utf8' })
-  let j = null
-  try { j = r.stdout ? JSON.parse(r.stdout) : null } catch { /* the test's assertion on j reports it */ }
+  // Stdout that is not JSON throws here: no catch turns it into an assertion's verdict.
+  const j = r.stdout ? JSON.parse(r.stdout) : null
   return { code: r.status, out: r.stdout, err: r.stderr, ctx: j?.hookSpecificOutput?.additionalContext || '', j }
 }
 const run = (f, sessionId, more = {}) => fire(P({ session_id: sessionId, transcript_path: f.transcript, cwd: f.proj, ...more }), env)
 const warnedLines = (f) => fs.readFileSync(f.recordAbs, 'utf8').split('\n').filter((l) => /^- auto-cycle: warned /.test(l))
-const latchOf = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(sid), 'gauge.json'), 'utf8')) } catch { return null } }
+const latchFile = (sid) => path.join(stateDir(sid), 'gauge.json')
+// The session's latch, or null when the file does not exist; any other error (EACCES, bad JSON) throws.
+const latchOf = (sid) => {
+  let text
+  try { text = fs.readFileSync(latchFile(sid), 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
+  return JSON.parse(text)
+}
 const isWarning = (r) => r.ctx.includes('auto-cycle: ready')
 const CFG = 'configuration error: the auto-cycle tier set in the record is above 90% of the window, not a reading of context use'
 
@@ -115,13 +122,15 @@ test('2b: main, a reading of 130000 past tier 120000: one PostToolBatch object c
   })
 })
 
-test('2c: main, a second reading of 140000 in sess-1: no second warning, still one warned line, the latch warned', () => {
+test('2c: main, a second reading of 140000 in sess-1: no second warning, the record\'s warned lines still the one line - auto-cycle: warned sess-1 120000, the latch warned', () => {
   fs.appendFileSync(main.transcript, lines(user(), entry(140000)))
   m3 = run(main, 'sess-1')
   assert.equal(m3.code, 0, m3.err)
   assert.ok(!isWarning(m3), m3.out)
   assert.equal(warnedLines(main).length, 1)
   assert.equal(latchOf('sess-1')?.warned, true)
+  // Old clause 2b's literal read the record after this batch.
+  assert.deepEqual(warnedLines(main), ['- auto-cycle: warned sess-1 120000'])
 })
 
 test('2c2: main, after the sess-1 crossing: the latch records warnedAt as a finite time no later than now', () => {
@@ -131,7 +140,7 @@ test('2c2: main, after the sess-1 crossing: the latch records warnedAt as a fini
 
 // E8-D21: a seat's batch carries agent_id and the PARENT's session id; it touches nothing. The parent is not yet
 // warned and the seat's batch reads past the tier, so admitting it would warn; the last run below shows that.
-test('2d: seat-parent past the tier on an unwarned parent, and seat-fresh: a seat batch (agent_id a123, a124) prints nothing, writes no warned line and no seat latch, leaves the parent latch byte-identical, says gauge skipped; the same batch admitted warns', () => {
+test('2d: seat-parent past the tier on an unwarned parent, and seat-fresh: a seat batch (agent_id a123, a124) prints nothing, writes no warned line and no seat latch, leaves the parent latch byte-identical, a123\'s stderr says gauge skipped; the same batch admitted warns', () => {
   const par = fixture('seat-parent')
   bridge('sess-p')
   write(par.transcript, lines(user(), entry(10000)))
@@ -152,7 +161,7 @@ test('2d: seat-parent past the tier on an unwarned parent, and seat-fresh: a sea
   assert.equal(s2.out, '')
   assert.equal(parLatchAfter, latchBefore)
   assert.equal(parWarnedAfterSeat, 0)
-  assert.ok(!fs.existsSync(path.join(stateDir('sess-seat'), 'gauge.json')))
+  assert.ok(!fs.existsSync(latchFile('sess-seat')))
   assert.equal(warnedLines(seatFresh).length, 0)
   assert.match(s1.err, /gauge skipped — \S/)
   assert.ok(isWarning(admitted), admitted.out)
@@ -185,7 +194,7 @@ const STAND_DOWNS = [
   ['2h', 'an Exited record', exited, `the record ${exited.recordAbs} last state line reads "Exited.", not Open or Blocked`],
   ['2i', 'no memory file', noMem, `could not read the memory file ${path.join(noMem.proj, 'SESSION_MEMORY.md')} (ENOENT)`],
 ]
-test('2f, 2g, 2h, 2i: auto-cycle off after an on line, no auto-cycle line, an Exited record and no memory file, three batches at 190000 each: exit 0, nothing on stdout, stderr exactly the gauge-skipped line with its reason (auto-cycle is off in, auto-cycle is not switched on in, the state line not Open or Blocked, the memory file not read ENOENT), no warned line, no latch', () => {
+test('2f, 2g, 2h, 2i: auto-cycle off after an on line, no auto-cycle line, an Exited record and no memory file, three batches at 190000 each: exit 0, nothing on stdout, stderr the one line dctr: gauge skipped — and its reason (auto-cycle is off in <record>, auto-cycle is not switched on in <record>, the record\'s last state line reads "Exited.", not Open or Blocked, could not read the memory file (ENOENT)), no warned line, no latch', () => {
   for (const [, , f] of rows(STAND_DOWNS)) { write(f.transcript, lines(entry(190000))); bridge(`sd-${path.basename(f.proj)}`) }
   for (const [n, what, f, why] of rows(STAND_DOWNS)) {
     const sid = `sd-${path.basename(f.proj)}`
@@ -198,6 +207,7 @@ test('2f, 2g, 2h, 2i: auto-cycle off after an on line, no auto-cycle line, an Ex
     }
     assert.equal(warnedLines(f).length, 0, `${n} ${what}`)
     assert.equal(latchOf(sid), null, `${n} ${what}`)
+    assert.ok(!fs.existsSync(latchFile(sid)), `${n} ${what}`)
   }
 })
 
@@ -250,7 +260,7 @@ test('2j: unknown, no transcript, three batches: an unknown fact twice with no w
 })
 
 // The latch's lastUuid is what makes a batch over an unchanged transcript stale (SC2).
-test('2j2: stale, two batches over an unchanged transcript reading 10000: the first prints nothing, the second prints only the fact the context reading is unknown (stale), reading 1 in a row, with no warning and no warned line', () => {
+test('2j2: stale, two batches over an unchanged transcript reading 10000: the first prints nothing; the second prints a PostToolBatch object whose additionalContext is gaugeContext with no warning and the one fact the context reading is unknown (stale), reading 1 in a row, and whose systemMessage is dctr gauge: and that fact; no warned line', () => {
   const st = fixture('stale')
   bridge('sess-st'); write(st.transcript, lines(user(), entry(10000)))
   const sa = run(st, 'sess-st'), sb = run(st, 'sess-st')
@@ -378,7 +388,7 @@ test('2q: record-ro, the record made read-only before a 130000 crossing: the war
   fs.appendFileSync(ro.transcript, lines(user(), entry(130000)))
   fs.chmodSync(ro.recordAbs, 0o444)
   let roBlocked = false
-  try { fs.accessSync(ro.recordAbs, fs.constants.W_OK) } catch { roBlocked = true }
+  try { fs.accessSync(ro.recordAbs, fs.constants.W_OK) } catch (e) { if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e; roBlocked = true }
   const rob = run(ro, 'sess-ro')
   fs.chmodSync(ro.recordAbs, 0o644)
   assert.ok(roBlocked, 'the read-only record is still writable here (running as root?)')
@@ -394,7 +404,7 @@ test('2r: latch-ro, the state dir made read-only: the 130000 crossing warns with
   run(lro, 'sess-lro')
   fs.chmodSync(stateDir('sess-lro'), 0o555)
   let lroBlocked = false
-  try { fs.writeFileSync(path.join(stateDir('sess-lro'), 'probe'), 'x') } catch { lroBlocked = true }
+  try { fs.writeFileSync(path.join(stateDir('sess-lro'), 'probe'), 'x') } catch (e) { if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e; lroBlocked = true }
   let lrb, lroLatch, lrc
   try {
     fs.appendFileSync(lro.transcript, lines(user(), entry(130000)))
@@ -442,8 +452,14 @@ test('2s2: huge-tail, a 2200 KB tool result after the 130000 entry before-huge: 
 // another directory, since a Codex session inherits whatever launched it and must read its own cwd. herdr here is the
 // tripwire, which the gauge never execs.
 const decoy = path.join(tmp, 'decoy'); fs.mkdirSync(decoy)
-const cEnv = { ...env, HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_PROJECT_DIR: decoy, CLAUDE_CONFIG_DIR: path.join(tmp, 'config') }
-for (const k of ['HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete cEnv[k]
+const cEnv = {
+  ...env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+  HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_PROJECT_DIR: decoy, CLAUDE_CONFIG_DIR: path.join(tmp, 'config'),
+}
+for (const k of ['HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'HC_TERMINAL_ID']) delete cEnv[k]
+// The Codex suite's stub: a script that appends what it is handed to STUB_LOG, standing in for the typer.
+const stub = path.join(tmp, 'stub.mjs')
+fs.writeFileSync(stub, `import fs from 'node:fs'\nfs.appendFileSync(process.env.STUB_LOG, (process.argv[2] ?? fs.readFileSync(0, 'utf8')) + '\\n')\n`)
 /** A project whose memory file names a handoff naming the record, as the Codex suite builds it; `lines` follow the on
  *  line. A `.git` directory marks the project as its repo (the suite's `git init`; the gauge reads only its presence). */
 function project(name, { on = '- auto-cycle: on cap 10 tier 10000', lines = [], state = 'Open' } = {}) {
@@ -470,7 +486,7 @@ const post = (id, t = gT, more = {}) => gauge(as(F.POST_MAIN, gg, id, t, more))
 const warned = () => recLines(gg, /^- auto-cycle: warned /)
 let g2, g3
 
-test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below the tier; the next PostToolUse warns as PostToolUse additionalContext with 95000 tokens of a 258400-token window, appends - auto-cycle: warned g1 90000, latch first reading 17503 at 2026-09-28T18:53:17.141Z', () => {
+test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below the tier; the next PostToolUse warns as PostToolUse additionalContext with 95000 tokens of a 258400-token window; after up99 the record\'s warned lines are the one line - auto-cycle: warned g1 90000; the latch after up95 holds first reading 17503 and lastUuid 2026-09-28T18:53:17.141Z, up95\'s token_count', () => {
   const g0 = post('g1')
   fs.appendFileSync(gT, lines(up95))
   const g1 = post('g1'), l1c = latchOf('g1')
@@ -487,7 +503,7 @@ test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below t
   assert.equal(l1c?.firstUsed, 17503)
 })
 
-test('codex 1b2: gauge, a second PostToolUse after the same token_count stands down silently with stderr exactly the batch of this token_count was already read, and up99 in session g1 warns no second time, the latch at 2026-09-28T18:53:59.000Z', () => {
+test('codex 1b2: gauge, a second PostToolUse after the same token_count exits 0 with nothing on stdout and stderr the one line dctr: gauge skipped — the batch of this token_count was already read; up99 in session g1 exits 0 with no warning, one warned line, and the latch\'s lastUuid 2026-09-28T18:53:59.000Z, up99\'s token_count', () => {
   assert.equal(g2.code, 0, g2.err)
   assert.equal(g2.out, '')
   assert.equal(g2.err, 'dctr: gauge skipped — the batch of this token_count was already read\n')
@@ -513,6 +529,7 @@ test('codex 1b4: gauge, a seat PostToolUse (POST_MAIN with agent_id a1, and the 
   assert.equal(gs.out, '')
   assert.equal(gSeat.out, '')
   assert.equal(latchOf('g3'), null)
+  assert.ok(!fs.existsSync(latchFile('g3')))
   assert.equal(warned().length, 2)
 })
 
@@ -522,6 +539,7 @@ test('codex 1b5: gauge, a PostToolUse on RUN3 cut before its first token_count: 
   assert.equal(g5.code, 0, g5.err)
   assert.equal(g5.out, '')
   assert.equal(latchOf('g4'), null)
+  assert.ok(!fs.existsSync(latchFile('g4')))
 })
 
 test('codex 1b6: gauge-pct, tier 5% of the rollout\'s 258400 window, is 12920 raised to the floor 82503 with no warning; gauge-nowin, a rollout with no window, reports window unknown', () => {
@@ -577,6 +595,7 @@ test('codex 1b9: gauge-off, auto-cycle off: nothing on stdout and no latch for o
   const o = gauge(as(F.POST_MAIN, offG, 'o1', rollout(offG, 'o1', F.TUI_TURN)))
   assert.equal(o.out, '')
   assert.equal(latchOf('o1'), null)
+  assert.ok(!fs.existsSync(latchFile('o1')))
 })
 
 test('codex 2b: quiet-gauge, tier 100000, on TUI_TURN: silent, a latch with first reading 17503, no warned line', () => {
@@ -588,15 +607,20 @@ test('codex 2b: quiet-gauge, tier 100000, on TUI_TURN: silent, a latch with firs
 })
 
 // N1: a Codex process started from a Claude Code shell inherits CLAUDE_CODE_SESSION_ID; its gauge crossing stands down.
-test('codex 1f: under-claude, CLAUDE_CODE_SESSION_ID set, a PostToolUse for u2 on TUI_TURN plus up99: exit 0, nothing on stdout, the record unchanged, no latch for u2, no herdr call', () => {
+test('codex 1f: under-claude, CLAUDE_CODE_SESSION_ID set and DCTR_TYPER_SCRIPT a stub, a PostToolUse for u2 on TUI_TURN plus up99: exit 0, nothing on stdout, the record unchanged, no typer log, no latch for u2, no herdr call', () => {
   const uc = project('under-claude', { on: '- auto-cycle: on cap 10 tier 90000', lines: ['- auto-cycle: warned u1 10000'] })
+  write(latchFile('u1'), JSON.stringify({ session_id: 'u1', warned: true, warnedAt: Date.now() - 60000 }))
+  const typerLog = path.join(uc.dir, 'typer.log')
+  const ucEnv = { CLAUDE_CODE_SESSION_ID: 'c1a0de00-0000-4000-8000-00000000000c', DCTR_TYPER_SCRIPT: stub, STUB_LOG: typerLog }
   const ucT = rollout(uc, 'u1', [F.TUI_TURN, up99])
   const ucBefore = fs.readFileSync(uc.record, 'utf8')
-  const r = gauge(as(F.POST_MAIN, uc, 'u2', ucT), { CLAUDE_CODE_SESSION_ID: 'c1a0de00-0000-4000-8000-00000000000c' })
+  const r = gauge(as(F.POST_MAIN, uc, 'u2', ucT), ucEnv)
   assert.equal(r.code, 0, r.err)
   assert.equal(r.out, '')
   assert.equal(fs.readFileSync(uc.record, 'utf8'), ucBefore)
+  assert.ok(!fs.existsSync(typerLog))
   assert.equal(latchOf('u2'), null)
+  assert.ok(!fs.existsSync(latchFile('u2')))
   assert.ok(!fs.existsSync(tripwire))
 })
 
@@ -606,7 +630,8 @@ test('2p: the tripwire herdr on PATH never fired across every run above', () => 
 
 // ---------------------------------------------------------------- clause 3: the fixtures carry it
 
-const parsed = (t) => t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } })
+// Each line parsed, null for a line that is not JSON (a SyntaxError); any other error throws.
+const parsed = (t) => t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch (e) { if (!(e instanceof SyntaxError)) throw e; return null } })
 const tot = (e) => e.message.usage.input_tokens + e.message.usage.cache_creation_input_tokens + e.message.usage.cache_read_input_tokens
 const lastOnOff = (f) => fs.readFileSync(f.recordAbs, 'utf8').split('\n').filter((l) => /^- auto-cycle: (on|off)\b/.test(l)).at(-1) || null
 const ON_FIXTURES = [main, exited, unk, mal, hi, low]

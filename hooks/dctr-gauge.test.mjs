@@ -1,8 +1,10 @@
-// node:test suite over the decisions hooks/dctr-gauge.mjs imports, in process: gaugeSkip, readUsage, resolveTier,
-// gaugeStep, gaugeContext, GAUGE_MAX and HANDOFF_COST_TOKENS from dctr-usage.mjs, lastOnOffEntry from dctr-pauses.mjs
-// over parseRecord from dctr-record.mjs, on hand-built transcripts and tiers; the class check that pins hub step 5's
+// node:test suite, in process, over these names hooks/dctr-gauge.mjs imports: gaugeSkip, readUsage, resolveTier,
+// gaugeStep, gaugeContext and HANDOFF_COST_TOKENS from dctr-usage.mjs and lastOnOffEntry from dctr-pauses.mjs (over
+// parseRecord from dctr-record.mjs), and over GAUGE_MAX, gaugeContext's limit, which the gauge does not import; on
+// hand-built transcripts and tiers, each readUsage and gaugeStep case called both as the gauge calls it and with the
+// default arguments the deleted selftest used; the class check that pins hub step 5's
 // warning sentence and the warning's key phrases; and the proofs that the transcript and hub fixtures carry what those
-// tests rest on, without calling the gauge. It is the port of hooks/dctr-gauge.selftest.mjs's clause 1 and its clause 3
+// tests rest on, without calling the gauge. It is the port of the deleted hooks/dctr-gauge.selftest.mjs's clause 1 and its clause 3
 // proofs that need no hook run, each old clause's conjuncts asserted one by one in its order. No process is spawned and
 // no file is written; the one file read is the hub's SKILL.md. Every module-scope table, emptied, trips a test. Titles
 // name the cases each test runs and the outcome it asserts.
@@ -39,7 +41,7 @@ const TRUNC = lines(user(), entry(60000, { uuid: 't1' }).slice(0, 80))
 const TRUNC_AFTER_GOOD = lines(entry(40000, { uuid: 'good' }), entry(60000, { uuid: 't2' }).slice(0, 80))
 
 // Each fixture line parsed, null for a line that does not parse; and an entry's three input counts summed.
-const parsed = (t) => t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } })
+const parsed = (t) => t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch (e) { if (!(e instanceof SyntaxError)) throw e; return null } })
 const tot = (e) => e.message.usage.input_tokens + e.message.usage.cache_creation_input_tokens + e.message.usage.cache_read_input_tokens
 // The timestamp the fixture line with this uuid carries, read from the text without readUsage.
 const tsOf = (text, uuid) => parsed(text).find((e) => e?.uuid === uuid).timestamp
@@ -78,31 +80,39 @@ test('1b: lastOnOffEntry returns the on line alone, the off after an on, the on 
 
 // readUsage as the gauge calls it on a Claude Code transcript: text, the latch's last uuid, host claude.
 const ru = (t, last = null) => readUsage(t, last, 'claude')
+// readUsage as the deleted selftest called it, host left to its default.
+const ru0 = (t, last = null) => readUsage(t, last)
 
 test('1c: readUsage on a missing transcript (null) is unknown missing, with no used field', () => {
   assert.equal(ru(null).unknown, 'missing')
   assert.ok(!('used' in ru(null)))
   assert.deepEqual(ru(null), { unknown: 'missing' })
+  assert.deepEqual(ru0(null), { unknown: 'missing' })
 })
 
 test('1d: readUsage on TRUNC (its only usage entry a truncated line) and on an empty text is unknown unparseable', () => {
   assert.equal(ru(TRUNC).unknown, 'unparseable')
   assert.deepEqual(ru(TRUNC), { unknown: 'unparseable' })
+  assert.deepEqual(ru0(TRUNC), { unknown: 'unparseable' })
   assert.equal(ru('').unknown, 'unparseable')
   assert.deepEqual(ru(''), { unknown: 'unparseable' })
+  assert.deepEqual(ru0(''), { unknown: 'unparseable' })
 })
 
 test('1e: readUsage on TRUNC_AFTER_GOOD skips the truncated last line and reads 40000 from the entry good', () => {
   assert.equal(ru(TRUNC_AFTER_GOOD).used, 40000)
   assert.equal(ru(TRUNC_AFTER_GOOD).uuid, 'good')
   assert.deepEqual(ru(TRUNC_AFTER_GOOD), { used: 40000, uuid: 'good', at: tsOf(TRUNC_AFTER_GOOD, 'good') })
+  assert.deepEqual(ru0(TRUNC_AFTER_GOOD), { used: 40000, uuid: 'good', at: tsOf(TRUNC_AFTER_GOOD, 'good') })
 })
 
 test('1f: readUsage on REPEAT is stale when the latch saw r3, and reads 50000 at r3 when the latch saw r2', () => {
   assert.equal(ru(REPEAT, 'r3').unknown, 'stale')
   assert.deepEqual(ru(REPEAT, 'r3'), { unknown: 'stale' })
+  assert.deepEqual(ru0(REPEAT, 'r3'), { unknown: 'stale' })
   assert.equal(ru(REPEAT, 'r2').used, 50000)
   assert.deepEqual(ru(REPEAT, 'r2'), { used: 50000, uuid: 'r3', at: tsOf(REPEAT, 'r3') })
+  assert.deepEqual(ru0(REPEAT, 'r2'), { used: 50000, uuid: 'r3', at: tsOf(REPEAT, 'r3') })
 })
 
 test('1g: readUsage on REPEAT (three entries of one 50000 response) reads 50000 once, as r3, with a string timestamp', () => {
@@ -110,25 +120,30 @@ test('1g: readUsage on REPEAT (three entries of one 50000 response) reads 50000 
   assert.equal(ru(REPEAT).uuid, 'r3')
   assert.equal(typeof ru(REPEAT).at, 'string')
   assert.deepEqual(ru(REPEAT), { used: 50000, uuid: 'r3', at: tsOf(REPEAT, 'r3') })
+  assert.deepEqual(ru0(REPEAT), { used: 50000, uuid: 'r3', at: tsOf(REPEAT, 'r3') })
 })
 
 test('1h: readUsage on APIERR (a 90000 API-error entry after a 70000 real one) reads 70000 at real', () => {
   assert.equal(ru(APIERR).used, 70000)
   assert.equal(ru(APIERR).uuid, 'real')
   assert.deepEqual(ru(APIERR), { used: 70000, uuid: 'real', at: tsOf(APIERR, 'real') })
+  assert.deepEqual(ru0(APIERR), { used: 70000, uuid: 'real', at: tsOf(APIERR, 'real') })
 })
 
 test('1h2: readUsage on APIERR0 (a zero-usage API-error entry after a 70000 real one) reads 70000 at real-z', () => {
   assert.equal(ru(APIERR0).used, 70000)
   assert.equal(ru(APIERR0).uuid, 'real-z')
   assert.deepEqual(ru(APIERR0), { used: 70000, uuid: 'real-z', at: tsOf(APIERR0, 'real-z') })
+  assert.deepEqual(ru0(APIERR0), { used: 70000, uuid: 'real-z', at: tsOf(APIERR0, 'real-z') })
 })
 
 test('1i: readUsage skips a zero-total entry (ZERO reads 70000) and a sidechain entry (SIDE reads 30000)', () => {
   assert.equal(ru(ZERO).used, 70000)
   assert.deepEqual(ru(ZERO), { used: 70000, uuid: 'real0', at: tsOf(ZERO, 'real0') })
+  assert.deepEqual(ru0(ZERO), { used: 70000, uuid: 'real0', at: tsOf(ZERO, 'real0') })
   assert.equal(ru(SIDE).used, 30000)
   assert.deepEqual(ru(SIDE), { used: 30000, uuid: 'main', at: tsOf(SIDE, 'main') })
+  assert.deepEqual(ru0(SIDE), { used: 30000, uuid: 'main', at: tsOf(SIDE, 'main') })
 })
 
 const W = 200000
@@ -208,11 +223,17 @@ test('1n: resolveTier with no window gives window unknown: 120000 still resolves
 const reading = (used, uuid) => ({ used, uuid, at: '2026-09-23T12:00:00Z' })
 // gaugeStep with every argument the gauge passes, warnedInRecord false as for a record with no warned line for the session.
 const step = (latch, rd, sessionId = 's1', tier = 100000) => gaugeStep({ latch, reading: rd, tier, tierText: String(tier), sessionId, warnedInRecord: false })
+// gaugeStep as the deleted selftest called it, warnedInRecord left to its default.
+const step0 = (latch, rd, sessionId = 's1', tier = 100000) => gaugeStep({ latch, reading: rd, tier, tierText: String(tier), sessionId })
 const fresh = (more) => ({ session_id: 's1', firstUsed: null, lastUuid: null, unknownRun: 0, warned: false, warnedTier: null, ...more })
 const a = step(null, reading(10000, 'a'))
 const b = step(a.latch, reading(110000, 'b'))
 const c = step(b.latch, reading(150000, 'c'))
 const d = step(c.latch, reading(150000, 'd'), 's2')
+const a0 = step0(null, reading(10000, 'a'))
+const b0 = step0(a0.latch, reading(110000, 'b'))
+const c0 = step0(b0.latch, reading(150000, 'c'))
+const d0 = step0(c0.latch, reading(150000, 'd'), 's2')
 
 test('1o: gaugeStep at tier 100000: 10000 does not warn, 110000 warns with tier 100000, 150000 in the same session does not warn again', () => {
   assert.ok(!a.warn)
@@ -225,6 +246,9 @@ test('1o: gaugeStep at tier 100000: 10000 does not warn, 110000 warns with tier 
   assert.deepEqual(a, { latch: fresh({ firstUsed: 10000, lastUuid: 'a' }), warn: false, warnedTier: null, facts: [] })
   assert.deepEqual(b, { latch: fresh({ firstUsed: 10000, lastUuid: 'b', warned: true, warnedTier: '100000' }), warn: true, warnedTier: '100000', facts: [] })
   assert.deepEqual(c, { latch: fresh({ firstUsed: 10000, lastUuid: 'c', warned: true, warnedTier: '100000' }), warn: false, warnedTier: null, facts: [] })
+  assert.deepEqual(a0, a)
+  assert.deepEqual(b0, b)
+  assert.deepEqual(c0, c)
 })
 
 test('1p: gaugeStep on session s2 over s1\'s warned latch starts a fresh latch (first reading 150000) and warns again', () => {
@@ -232,6 +256,7 @@ test('1p: gaugeStep on session s2 over s1\'s warned latch starts a fresh latch (
   assert.equal(d.latch.session_id, 's2')
   assert.equal(d.latch.firstUsed, 150000)
   assert.deepEqual(d, { latch: fresh({ session_id: 's2', firstUsed: 150000, lastUuid: 'd', warned: true, warnedTier: '100000' }), warn: true, warnedTier: '100000', facts: [] })
+  assert.deepEqual(d0, d)
 })
 
 const u1 = step(null, { unknown: 'missing' })
@@ -239,6 +264,11 @@ const u2 = step(u1.latch, { unknown: 'stale' })
 const u3 = step(u2.latch, { unknown: 'unparseable' })
 const u4 = step(u3.latch, { unknown: 'missing' })
 const g1 = step(u2.latch, reading(5000, 'g'))
+const u10 = step0(null, { unknown: 'missing' })
+const u20 = step0(u10.latch, { unknown: 'stale' })
+const u30 = step0(u20.latch, { unknown: 'unparseable' })
+const u40 = step0(u30.latch, { unknown: 'missing' })
+const g10 = step0(u20.latch, reading(5000, 'g'))
 const fact = (why, n) => `the context reading is unknown (${why}), reading ${n} in a row`
 
 test('1q: gaugeStep on missing, stale, unparseable, missing: no warning on the first two, the third warns as unknown, the fourth does not, each with its unknown fact', () => {
@@ -253,6 +283,7 @@ test('1q: gaugeStep on missing, stale, unparseable, missing: no warning on the f
   assert.deepEqual(u2, { latch: fresh({ unknownRun: 2 }), warn: false, warnedTier: null, facts: [fact('stale', 2)] })
   assert.deepEqual(u3, { latch: fresh({ unknownRun: 3, warned: true, warnedTier: 'unknown' }), warn: true, warnedTier: 'unknown', facts: [fact('unparseable', 3)] })
   assert.deepEqual(u4, { latch: fresh({ unknownRun: 4, warned: true, warnedTier: 'unknown' }), warn: false, warnedTier: null, facts: [fact('missing', 4)] })
+  assert.deepEqual([u10, u20, u30, u40], [u1, u2, u3, u4])
 })
 
 test('1r: gaugeStep on a 5000 reading after two unknowns resets the run to 0, so two more missing readings do not warn', () => {
@@ -261,12 +292,15 @@ test('1r: gaugeStep on a 5000 reading after two unknowns resets the run to 0, so
   const two = step(step(g1.latch, { unknown: 'missing' }).latch, { unknown: 'missing' })
   assert.equal(two.warn, false)
   assert.deepEqual(two, { latch: fresh({ firstUsed: 5000, lastUuid: 'g', unknownRun: 2 }), warn: false, warnedTier: null, facts: [fact('missing', 2)] })
+  assert.deepEqual(g10, g1)
+  assert.deepEqual(step0(step0(g10.latch, { unknown: 'missing' }).latch, { unknown: 'missing' }), two)
 })
 
 test('1s: gaugeStep with an unresolved tier (null, text 12k) does not warn on a 190000 reading', () => {
   const r = gaugeStep({ latch: null, reading: reading(190000, 'x'), tier: null, tierText: '12k', sessionId: 's', warnedInRecord: false })
   assert.ok(!r.warn)
   assert.deepEqual(r, { latch: fresh({ session_id: 's', firstUsed: 190000, lastUuid: 'x' }), warn: false, warnedTier: null, facts: [] })
+  assert.deepEqual(gaugeStep({ latch: null, reading: reading(190000, 'x'), tier: null, tierText: '12k', sessionId: 's' }), r)
 })
 
 const ctx = gaugeContext({ warn: true, used: 130000, window: W, tier: 120000, tierText: '120000', facts: ['window unknown'] })
@@ -276,7 +310,7 @@ const HEAD = "doctrine gauge: this session has used 130000 tokens of a 200000-to
 // The three action sentences old clause 1t reads in the warning.
 const ACTIONS = ['No new wave, round or repair is started.', 'The seats already out are waited for.', 'Their returns are integrated and their record lines written.']
 
-test('1t: gaugeContext warning at 130000 of 200000 (tier 120000, fact window unknown) names the tokens, window, 65%, tier, the fact, step 5 and each action with both ready-line placements, no order word, within GAUGE_MAX (1000); a 3000-character fact is cut to exactly GAUGE_MAX with the warning whole', () => {
+test('1t: gaugeContext warning at 130000 of 200000 (tier 120000, fact window unknown) names the tokens, window, 65%, tier, the fact, step 5 and each action with both ready-line placements, no you must, must, system: or SYSTEM, within GAUGE_MAX (1000); a 3000-character fact is cut to exactly GAUGE_MAX with the warning whole', () => {
   assert.ok(ctx.includes('130000'))
   assert.ok(ctx.includes('200000'))
   assert.ok(ctx.includes('65%'))
