@@ -4,10 +4,10 @@
 // plus 2j2 and 2t) run over fixture trees of a memory file, a handoff, a record, a transcript, a bridge file and, for
 // 2t, a planted latch; the Codex cases (the gauge clauses of hooks/dctr-codex.hooks.selftest.mjs, 1b to 1b10, 2b and
 // 1f's PostToolUse run) run on the real Codex PostToolUse payloads and rollouts of dctr-codex.fixtures.mjs, with an
-// inherited CLAUDE_PROJECT_DIR naming another directory. Tests named 3d to 3k, and codex 3c, 3d, prove the fixtures
+// inherited CLAUDE_PROJECT_DIR naming another directory. Tests named 3d to 3k, 3w, and codex 3c, 3d, prove the fixtures
 // carry what the cases rest on, without running the gauge. Each old clause's conjuncts are asserted one by one, after
-// the same runs as in the old clause. Tests share the trees and run in file order. A helper that reads a file returns
-// null only where the file does not exist and throws on any other error. Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails
+// the same runs as in the old clause. Tests share the trees and run in file order. latchOf returns null for a missing
+// latch file and throws on any other read error or on bad JSON; no helper turns a read error into a value. Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails
 // to spawn throws its error rather than failing an assertion. Every module-scope table, emptied, trips a test. Titles
 // name the cases each test runs and the outcome it asserts.
 
@@ -31,7 +31,9 @@ process.env.TMPDIR = tmp
 const hook = path.join(import.meta.dirname, 'dctr-gauge.mjs')
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
-fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > ${JSON.stringify(tripwire)}\nexit 0\n`)
+// The marker path reaches the shim through DCTR_TRIPWIRE in the children's env, never as shell source; unset, it fails.
+const herdrShim = path.join(bin, 'herdr')
+fs.writeFileSync(herdrShim, '#!/bin/sh\n: > "${DCTR_TRIPWIRE:?}"\nexit 0\n')
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
@@ -68,7 +70,7 @@ function fixture(name, { state = 'Open', cycle = ['- auto-cycle: on cap 10 tier 
   return { proj, recordAbs, transcript: path.join(proj, 't.jsonl') }
 }
 const bridge = (sessionId, window = W, other = null) => write(bridgeFile(sessionId), JSON.stringify({ session_id: other || sessionId, window, used: null, pct: null, t: Date.now() }))
-const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp }
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, DCTR_TRIPWIRE: tripwire }
 delete env.CLAUDE_PROJECT_DIR
 // One gauge batch: the payload on stdin under hookEnv, through sp, its stdout parsed where it is JSON.
 const fire = (payload, hookEnv) => {
@@ -404,9 +406,9 @@ test('2r: latch-ro, the state dir made read-only: the 130000 crossing warns with
   run(lro, 'sess-lro')
   fs.chmodSync(stateDir('sess-lro'), 0o555)
   let lroBlocked = false
-  try { fs.writeFileSync(path.join(stateDir('sess-lro'), 'probe'), 'x') } catch (e) { if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e; lroBlocked = true }
   let lrb, lroLatch, lrc
   try {
+    try { fs.writeFileSync(path.join(stateDir('sess-lro'), 'probe'), 'x') } catch (e) { if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e; lroBlocked = true }
     fs.appendFileSync(lro.transcript, lines(user(), entry(130000)))
     lrb = run(lro, 'sess-lro')
     lroLatch = latchOf('sess-lro')
@@ -566,7 +568,7 @@ test('codex 1b7: gauge-unknown, a rollout whose only token_count is cut mid-line
 
 // E8-D23's session-isolation half: a newer rollout of another session in the same directory, reading far higher.
 let isoG
-test('codex 1b8: gauge-iso, tier 100000, beside another session\'s newer rollout at 230000: reads only its own rollout, silent, latch first reading 17503, no warned line', () => {
+test('codex 1b8: gauge-iso, tier 100000, beside another session\'s newer rollout at 230000: exit 0, silent, latch first reading 17503 (its own rollout\'s), no warned line', () => {
   isoG = project('gauge-iso', { on: '- auto-cycle: on cap 10 tier 100000' })
   const isoT = rollout(isoG, 'i1', F.TUI_TURN)
   write(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), lines(F.TUI_TURN.map((l) => l.replace('"input_tokens":17503', '"input_tokens":230000'))))
@@ -606,7 +608,8 @@ test('codex 2b: quiet-gauge, tier 100000, on TUI_TURN: silent, a latch with firs
   assert.equal(recLines(qg, /warned/).length, 0)
 })
 
-// N1: a Codex process started from a Claude Code shell inherits CLAUDE_CODE_SESSION_ID; its gauge crossing stands down.
+// N1: a Codex process started from a Claude Code shell inherits CLAUDE_CODE_SESSION_ID, and its gauge stands down. u2's
+// first reading, 99000, floors the tier at 164000, so without the stand-down it would print the floor fact and write a latch.
 test('codex 1f: under-claude, CLAUDE_CODE_SESSION_ID set and DCTR_TYPER_SCRIPT a stub, a PostToolUse for u2 on TUI_TURN plus up99: exit 0, nothing on stdout, the record unchanged, no typer log, no latch for u2, no herdr call', () => {
   const uc = project('under-claude', { on: '- auto-cycle: on cap 10 tier 90000', lines: ['- auto-cycle: warned u1 10000'] })
   write(latchFile('u1'), JSON.stringify({ session_id: 'u1', warned: true, warnedAt: Date.now() - 60000 }))
@@ -681,11 +684,25 @@ test('3g: without the gauge, bridgeFile(sess-x) is the session\'s state dir plus
   assert.equal(bridgeFile('sess-x'), path.join(stateDir('sess-x'), 'bridge.json'))
 })
 
-test('codex 3c, 3d: without the gauge, TUI_TURN reads 17503 (above tier 10000, below 100000), up95 and up99 differ from TUI_NEXT only in their input tokens (and up99\'s timestamp), and gauge-iso\'s other rollout reads 230000', () => {
+test('codex 3c, 3d: without the gauge, TUI_TURN carries input_tokens 17503 and its last token_count reads 17503, above the tier 10000 and below 100000; up95 and up99 each differ from TUI_NEXT in one line, carrying last_token_usage input_tokens 95000, and 99000 with the timestamp 2026-09-28T18:53:59.000Z; gauge-iso\'s other rollout carries input_tokens 230000', () => {
   assert.ok(F.TUI_TURN.some((l) => l.includes('"input_tokens":17503')))
+  const lastCount = F.TUI_TURN.map((l) => JSON.parse(l)).filter((e) => e.type === 'event_msg' && e.payload?.type === 'token_count').at(-1).payload.info.last_token_usage.input_tokens
+  assert.equal(lastCount, 17503)
+  assert.ok(10000 < lastCount)
+  assert.ok(100000 > lastCount)
   assert.equal(up95.filter((l, i) => l !== F.TUI_NEXT[i]).length, 1)
   assert.ok(up95.some((l) => l.includes('"last_token_usage":{"input_tokens":95000')))
   assert.equal(up99.filter((l, i) => l !== F.TUI_NEXT[i]).length, 1)
   assert.ok(up99.some((l) => l.includes('"last_token_usage":{"input_tokens":99000') && l.includes('2026-09-28T18:53:59.000Z')))
   assert.ok(fs.readFileSync(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), 'utf8').includes('"input_tokens":230000'))
+})
+
+test('3w: without the gauge, the herdr found first on the children\'s PATH is the shim, and run with DCTR_TRIPWIRE naming tmp/probe-$HOME (a literal $) it exits 0 and writes that file; with DCTR_TRIPWIRE unset it exits non-zero', () => {
+  const probe = path.join(tmp, 'probe-$HOME')
+  const r = sp('herdr', [], { env: { ...env, DCTR_TRIPWIRE: probe }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(fs.existsSync(probe))
+  assert.equal(sp('sh', ['-c', 'command -v herdr'], { env, encoding: 'utf8' }).stdout.trim(), herdrShim)
+  const unset = { ...env }; delete unset.DCTR_TRIPWIRE
+  assert.notEqual(sp('herdr', [], { env: unset, encoding: 'utf8' }).status, 0)
 })

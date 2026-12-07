@@ -22,7 +22,7 @@ const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert
 
 // ---------------------------------------------------------------- transcript fixtures, in the probed shape
 
-// Copied verbatim from hooks/dctr-gauge.selftest.mjs and built in its order, so each timestamp is the one its old clause read.
+// Copied verbatim from the deleted hooks/dctr-gauge.selftest.mjs and built in its order, so each timestamp is the one its old clause read.
 let seq = 0
 const entry = (used, { uuid = `u${++seq}`, side = false, apiError = false } = {}) => JSON.stringify({
   parentUuid: null, isSidechain: side, type: 'assistant', uuid, timestamp: `2026-09-23T12:00:${String(seq % 60).padStart(2, '0')}.000Z`,
@@ -86,6 +86,7 @@ const ru0 = (t, last = null) => readUsage(t, last)
 test('1c: readUsage on a missing transcript (null) is unknown missing, with no used field', () => {
   assert.equal(ru(null).unknown, 'missing')
   assert.ok(!('used' in ru(null)))
+  assert.ok(!('used' in ru0(null)))
   assert.deepEqual(ru(null), { unknown: 'missing' })
   assert.deepEqual(ru0(null), { unknown: 'missing' })
 })
@@ -310,7 +311,7 @@ const HEAD = "doctrine gauge: this session has used 130000 tokens of a 200000-to
 // The three action sentences old clause 1t reads in the warning.
 const ACTIONS = ['No new wave, round or repair is started.', 'The seats already out are waited for.', 'Their returns are integrated and their record lines written.']
 
-test('1t: gaugeContext warning at 130000 of 200000 (tier 120000, fact window unknown) names the tokens, window, 65%, tier, the fact, step 5 and each action with both ready-line placements, no you must, must, system: or SYSTEM, within GAUGE_MAX (1000); a 3000-character fact is cut to exactly GAUGE_MAX with the warning whole', () => {
+test('1t: gaugeContext warning at 130000 of 200000 (tier 120000, fact window unknown) names the tokens, window, 65%, tier, the fact, step 5 and each action with both ready-line placements, no you must, must, system: or SYSTEM, within GAUGE_MAX (1000); with a 3000-character fact the whole context is GAUGE_MAX characters: the warning whole, then the facts cut to fit and an ellipsis', () => {
   assert.ok(ctx.includes('130000'))
   assert.ok(ctx.includes('200000'))
   assert.ok(ctx.includes('65%'))
