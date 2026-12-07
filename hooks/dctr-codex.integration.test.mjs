@@ -1,15 +1,36 @@
 // node:test suite for the Codex install (E10-D1 to E10-D6), porting dctr-codex.selftest.mjs clause by clause in its
-// order: its clause 2 (known-good inputs), then clause 1 (what must trip), then clause 3 (the fixtures carry what the
-// other two rest on, proved without the install), then tests the old file did not have, whose titles carry no clause
-// id: extra and non-directory arguments, an unreadable hooks.json, a new config.toml's mode, a re-run's hooks.json
-// inode, the paths in the messages, and a write failing part way. It tests trustedHash and codexInstallPlan (both from
-// dctr-codexinstall.mjs) and the `dctr-codex.mjs install` command, spawned, against fixture Codex homes. The old
-// clauses 2a, 2b and 2c, trustedHash against the hashes Codex 0.156.1 wrote, are carried whole by
+// order: its clause 2 (known-good inputs), then clause 1 (what must trip), then clause 3 (fixtures checked without the
+// install), then tests the old file did not have, whose titles carry no clause id: extra and non-directory arguments,
+// an unreadable hooks.json, a new config.toml's mode, a re-run's hooks.json inode, the paths in the messages, and a
+// write failing part way. It tests codexInstallPlan, trustedHash only in 1b (that its hash changes with the matcher,
+// the timeout or the command), both from dctr-codexinstall.mjs, and the `dctr-codex.mjs install` command, spawned,
+// against fixture Codex homes. Clause 3's 3a and 3b check, with the Python port, the hashes Codex wrote in F1 to F3,
+// copies of the tables hooks/dctr-codexinstall.test.mjs pins trustedHash to; here only F2's hash (in F4) and F3's
+// group (in 1b) are read by another test. The old clauses 2a, 2b and 2c, trustedHash against the hashes Codex 0.156.1
+// wrote, are carried whole by
 // hooks/dctr-codexinstall.test.mjs: 2a by "trustedHash of the probe group under each of the 12 events in CODEX_WROTE
 // gives the hash Codex wrote, SessionEnd and Interrupt (timeout 10, clamped to 3) among them", 2b by "trustedHash of
 // herdr's SessionStart group gives the hash Codex wrote for it", and 2c by "trustedHash of the live SessionStart group
 // with matcher startup gives the hash Codex accepted; the same group without its matcher gives the reference hash of
-// that command at timeout 10 with no matcher, not the accepted hash". Trust lines and TOML are checked by an
+// that command at timeout 10 with no matcher, not the accepted hash". Other old clauses carried whole by that file, on
+// the same input (the home path aside, which none of their conjuncts reads) and every conjunct, are not ported either:
+// 1d by "codexInstallPlan refuses hooks.json text "{ nope" as not JSON, [], null and "x" as not a JSON object,
+// {"hooks": []} as hooks not an object, and {"hooks":{"Stop":{}}} as hooks.Stop not an array"; 2m2 by
+// "codexInstallPlan on sandbox_workspace_write as an inline table with network_access = true, as one without it, as a
+// dotted network_access = false with a comment, and defined by a dotted key: each gives config.toml as the file, the
+// ten trust tables and the seat limit 8, adding no network setting, and the messages hooks, trust, the network message
+// named for each and seat limit set"; 2m3 and 3m3 by "codexInstallPlan on an inline agents table holding the limit's
+// key in a nested table and in a string, and an inline sandbox_workspace_write holding network_access in a nested
+// table and in a string: each gives config.toml as the line, the ten trust tables and the other setting's table, and
+// the inline-table message saying to add the setting inside its braces"; 2n by "codexInstallPlan on an earlier
+// install's Stop group at timeout 42, its duplicate and a user's Stop group: Stop becomes [the doctrine group at 60,
+// the user's group], and config.toml is exactly stop:0 at the new hash, stop:1 at the user's hash, the nine other
+// trust tables, network_access = true and the seat limit 8"; 2p by "codexInstallPlan on a Stop group running
+// dctr-cycle.mjs from /opt/elsewhere leaves it first and unchanged, and adds the doctrine Stop group after it"; and 2y2
+// by "codexInstallPlan on an [agents] table at 8, one at 3 with a comment and max_depth, an inline agents table holding
+// 3, one without the limit, and agents as a dotted key: each gives config.toml as the file, the ten trust tables and
+// network_access = true, adding no seat limit, and the messages hooks, trust, network set and the seat-limit message
+// named for each". Trust lines and TOML are checked by an
 // independent instrument: the probe's Python port of Codex's hash and Python's tomllib, so this file needs python3 3.11
 // or later on PATH, and node.
 //
@@ -19,8 +40,10 @@
 // error rather than failing an assertion, except the hook scripts the 2d test starts from the copy, which, as in the
 // old clause, run under a 10 s bound and count a timeout or a failed spawn as not started. Files go under a temp
 // directory this file makes and removes. Each install runs with HOME set to a scratch directory, so the real ~/.codex
-// is never the home. Commands are expected in the installer's single-quoted form, so a temp directory holding a quote
-// passes. Titles name the cases each test runs and the outcome it asserts.
+// is never the home. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
+// escaped as the installer escapes it, so a temp directory holding ' or " passes (one holding \ fails 2d and 2k5:
+// started from the copy there, the hooks and bin/dctr exit 1 with ERR_INVALID_MODULE_SPECIFIER). Titles name the cases each test
+// runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
@@ -166,7 +189,7 @@ trust_level = "trusted"
 
 [hooks.state]
 
-[hooks.state."${home}/hooks.json:session_start:0:0"]
+[hooks.state.${tk(`${home}/hooks.json:session_start:0:0`)}]
 trusted_hash = "${HERDR_HASH}"
 
 [features]
@@ -208,14 +231,16 @@ const SEATS_OTHER = `[agents]\nmax_concurrent_threads_per_session = 3 # my own\n
 const SEATS_INLINE = `agents = { max_concurrent_threads_per_session = 3, max_depth = 2 }\n`
 const SEATS_INLINE_BARE = `agents = { max_depth = 2 }\n`
 const SANDBOX_INLINE_ON = `sandbox_workspace_write = { network_access = true }\n`
-const SEATS_DOTTED = `agents.max_depth = 2\n`
 
 const hookDirFor = (home) => path.join(home, 'doctrine', 'hooks')
 // A path single-quoted for sh, a quote inside it written '\'' (the installer's form), so a temp dir holding ' still
 // spells each command the install writes.
 const q = (s) => `'${s.replaceAll("'", "'\\''")}'`
-// What every command into `dir` starts with after `node `: the quoted dir without its closing quote.
-const inDir = (dir) => q(dir).slice(0, -1)
+// Whether a command names `dir`, bare or quoted as the installer quotes it (a quote in the dir written '\''), so a
+// group naming the dir in either spelling is selected.
+const namesDir = (command, dir) => command.includes(dir) || command.includes(q(dir).slice(0, -1))
+// A TOML basic-string key, `\` and `"` escaped, as the installer's tomlKey writes one (JSON.stringify).
+const tk = (k) => JSON.stringify(k)
 const planFor = (home, hooksJson, configToml) => codexInstallPlan({ hooksJson, configToml, hookDir: hookDirFor(home), hooksJsonPath: path.join(home, 'hooks.json') })
 /** Removing every line the install added leaves the original text exactly: the original lines are a subsequence
  *  of the output, and each other output line is blank or one the install writes. */
@@ -225,7 +250,7 @@ function onlyAdded(before, after, allowed) {
   for (const line of b) { if (i < a.length && line === a[i]) i++; else extra.push(line) }
   return { extra, notAllowed: extra.filter((l) => !(l === '' || allowed(l))), consumed: i, of: a.length }
 }
-const ourLine = (home) => (l) => l.startsWith(`[hooks.state."${home}/hooks.json:`) || /^trusted_hash = "sha256:[0-9a-f]{64}"$/.test(l) ||
+const ourLine = (home) => (l) => l.startsWith(`[hooks.state.${tk(`${home}/hooks.json:`).slice(0, -1)}`) || /^trusted_hash = "sha256:[0-9a-f]{64}"$/.test(l) ||
   l === '[sandbox_workspace_write]' || l === 'network_access = true' || l === '[agents]' || l === 'max_concurrent_threads_per_session = 8'
 
 // The Scott-shaped home, installed into by the 2d test and read after it. HOME is a scratch directory on every run, so
@@ -247,8 +272,8 @@ const userStop = { hooks: [{ type: 'command', command: 'echo user-stop', timeout
 const staleStop = { hooks: [{ type: 'command', command: `node ${q(`${hd}/dctr-cycle.mjs`)}`, timeout: 42 }] }
 const staleHooks = JSON.stringify({ hooks: { Stop: [staleStop, staleStop, userStop] } }, null, 2) + '\n'
 const key = (ev, gi) => `${home}/hooks.json:${ev}:${gi}:0`
-const staleConfig = `[hooks.state."${key('stop', 0)}"]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n[hooks.state."${key('stop', 1)}"]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n` +
-  `[hooks.state."${key('stop', 2)}"]\ntrusted_hash = "${trustedHash('Stop', userStop)}"\n`
+const staleConfig = `[hooks.state.${tk(key('stop', 0))}]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n[hooks.state.${tk(key('stop', 1))}]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n` +
+  `[hooks.state.${tk(key('stop', 2))}]\ntrusted_hash = "${trustedHash('Stop', userStop)}"\n`
 
 // ---------------------------------------------------------------- clause 2: known-good inputs
 
@@ -270,7 +295,7 @@ test('2d: install --codex-home on the Scott-shaped home exits 0, and each script
 
 test('2e: after the first install hooks.json holds exactly the CODEX_HOOKS entries pointing into the copy, as event|matcher|command|timeout', () => {
   const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node ${q(`${hd}/${script}`)}|${timeout}`)
-  const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => h.command.includes(inDir(hd))))
+  const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => namesDir(h.command, hd)))
     .map((g) => `${ev}|${g.matcher || ''}|${g.hooks[0].command}|${g.hooks[0].timeout}`))
   assert.deepStrictEqual(haveEntries.sort(), [...wantEntries].sort())
 })
@@ -393,64 +418,16 @@ test('2m: the plan for F5 keeps "network_access = false # off by default", writa
   assert.match(netMsgs(trickyPlan)[0], /cannot reach herdr/)
 })
 
-test('2m2: the plan for a dotted "network_access = false # keep this choice" line keeps it as the only network_access line, with one message saying it was left, and writes trust lines', () => {
-  const NET_DOTTED = 'sandbox_workspace_write.network_access = false # keep this choice\n'
-  const netDotted = planFor(home, null, NET_DOTTED)
-  assert.ok(netDotted.configToml.startsWith(NET_DOTTED), netDotted.configToml)
-  assert.equal(netDotted.configToml.split('\n').filter((l) => l.includes('network_access')).length, 1)
-  assert.equal(netMsgs(netDotted).length, 1, JSON.stringify(netDotted.messages))
-  assert.match(netMsgs(netDotted)[0], /network_access = false left as it is/)
-  assert.match(netDotted.messages.join('\n'), /trust lines written/)
-})
-
-// optionalValue reads only the inline table's own keys: a key of the same name in a nested table or inside a string is
-// not the setting.
-const NESTED = [
-  ['agents = { sub = { max_concurrent_threads_per_session = 3 }, max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session', /add max_concurrent_threads_per_session = 8 inside its braces/],
-  ['agents = { note = "a, max_concurrent_threads_per_session = 2", max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session', /add max_concurrent_threads_per_session = 8 inside its braces/],
-  ['sandbox_workspace_write = { sub = { network_access = true } }\n', 'network_access', /add network_access = true inside its braces/],
-  ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access', /add network_access = true inside its braces/],
-]
-test('2m3: on each of the 4 NESTED lines (the key in a nested inline table or a string) the plan keeps the line and gives one message saying how to add the setting inside its braces', () => {
-  for (const [text, k, want] of rowsOf(NESTED)) {
-    const pl = planFor(home, null, text), m = pl.messages.filter((l) => l.includes(k))
-    assert.ok(pl.configToml.startsWith(text), text)
-    assert.equal(m.length, 1, `${text} ${JSON.stringify(m)}`)
-    assert.match(m[0], want, text)
-  }
-})
-
-test("3m3: without the install, each of the 4 NESTED lines holds '<key> = ' and an inline table opening a nested table or a string", () => {
-  for (const [text, k] of rowsOf(NESTED)) {
-    assert.ok(text.includes(k.split('.').at(-1) + ' = '), text)
-    assert.match(text, /=\s*\{[^{]*[{"']/)
-  }
-})
-
 // An earlier install whose Stop entry had another timeout, a second (duplicate) doctrine Stop group, and a user's
-// Stop group after them. The stale entry is rewritten in place, the duplicate removed, and the user's group, which
-// moves from index 2 to 1, keeps its trust line under its new key.
-let stalePlan, staleOut
-test("2n: the plan for Stop [stale doctrine (timeout 42), its duplicate, user's] gives 2 Stop groups, [0] the doctrine entry with timeout 60", () => {
-  stalePlan = planFor(home, staleHooks, staleConfig)
-  staleOut = JSON.parse(stalePlan.hooksJson).hooks.Stop || []
-  assert.equal(staleOut.length, 2, JSON.stringify(staleOut))
-  assert.equal(staleOut[0].hooks[0].timeout, 60)
-  assert.equal(staleOut[0].hooks[0].command, `node ${q(`${hd}/dctr-cycle.mjs`)}`)
-})
-
-test("2o: in that plan the user's Stop group is [1], every handler is trusted, and no trust key for stop index 2 is left", () => {
+// Stop group after them. The plan leaves the doctrine entry at timeout 60 at index 0 and the duplicate gone, and the
+// user's group, which moves from index 2 to 1, keeps its trust line under its new key.
+test("2o: the plan for Stop [stale doctrine (timeout 42), its duplicate, user's] puts the user's Stop group at [1], trusts every handler, and leaves no trust key for stop index 2", () => {
+  const stalePlan = planFor(home, staleHooks, staleConfig)
+  const staleOut = JSON.parse(stalePlan.hooksJson).hooks.Stop || []
   const staleRows = trustRows(stalePlan.hooksJson, stalePlan.configToml, path.join(home, 'hooks.json'))
   assert.equal(JSON.stringify(staleOut[1]), JSON.stringify(userStop))
   assertTrusted(staleRows, 'staleRows')
-  assert.ok(!stalePlan.configToml.includes(key('stop', 2)), stalePlan.configToml)
-})
-
-test("2p: the plan for a Stop entry running /opt/elsewhere/dctr-cycle.mjs keeps it as Stop[0] and adds the doctrine entry after it", () => {
-  const foreign = { hooks: [{ type: 'command', command: "node '/opt/elsewhere/dctr-cycle.mjs'", timeout: 60 }] }
-  const foreignPlan = planFor(home, JSON.stringify({ hooks: { Stop: [foreign] } }, null, 2), '')
-  assert.equal(JSON.stringify(JSON.parse(foreignPlan.hooksJson).hooks.Stop?.[0]), JSON.stringify(foreign))
-  assert.equal(JSON.parse(foreignPlan.hooksJson).hooks.Stop?.length, 2)
+  assert.ok(!stalePlan.configToml.includes(tk(key('stop', 2))), stalePlan.configToml)
 })
 
 // The seat limit (E10-R17): written where absent, a no-op at 8, and a different value left byte-identical, each with
@@ -534,14 +511,6 @@ test('2y: install on agents = { max_depth 2 } completes and re-runs as a no-op, 
   assert.match(seatLines(inBare.out)[0], /add max_concurrent_threads_per_session = 8 inside its braces/)
 })
 
-test('2y2: the plan for "agents.max_depth = 2" keeps the line, gives one message saying it did not add the limit because of dotted keys, and writes trust lines', () => {
-  const dotted = planFor(home, null, SEATS_DOTTED)
-  assert.ok(dotted.configToml.startsWith(SEATS_DOTTED), dotted.configToml)
-  assert.equal(seatLines(dotted.messages.join('\n')).length, 1, JSON.stringify(dotted.messages))
-  assert.match(seatLines(dotted.messages.join('\n'))[0], /did not add .*dotted keys/)
-  assert.match(dotted.messages.join('\n'), /trust lines written/)
-})
-
 test('2z: install on sandbox_workspace_write = { writable_roots } completes and re-runs as a no-op, keeps the line with no network_access, and prints one line naming the inline table and how to add it', () => {
   const inNet = inlineCase(INLINE_SANDBOX)
   assertDone(inNet)
@@ -575,11 +544,6 @@ test('1b: trustedHash changes when the matcher is dropped, the timeout changed 7
 
 test('1c: the plan for hooks.state as an inline table throws a message naming hooks.state', () => {
   assert.throws(() => planFor(home, null, INLINE_STATE), { message: /hooks\.state/ })
-})
-
-test('1d: the plan throws for hooks.json "{ nope" and for {"hooks": []}', () => {
-  assert.throws(() => planFor(home, '{ nope', ''))
-  assert.throws(() => planFor(home, '{"hooks": []}', ''))
 })
 
 test('1e: install on a home whose config.toml holds hooks.state inline exits 1, leaves both files byte-identical, and copies no hooks', () => {
@@ -636,8 +600,8 @@ const dottedHome = fs.mkdtempSync(path.join(tmp, 'dotted-'))
 const oldInterrupt = { hooks: [{ type: 'command', command: `node ${q(`${hookDirFor(dottedHome)}/dctr-cycle.mjs`)}`, timeout: 3 }] }
 const userInterrupt = { hooks: [{ type: 'command', command: 'echo user-interrupt', timeout: 2 }] }
 const dottedHooks = JSON.stringify({ hooks: { Interrupt: [oldInterrupt, userInterrupt] } }, null, 2) + '\n'
-const dottedConfig = (h) => `[hooks.state."${h}/hooks.json:interrupt:0:0"]\ntrusted_hash = "${trustedHash('Interrupt', oldInterrupt)}"\n\n` +
-  `[hooks.state]\n"${h}/hooks.json:interrupt:1:0".trusted_hash = "${trustedHash('Interrupt', userInterrupt)}"\n`
+const dottedConfig = (h) => `[hooks.state.${tk(`${h}/hooks.json:interrupt:0:0`)}]\ntrusted_hash = "${trustedHash('Interrupt', oldInterrupt)}"\n\n` +
+  `[hooks.state]\n${tk(`${h}/hooks.json:interrupt:1:0`)}.trusted_hash = "${trustedHash('Interrupt', userInterrupt)}"\n`
 test('1k: install on a config.toml with a dotted trust key under [hooks.state] exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
   put(path.join(dottedHome, 'hooks.json'), dottedHooks)
   put(path.join(dottedHome, 'config.toml'), dottedConfig(dottedHome))
@@ -647,7 +611,7 @@ test('1k: install on a config.toml with a dotted trust key under [hooks.state] e
   assert.equal(fs.readFileSync(path.join(dottedHome, 'hooks.json'), 'utf8'), dottedHooks)
   assert.equal(fs.readFileSync(path.join(dottedHome, 'config.toml'), 'utf8'), dottedConfig(dottedHome))
   assert.ok(!fs.existsSync(hookDirFor(dottedHome)))
-  assert.throws(() => planFor(dottedHome, dottedHooks, `[hooks]\nstate."${dottedHome}/hooks.json:interrupt:1:0".trusted_hash = "sha256:00"\n`), { message: /dotted key or an inline table/ })
+  assert.throws(() => planFor(dottedHome, dottedHooks, `[hooks]\nstate.${tk(`${dottedHome}/hooks.json:interrupt:1:0`)}.trusted_hash = "sha256:00"\n`), { message: /dotted key or an inline table/ })
 })
 
 // E10H-B6. A 0600 config.toml, installed under umask 0002, and a config.toml that is a symlink into a dotfiles

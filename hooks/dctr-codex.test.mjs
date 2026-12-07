@@ -5,8 +5,24 @@
 //     clause it carries): the Codex host's pure seams in dctr-codexhost.mjs and the watcher, typer, gauge and pause
 //     decisions built on them, on the real Codex captures in dctr-codex.fixtures.mjs (0.156.1, or 0.160.0 where the
 //     constant says so). A fixture a test needs in another shape is derived here, and its comment says so. The
-//     clause 3 tests prove, without calling any function under test, that each fixture carries what the others rest on;
-//     3t and 3u, which the old file did not have, do the same for this file's derived captures and hand-built inputs;
+//     clause 3 tests prove, without calling any function under test, what the old clause 3 proved of each fixture;
+//     3t and 3u, which the old file did not have, do the same for this file's derived captures and hand-built inputs.
+//     3q's derived pane texts and 3s's are read by no other test here, the clauses that ran on them being carried
+//     elsewhere. Old clauses carried whole by landed tests, on the same inputs and every conjunct, are not ported:
+//     1b by hooks/dctr-typerstep.test.mjs "transcriptEntries on the TUI_TURN rollout with host codex: its four user
+//     and assistant message items as entries, the environment context meta, partial false"; 1b2 by the same file's
+//     "transcriptEntries on the TUI_TURN rollout cut 40 characters short with host codex: the four entries, partial
+//     true" and "transcriptEntries on a rollout with a damaged line before the last, host codex: null"; and, in
+//     hooks/dctr-codexhost.test.mjs, 1n3 by "composerIdle and composerLine: <row> is ..." for the rows NARROW_BEFORE
+//     (0.156.1), NARROW_AFTER (0.156.1), NARROW_R18 (0.156.1), CLEAR_SCREEN (0.156.1), PANE_0160_BEFORE,
+//     PANE_0160_CLEARED, a prompt answered above the placeholder, an interrupted resume above the follow-up placeholder,
+//     an interrupted resume above a bare › and a blank line, PANE_0160_DRAFT, a draft before the /clear, a draft under
+//     an interrupted resume and no read (null); 1n4 by the same title for the rows PANE_0160_BLANK, the read right
+//     after a /clear; the splash before its composer is drawn; a working pane with no › line; no read (null); and no
+//     read (undefined); 1n5 by it for PANE_0160_DRAFT_BLANKFIRST, a bare › with the draft below, and an interrupted
+//     resume above a bare › and a blank line; 1o by "codexUnderClaude: a Codex payload with CLAUDE_CODE_SESSION_ID is
+//     true", "codexUnderClaude: a Codex payload without it is false", "codexUnderClaude: a Codex payload with it
+//     empty is false" and "codexUnderClaude: a Claude Code payload with it is false";
 //   - last, codexInstallPlan from dctr-codexinstall.mjs, called with the argument shape dctr-codex.mjs passes it.
 // No decision tested here reads the environment. Titles name the cases each test runs and the outcome it asserts for
 // them, nothing beyond those cases.
@@ -16,7 +32,7 @@ import path from 'node:path'
 import * as F from './dctr-codex.fixtures.mjs'
 import {
   hostOf, codexObservations, watchedTurn, watchStep, WATCH_TIMES, CODEX_RESUME_LINE, codexAncestor, codexBackground,
-  codexUnderClaude, composerIdle, composerLine, codexAborted,
+  codexAborted,
 } from './dctr-codexhost.mjs'
 import { readUsage, gaugeSkip } from './dctr-usage.mjs'
 import { transcriptEntries, typerStep, userTyped } from './dctr-typerstep.mjs'
@@ -45,26 +61,6 @@ test('1a hostOf: POST_MAIN and SS_CLEAR are codex; a payload naming a Claude Cod
 
 const te = transcriptEntries(text(F.TUI_TURN), 'codex')
 const users = te.entries.filter((e) => e.type === 'user'), assts = te.entries.filter((e) => e.type === 'assistant')
-test('1b transcriptEntries(codex) on TUI_TURN: not partial, four entries; two user entries, the first meta, the second not meta with the prompt text and its timestamp; two assistant entries, the second a text item reading alpha', () => {
-  assert.equal(te.partial, false)
-  assert.equal(users.length, 2)
-  assert.equal(users[0].isMeta, true)
-  assert.equal(users[1].isMeta, false)
-  assert.equal(users[1].message.content[0].text, "Run the shell command 'echo tui-one', then reply with the word alpha.")
-  assert.equal(users[1].timestamp, '2026-09-28T18:52:47.184Z')
-  assert.equal(assts.length, 2)
-  assert.equal(assts[1].message.content[0].type, 'text')
-  assert.equal(assts[1].message.content[0].text, 'alpha')
-  assert.equal(te.entries.length, 4)
-})
-
-const cut = text(F.TUI_TURN).slice(0, -40)
-test('1b2 transcriptEntries(codex): TUI_TURN without its last 40 characters is partial with four entries; line 0, line 5 cut to 50 characters and line 6 read null', () => {
-  assert.equal(transcriptEntries(cut, 'codex').partial, true)
-  assert.equal(transcriptEntries(cut, 'codex').entries.length, 4)
-  assert.equal(transcriptEntries(text(F.TUI_TURN[0], F.TUI_TURN[5].slice(0, 50), F.TUI_TURN[6]), 'codex'), null)
-})
-
 const ru = (t, last = null) => readUsage(t, last, 'codex')
 const r1 = ru(text(F.TUI_TURN))
 test('1c readUsage(codex) on TUI_TURN: used 17503, window 258400, uuid 2026-09-28T18:52:52.673Z and at equal to uuid', () => {
@@ -93,7 +89,7 @@ test('1c4 readUsage(codex): RUN3 before its first PostToolUse marker is unknown 
   assert.equal('used' in ru(text(firstPost)), false)
 })
 
-// Derived: TUI_TURN's token_counts with model_context_window removed, the E10 table's no-bridge-file case.
+// Derived: TUI_TURN with model_context_window removed from its two token_counts and its task_started, the E10 table's no-bridge-file case.
 const noWindow = F.TUI_TURN.map((l) => l.replace(/,"model_context_window":258400/, ''))
 test('1c5 readUsage(codex) on TUI_TURN without model_context_window: used 17503, window null', () => {
   assert.equal(ru(text(noWindow)).used, 17503)
@@ -463,46 +459,11 @@ test('1j7 Codex typerStep: the retry at waited 400 on a draft R16, unread could 
   assert.equal(ts({ composer: false, pane: { ...idle, focused: true } }).act, 'wait')
 })
 
+// The pane texts old clauses 1n3 and 1n4 ran composerIdle on, which 3q and 3s prove: a prompt answered above the
+// placeholder, and the new chat's splash CONSTRUCTED from PANE_0160_CLEARED cut above its composer line, since the live
+// captures after a /clear caught the pane blank or fully drawn and never the splash without its composer.
 const SUBMITTED = F.PANE_0160_CLEARED.replace('› Ask Codex to do anything', '› hello there\n\n• Hi.\n\n› Ask Codex to do anything')
-const EMPTY_PANES = { NARROW_BEFORE: F.NARROW_BEFORE, NARROW_AFTER: F.NARROW_AFTER, NARROW_R18: F.NARROW_R18, CLEAR_SCREEN: F.CLEAR_SCREEN, PANE_0160_BEFORE: F.PANE_0160_BEFORE,
-  PANE_0160_CLEARED: F.PANE_0160_CLEARED, SUBMITTED, 'RETRY_PANE follow-up placeholder': RETRY_PANE('Ask a follow-up question'), 'RETRY_PANE empty': RETRY_PANE('') }
-test('1n3 composerIdle true on NARROW_BEFORE, NARROW_AFTER, NARROW_R18, CLEAR_SCREEN, PANE_0160_BEFORE, PANE_0160_CLEARED, SUBMITTED and RETRY_PANE with the placeholder or nothing; false on PANE_0160_DRAFT, DRAFT_BEFORE and RETRY_PANE with a draft; null on null', () => {
-  assert.equal(Object.keys(EMPTY_PANES).length, 9)
-  for (const [k, t] of rows(EMPTY_PANES)) assert.equal(composerIdle(t), true, k)
-  assert.equal(composerIdle(F.PANE_0160_DRAFT), false)
-  assert.equal(composerIdle(DRAFT_BEFORE), false)
-  assert.equal(composerIdle(RETRY_PANE('my own draft')), false)
-  assert.equal(composerIdle(null), null)
-})
-
-// E10-D28: a pane read with no composer line is absent, never a draft: a blank read right after the /clear and the
-// new chat's splash before its composer is drawn (SPLASH_0160 below) wait, a draft on the composer line still reads
-// draft, and a draft whose first line is blank (a bare ›, its text on the line below) reads draft too.
-// SPLASH_0160 is CONSTRUCTED, not captured: PANE_0160_CLEARED cut above its composer line, since the live captures after
-// a /clear caught the pane blank or fully drawn and never the splash without its composer.
 const SPLASH_0160 = F.PANE_0160_CLEARED.slice(0, F.PANE_0160_CLEARED.indexOf('› Ask Codex to do anything'))
-const ABSENT = { PANE_0160_BLANK: F.PANE_0160_BLANK, SPLASH_0160, 'a working line': '• working\n' }
-test('1n4 composerIdle absent on PANE_0160_BLANK, SPLASH_0160 and "• working"; null on null and undefined', () => {
-  assert.equal(Object.keys(ABSENT).length, 3)
-  for (const [k, t] of rows(ABSENT)) assert.equal(composerIdle(t), 'absent', k)
-  assert.equal(composerIdle(null), null)
-  assert.equal(composerIdle(undefined), null)
-})
-
-test('1n5 PANE_0160_DRAFT_BLANKFIRST: composerIdle false, composerLine empty; RETRY_PANE with nothing: composerIdle true', () => {
-  assert.equal(composerIdle(F.PANE_0160_DRAFT_BLANKFIRST), false)
-  assert.equal(composerLine(F.PANE_0160_DRAFT_BLANKFIRST), '')
-  assert.equal(composerIdle(RETRY_PANE('')), true)
-})
-
-// N1: a Codex process under a Claude Code session (codex app-server started by codex:codex-rescue) is the Claude session's.
-test('1o codexUnderClaude: codex with CLAUDE_CODE_SESSION_ID c true; codex with it unset or empty false; claude with it set false', () => {
-  assert.equal(codexUnderClaude({ CLAUDE_CODE_SESSION_ID: 'c' }, 'codex'), true)
-  assert.equal(codexUnderClaude({}, 'codex'), false)
-  assert.equal(codexUnderClaude({ CLAUDE_CODE_SESSION_ID: '' }, 'codex'), false)
-  assert.equal(codexUnderClaude({ CLAUDE_CODE_SESSION_ID: 'c' }, 'claude'), false)
-})
-
 // ---------------------------------------------------------------- clause 2: known-good captures stay quiet
 
 test('2a codexObservations beside TTY_GONE: TUI_TURN and RUN3 no background work, TUI_TURN and TUI_TURN then TUI_COMPACT apiError null', () => {
@@ -624,16 +585,17 @@ test('3r STALLED_TURN holds a task_started and no task_complete or turn_aborted,
   assert.ok(Math.max(...stalledTimes) - Math.min(...stalledTimes) < 1000)
 })
 
-test('3t the derived captures: CLAUDE_T a PostToolUse naming a .jsonl transcript under .claude/projects; firstPost RUN3\'s 13 lines before its POST-MARKER; cut TUI_TURN less its last 40 characters; noWindow TUI_TURN with three token_counts losing model_context_window; readyTurn TUI_TURN with only its task_complete changed, ending on the ready line; resumeLine a user prompt holding the resume line; two BYPASS.TTY processes carry ISID; stalledTimes one finite time per STALLED_TURN line, at least two (read as data)', () => {
+test('3t the derived captures: CLAUDE_T a PostToolUse naming a .jsonl transcript under .claude/projects; firstPost RUN3\'s 13 lines before its POST-MARKER; noWindow TUI_TURN with its three lines carrying model_context_window (two token_count events and the task_started line) losing it; readyTurn TUI_TURN with only its task_complete changed, ending on the ready line; resumeLine a user prompt holding the resume line; two BYPASS.TTY processes carry ISID; stalledTimes one finite time per STALLED_TURN line, at least two (read as data)', () => {
   assert.equal(CLAUDE_T.hook_event_name, 'PostToolUse')
   assert.match(CLAUDE_T.transcript_path, /\/\.claude\/projects\/[^/]+\/[^/]+\.jsonl$/)
   assert.equal(firstPost.length, 13)
   assert.deepEqual(firstPost, F.RUN3.slice(0, 13))
   assert.ok(F.RUN3[13].includes('POST-MARKER'))
-  assert.equal(cut, text(F.TUI_TURN).slice(0, -40))
-  assert.ok(cut.length > 0)
   assert.equal(noWindow.length, F.TUI_TURN.length)
-  assert.equal(F.TUI_TURN.filter((l) => l.includes('"model_context_window":258400')).length, 3)
+  const windowed = F.TUI_TURN.filter((l) => l.includes('"model_context_window":258400')).map((l) => J(l).payload.type)
+  assert.equal(windowed.length, 3)
+  assert.equal(windowed.filter((t) => t === 'token_count').length, 2)
+  assert.equal(windowed.filter((t) => t === 'task_started').length, 1)
   assert.equal(noWindow.filter((l) => l.includes('model_context_window')).length, 0)
   assert.equal(readyTurn.length, F.TUI_TURN.length)
   const changed = readyTurn.filter((l, i) => l !== F.TUI_TURN[i])

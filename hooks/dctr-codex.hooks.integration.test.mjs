@@ -6,15 +6,19 @@
 // SessionStart run are carried by hooks/dctr-restore.integration.test.mjs, and 1b to 1b10, 2b, 3c's gauge half, 3d and
 // 1f's PostToolUse run by hooks/dctr-gauge.integration.test.mjs. The hook payloads, the captured rollout lines and the
 // pane texts come from dctr-codex.fixtures.mjs (Codex 0.156.1, or 0.160.0 where the constant says so) with their
-// session id, transcript_path and cwd pointed at a fixture tree, the only fields a case rewrites unless its comment
-// names a derived line; beside them the herdr shim writes synthetic user, skill and assistant lines into the typer's
-// new rollout, and 1g2's ps listings are written by hand in the captured shape. Each hook runs as a `node` process with
-// its payload on stdin, and the typer and the watcher with their arguments as JSON in argv, under a `herdr` PATH shim
-// that logs every call and plays one pane, in a herdr TUI pane wX:p1 with CLAUDE_PROJECT_DIR naming an empty decoy, and
-// with the caller's GIT_* variables dropped. The hooks read the session's background work under the nearest ancestor
-// whose argv0 is `codex`, so this file runs itself again under argv0 `codex` before any test, and the hooks, the typer
-// and the work processes it starts sit under it, as they sit under Codex; a watcher is started detached through sh, as
-// the UserPromptSubmit hook starts it, so it runs orphaned and never under it. Tests run in file order over one temp
+// session id, transcript_path and cwd pointed at a fixture tree (the typer cases' prompt gate payload included), the
+// red-team marker's file pointed there too, and beyond those only the fields a case passes in its own call set over the
+// capture (a Stop's last_assistant_message, turn_id or stop_hook_active, 1c3's StopFailure fields, 1a2's agent_id and
+// agent_type) or a line its comment names as derived; beside them the herdr shim writes synthetic user, skill and
+// assistant lines into the typer's new rollout, and 1g2's ps listings are written by hand in the captured shape. Each
+// hook runs as a `node` process with its payload on stdin, and the typer and the watcher with their arguments as JSON
+// in argv, under a `herdr` PATH shim that logs every call and plays one pane, in a herdr TUI pane wX:p1 with
+// CLAUDE_PROJECT_DIR naming an empty decoy, and with the caller's GIT_* variables dropped. The hooks read the session's
+// background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
+// before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
+// sit under Codex; a watcher is started detached through sh, as the UserPromptSubmit hook starts it, so it runs
+// orphaned and never under it, and so do the processes a watcher starts (the real cycle hook, where no stub stands in
+// for it, 1d17's among them) and the typer a hook launches detached (1e17's). Tests run in file order over one temp
 // tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
 // when that setup did not complete, and 1a2 does the same when its own restore run does not write the restore file.
 // Each old clause's conjuncts are asserted one by one after the same runs. Every child this file waits on runs under a
@@ -50,8 +54,8 @@ if (path.basename(process.argv0) !== 'codex') {
 // The shim's bin goes first on PATH, which a ':' would split; checked before anything is made.
 if (os.tmpdir().includes(':')) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} holds a ':', which would split the shim's PATH entry`)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-codex-hooks-'))
-// The orphaned watchers and idle processes it started and has not seen exit are killed first, so none writes into the
-// tree while it goes. A pid leaves the list once its process is seen gone, so a reused pid is never signalled.
+// Teardown signals the pids still listed (the watchers this file started and 1g's zombie parent) before removing the
+// tree, so none writes into it while it goes. A pid leaves the list once its process is seen gone.
 const orphans = []
 const drop = (pid) => { const i = orphans.indexOf(pid); if (i >= 0) orphans.splice(i, 1) }
 // A child of this process: listed until its exit is seen.
@@ -230,10 +234,11 @@ test('1c: perm, a PermissionRequest for k1: exit 0, the paused line waiting for 
   pr = project('perm')
   prT = rollout(pr, 'k1', F.TUI_TURN)
   const r = hook('dctr-cycle.mjs', pr, as(F.PERMISSION, pr, 'k1', prT))
-  done.add('1c')
   assert.equal(r.code, 0, r.err)
   assert.ok(recLines(pr, /^- auto-cycle paused: /)[0]?.endsWith(' [session k1]'), JSON.stringify(recLines(pr, /paused/)))
   assert.deepEqual(untag(recLines(pr, /^- auto-cycle paused: /)), ['- auto-cycle paused: waiting for your permission approval'])
+  // 1c1 reads this paused line, so the setup counts as done only once it is asserted.
+  done.add('1c')
   assert.ok(calls(pr).some((c) => c[0] === 'notification' && c.includes('--body') && body(c).startsWith('waiting for your permission approval')), JSON.stringify(calls(pr)))
   assert.ok(calls(pr).some((c) => c[1] === 'report-metadata' && c.includes('autocycle=auto-cycle paused·waiting for your permission approval')), JSON.stringify(calls(pr)))
   assert.ok(!/"decision"|permissionDecision/.test(r.out), r.out)
@@ -395,10 +400,11 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
     sh.stdout.on('data', (d) => { out += d })
     sh.on('error', reject)
     // 'close', not 'exit': only once stdout has closed has the pid been read.
-    sh.on('close', () => {
+    sh.on('close', (code, signal) => {
       const pid = Number(out.trim())
+      if (pid) orphans.push(pid)
+      if (signal || code !== 0) { reject(new Error(`the shell starting a watcher for ${id} ${signal ? `was killed by ${signal}` : `exited ${code}`}`)); return }
       if (!pid) { reject(new Error(`a watcher for ${id} gave no pid`)); return }
-      orphans.push(pid)
       // A zombie is gone, and ps exits 1 with no output once the pid is reaped; any other ps failure throws.
       const gone = () => {
         try { return execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT }).trim()[0] === 'Z' } catch (e) { if (e.status === 1) return true; throw e }
@@ -739,7 +745,7 @@ function typerCase(name, st = {}, env = {}) {
   if (st.staleGated) write(gatedPath, JSON.stringify({ session_id: OLD, at: 1 }))
   const stagedGated = readJson(gatedPath)
   shim(f, { session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT,
-    gateScript: path.join(here, 'dctr-promptgate.mjs'), ups: F.UPS_RESUME_0160, ...st })
+    gateScript: path.join(here, 'dctr-promptgate.mjs'), ups: { ...F.UPS_RESUME_0160, cwd: f.proj, transcript_path: newT }, ...st })
   const args = { pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine: 6, host: 'codex' }
   const r = spawnSync('node', [path.join(here, 'dctr-typer.mjs'), JSON.stringify(args)], { env: { ...baseEnv, TMPDIR: caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: TT, ...env }, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
   if (r.error) throw r.error
@@ -947,7 +953,6 @@ test('1e17: blocked, a Stop for k1 on the ready line launching the real typer, t
 const hasProc = fs.existsSync('/proc/self/stat')
 let psZ, selfFields, selfLstart, me, zom, zParentPid
 const listingSetup = async () => {
-  if (done.has('1g')) return
   const zParent = track(spawn('sh', ['-c', 'true & exec sleep 5'], { stdio: 'ignore', ...LIMIT }))
   zParentPid = zParent.pid
   const psZOf = () => { try { return execFileSync('ps', ['-axo', 'pid=,ppid=,stat='], { encoding: 'utf8', ...LIMIT }).split('\n').map((l) => l.trim().split(/\s+/)).filter((r) => r[1] === String(zParent.pid)).map((r) => [r[0], r[2]])[0] || [] } catch { return [] } }
@@ -956,10 +961,11 @@ const listingSetup = async () => {
   const selfStat = hasProc ? fs.readFileSync('/proc/self/stat', 'utf8') : ''
   selfFields = selfStat.slice(selfStat.lastIndexOf(') ') + 2).split(' ')
   selfLstart = hasProc ? null : Date.parse(execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, ...LIMIT }).trim()) / 1000
+  // 3g and 3g-ps read only psZ, selfFields and selfLstart, read above without the listing.
+  done.add('1g')
   const nowList = processListing()
   zParent.kill()
   me = nowList.procs?.find((p) => p.pid === process.pid); zom = nowList.procs?.find((p) => p.pid === Number(psZ[0]))
-  done.add('1g')
 }
 
 test('1g: with /proc, processListing reads this process as R with stat field 22 as its start, its parent this process\'s parent, and the zombie ps names as Z under its sh parent, started no earlier', { skip: !hasProc && 'no /proc here: 1g-ps runs instead' }, async () => {
@@ -974,8 +980,8 @@ test('1g: with /proc, processListing reads this process as R with stat field 22 
   assert.ok(zom.start >= me.start)
 })
 
-test('3g: with /proc, without the listing: ps names one child of the zombie\'s parent, in state Z; this process\'s stat reads R with a positive field 22', { skip: !hasProc && 'no /proc here: 3g-ps runs instead' }, async () => {
-  await listingSetup()
+test('3g: with /proc, without the listing: ps names one child of the zombie\'s parent, in state Z; this process\'s stat reads R with a positive field 22', { skip: !hasProc && 'no /proc here: 3g-ps runs instead' }, () => {
+  need('1g')
   assert.equal(psZ.length, 2, JSON.stringify(psZ))
   assert.match(psZ[1], /^Z/)
   assert.ok(Number(selfFields[19]) > 0)
@@ -992,8 +998,8 @@ test('1g-ps: with no /proc, processListing reads this process with ps\'s start t
   assert.ok(zom.start >= me.start)
 })
 
-test('3g-ps: with no /proc, without the listing: ps names one child of the zombie\'s parent, in state Z, and gives this process a positive whole start time in seconds', { skip: hasProc && 'linux: 3g runs instead' }, async () => {
-  await listingSetup()
+test('3g-ps: with no /proc, without the listing: ps names one child of the zombie\'s parent, in state Z, and gives this process a positive whole start time in seconds', { skip: hasProc && 'linux: 3g runs instead' }, () => {
+  need('1g')
   assert.equal(psZ.length, 2, JSON.stringify(psZ))
   assert.match(psZ[1], /^Z/)
   assert.ok(Number.isInteger(selfLstart))
