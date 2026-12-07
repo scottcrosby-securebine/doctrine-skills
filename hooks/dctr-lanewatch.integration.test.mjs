@@ -5,13 +5,14 @@
 // threads; and the launch file start writes, run by sh with stub programs. fixture() builds a run in a repository named
 // fxrepo-<n> (marked by an empty .git directory), one worktree per role whose kickoff chain names its record, a lane.log
 // naming each role's pane, and the state a `herdr` PATH shim plays: a node script that logs every call (its argv and
-// DCTR_CALLER), plays each pane from a state file, answers tab create with tab w5:t5 and pane w5:p5, refuses a typed line
+// DCTR_CALLER), plays each pane from a state file, answers tab create with tab w5:t5 and pane w5:p5 (no pane when its state sets noPane), refuses a typed line
 // over 1024 bytes with herdr's pane_send_failed error, and runs a `pane run` line detached in a fresh environment holding
 // only PATH=/usr/bin:/bin, HOME and its own directory, as a herdr pane does; it never reaches a herdr server. A call
 // naming a pane id runs as in a herdr TUI pane (HERDR_ENV=1, TERM_PROGRAM=herdr) unless its environment overrides that.
 // Each defect case sits beside its known-good twin. A title starting "clause 2x:" ports that clause of
 // hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that clause's order; it names
-// the case its fixture belongs to and the answer the test asserts for it, nothing beyond those inputs. Titles starting
+// the case its fixture belongs to and the answer the test asserts for it, nothing beyond those inputs. A title with no
+// clause name ports no clause: the mutant sweep's tests, each naming its cases and the answer asserted. Titles starting
 // "clause 3" prove, without the watcher, that the fixtures and instruments carry what the clause 2 tests rest on;
 // clause 3g is split, its claude stub half here and its held fixture half in hooks/dctr-lanewatch.test.mjs. Clause 2ap2
 // runs this file's own contender `stop` and `gate` lines, read from this file's source, in a worker. A process this
@@ -59,7 +60,7 @@ if (a[0] === 'pane' && a[1] === 'get') {
   process.exit(0)
 }
 if (a[0] === 'notification') { log({}); console.log('shown'); process.exit(0) }
-if (a[0] === 'tab' && a[1] === 'create') { log({}); console.log(JSON.stringify({ result: { tab: { tab_id: 'w5:t5' }, root_pane: { pane_id: 'w5:p5' } } })); process.exit(0) }
+if (a[0] === 'tab' && a[1] === 'create') { log({}); console.log(JSON.stringify({ result: { tab: { tab_id: 'w5:t5' }, ...(s.noPane ? {} : { root_pane: { pane_id: 'w5:p5' } }) } })); process.exit(0) }
 // herdr's own limit: a typed line over 1024 bytes is refused while the terminal is in canonical mode.
 const long = a.slice(3).flatMap((x) => x.split('\\n')).find((l) => Buffer.byteLength(l) > 1024)
 if (a[0] === 'pane' && ['run', 'send-text'].includes(a[1]) && (long !== undefined || s.failRun)) {
@@ -456,6 +457,39 @@ test('clause 2az: stop on a dead holder\'s lock behind a fresh .break gate: exit
   assert.match(rGated.err, /left/, d)
   assert.doesNotMatch(rGated.out, /removed/, d)
   assert.ok(fs.existsSync(glock), d)
+})
+
+test('start whose tab create reply names no pane: exit 1, one stderr line saying no pane was made, the last call tab close w5:t5, no lock, start lock or tmpdir, and no create line; the shim, asked without start, answers that tab create with tab w5:t5 and no root_pane', async () => {
+  const paneless = fixture({})
+  setShimTop(paneless, { noPane: true })
+  const env = { DCTR_ROLE: 'orchestrator', DCTR_RUN: paneless.run, HERDR_PANE_ID: 'w0:p0', HERDR_WORKSPACE_ID: 'w0', PATH: `${bin}:/usr/bin:/bin`, TMPDIR: T, SHIM_DIR: paneless.dir }
+  const r = await proc(['start'], env, paneless.repo)
+  const calls = shimLog(paneless).map((e) => e.argv.slice(0, 3).join(' '))
+  const left = ['lanewatch.lock', 'lanewatch.start.lock', 'tmpdir'].filter((f) => fs.existsSync(path.join(paneless.run, f)))
+  const reply = spawnSync(path.join(bin, 'herdr'), ['tab', 'create'], { encoding: 'utf8', env: { ...SCRUBBED, SHIM_DIR: paneless.dir }, timeout: 10000 })
+  const d = JSON.stringify([r, calls, left, reply.stdout])
+  assert.equal(r.code, 1, d)
+  assert.equal(r.err, 'dctr-lanewatch: no pane was made for the watcher', d)
+  assert.equal(calls.at(-1), 'tab close w5:t5', d)
+  assert.deepEqual(left, [], d)
+  assert.doesNotMatch(fs.readFileSync(path.join(paneless.run, 'lane.log'), 'utf8'), / create orchestrator /, d)
+  assert.deepEqual(JSON.parse(reply.stdout), { result: { tab: { tab_id: 'w5:t5' } } }, d)
+})
+
+test('clearDeadLock on a live sleep\'s lock: alive, the lock unchanged; on a dead holder\'s lock: removed, no lock; on a dead holder\'s lock behind a fresh .break gate: left, the lock unchanged', () => {
+  const dir = path.join(tmp, 'cleardead'); fs.mkdirSync(dir)
+  const lk = path.join(dir, 'r.lock'), sleeper = own(spawn('sleep', ['30'])), deadText = lockText(spawnSync('true').pid)
+  write(lk, lockText(sleeper.pid)); const live = lanewatch.clearDeadLock(lk); const liveText = readOr(lk)
+  write(lk, deadText); const dead = lanewatch.clearDeadLock(lk); const deadGone = !fs.existsSync(lk)
+  write(lk, deadText); fs.mkdirSync(`${lk}.break`); const gated = lanewatch.clearDeadLock(lk); const gatedText = readOr(lk)
+  sleeper.kill('SIGKILL')
+  const d = JSON.stringify([live, liveText, dead, deadGone, gated, gatedText])
+  assert.equal(live, 'alive', d)
+  assert.equal(liveText, lockText(sleeper.pid), d)
+  assert.equal(dead, 'removed', d)
+  assert.ok(deadGone, d)
+  assert.equal(gated, 'left', d)
+  assert.equal(gatedText, deadText, d)
 })
 
 // ---------------------------------------------------------------- round-4 repairs (WB44)

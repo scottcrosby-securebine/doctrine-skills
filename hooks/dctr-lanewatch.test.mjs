@@ -9,8 +9,8 @@
 // parse; it never reaches a herdr server. Each defect case sits beside its known-good twin. A title starting "clause 2x:"
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
-// inputs. One test is new and ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
+// clause 2e's no-typing assertion rests on, and the mutant sweep's tests, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left.
 // Files go under a temp directory this file makes, sets as TMPDIR and removes, with CLAUDE_CONFIG_DIR under it too.
@@ -739,6 +739,67 @@ test('clause 2ba3: watch whose lock check ends it after one poll, then endRow: o
   assert.equal(none.out, '', d)
 })
 
+// ---------------------------------------------------------------- the sweep's cases (e20-unit-lanewatch)
+
+test('a session first read past its tier: nothing after one poll, one past-tier event after the second; past tier, then stale, then past tier again: no past-tier event until the second fresh poll', () => {
+  const fresh = fixture({ f: { record: ON }, g: { record: ON } })
+  for (const r of ['f', 'g']) transcript(fresh, r, [asst(ago(60000), 'working', { input_tokens: 150000 })])
+  const w = watcher(fresh)
+  bridge('S-f', 300000); bridge('S-g', 300000); polls(fresh, w)
+  const once = events(fresh)
+  bridge('S-g', 300000, 2 * BRIDGE_EXPIRY_MS); polls(fresh, w)
+  const afterStale = events(fresh).filter((e) => e.startsWith('context g '))
+  bridge('S-g', 300000); polls(fresh, w)
+  const freshOnce = events(fresh).filter((e) => e.startsWith('context g '))
+  polls(fresh, w)
+  assert.deepEqual(once, [], show(fresh))
+  assert.deepEqual(afterStale, ['context g S-g unknown'], show(fresh))
+  assert.deepEqual(freshOnce, ['context g S-g unknown'], show(fresh))
+  assert.deepEqual(events(fresh).filter((e) => e.startsWith('context f ')), ['context f S-f past tier 215000 at 300000'], show(fresh))
+  assert.deepEqual(events(fresh).filter((e) => e.startsWith('context g ')), ['context g S-g unknown', 'context g S-g past tier 215000 at 300000'], show(fresh))
+})
+test('bridge files at 300000 naming another session (o), with used the string "300000" (u), and with no window under a 60% tier (nw), beside a good one (k), two polls: one event, k\'s past-tier line', () => {
+  const bad = fixture({ o: { record: ON }, u: { record: ON }, nw: { record: '- State: Open\n- auto-cycle: on cap 10 tier 60%\n' }, k: { record: ON } })
+  for (const r of ['o', 'u', 'nw', 'k']) transcript(bad, r, [asst(ago(60000), 'working', { input_tokens: 150000 })])
+  write(bridgeFile('S-o'), JSON.stringify({ session_id: 'S-z', window: 1000000, used: 300000 }))
+  write(bridgeFile('S-u'), JSON.stringify({ session_id: 'S-u', window: 1000000, used: '300000' }))
+  write(bridgeFile('S-nw'), JSON.stringify({ session_id: 'S-nw', used: 300000 }))
+  bridge('S-k', 300000)
+  polls(bad, watcher(bad), 2)
+  assert.deepEqual(events(bad), ['context k S-k past tier 215000 at 300000'], show(bad))
+})
+test('a ready line read through a restore file naming another session (rs), and an unwarned ready entry followed by a system entry (sy): one event, stalled for sy naming the ready entry', () => {
+  const at = ago(READY_LIMIT_MS + 60000)
+  const rf = fixture({ rs: {}, sy: {} })
+  transcript(rf, 'rs', [asst(at, READY)])
+  write(restoreFile(rf.pane.rs), JSON.stringify({ session_id: 'S-other', transcript_path: path.join(rf.dir, 'rs.jsonl') }))
+  transcript(rf, 'sy', [asst(at, READY), JSON.stringify({ type: 'system', timestamp: ago(1000), subtype: 'turn_duration', content: 'done' })])
+  polls(rf, watcher(rf))
+  assert.deepEqual(events(rf), [`stalled sy S-sy ${at}`], show(rf))
+})
+test('two markers pending at once for an idle pane, two polls: two held events, one per marker', () => {
+  const two = fixture({ a: {} })
+  for (const m of ['X1.md', 'X2.md']) write(path.join(two.run, 'pending', 'a', m), '')
+  polls(two, watcher(two), 2)
+  assert.deepEqual(events(two), ['held a X1.md', 'held a X2.md'], show(two))
+})
+test('an R7 and an R9 paused line for the pane\'s session standing at once after an on line: two pause events, each naming its line', () => {
+  const both = fixture({ a: { record: `${ON}${pausedLine(pauseReason('R7'), 'S-a')}\n${pausedLine(pauseReason('R9'), 'S-a')}\n` } })
+  polls(both, watcher(both))
+  assert.deepEqual(events(both), [`pause a line 3 auto-cycle paused: ${pauseReason('R7')}`, `pause a line 4 auto-cycle paused: ${pauseReason('R9')}`], show(both))
+})
+test('an unwoken line naming the orchestrator written without its newline: no notification and no line appended; once completed: one notification', () => {
+  const half = fixture({ a: {} })
+  const line = `${new Date().toISOString()} unwoken orchestrator 2026-11-09T04:00:01.000Z`
+  write(path.join(half.run, 'events.log'), line)
+  const w = watcher(half)
+  polls(half, w)
+  const before = { notes: notes(half).length, text: fs.readFileSync(path.join(half.run, 'events.log'), 'utf8') }
+  fs.appendFileSync(path.join(half.run, 'events.log'), '\n'); polls(half, w)
+  assert.deepEqual(before, { notes: 0, text: line }, show(half))
+  assert.equal(notes(half).length, 1, show(half))
+})
+
 // ---------------------------------------------------------------- clause 3: the fixtures carry it
 
 test('clause 3h: without the watcher: the loud fixture\'s m record stands paused on R8 and p\'s on R7, al\'s on a round alarm, its seeded lines are unwoken lines for the orchestrator (0) and a (1), and its limits.log reads account then model', () => {
@@ -774,8 +835,10 @@ test('clause 3a: without the watcher: the shim answers a null session with no ag
   assert.throws(() => JSON.parse(nt.stdout), SyntaxError)
 })
 
+let shimProof
 test('the shim\'s log, without the watcher: a pane run call is logged as typed and a pane get call as not, each with its argv', () => {
   const fx = fixture({ a: {} })
+  shimProof = fx.dir
   process.env.SHIM_DIR = fx.dir
   for (const args of [['pane', 'run', fx.pane.a, 'true'], ['pane', 'get', fx.pane.a]]) spawnSync(path.join(bin, 'herdr'), args, { env: { ...process.env }, timeout: 10000 })
   assert.deepEqual(shimLog(fx).map((e) => [e.argv, e.typed]), [[['pane', 'run', fx.pane.a, 'true'], true], [['pane', 'get', fx.pane.a], false]])
@@ -821,4 +884,16 @@ test('clause 3d: without the watcher: the reader fixture\'s lane.log names w1:p1
 test('clause 3j: without the watcher: the 2bl2 events.log reads as unwoken, unfinished and skip, each naming the orchestrator then a', () => {
   const parsed = parseWakeLines(fs.readFileSync(path.join(stallFx.run, 'events.log'), 'utf8'))
   assert.deepEqual(parsed.map((w) => `${w.word} ${w.role}`), ['unwoken orchestrator', 'unwoken a', 'unfinished orchestrator', 'unfinished a', 'skip orchestrator', 'skip a'])
+})
+
+// Last, so it reads what every test before it left.
+const fixtureDirs = () => fs.readdirSync(tmp).filter((d) => /^f\d+$/.test(d)).map((d) => path.join(tmp, d))
+test('every fixture in this file: no shim log but the shim proof\'s holds a typing call (run, send-text, send-keys, prompt), and every events.log line starts with an ISO time', () => {
+  const typed = fixtureDirs().filter((d) => shimLog({ dir: d }).some((e) => e.typed))
+  const lines = fixtureDirs().flatMap((d) => { try { return fs.readFileSync(path.join(d, `fxrepo-${path.basename(d).slice(1)}`, '.doctrine/records/orchestrate/events.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } })
+  const bad = lines.filter((l) => !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z \S/.test(l))
+  assert.ok(fixtureDirs().length > 40, String(fixtureDirs().length))
+  assert.ok(lines.length > 100, String(lines.length))
+  assert.deepEqual(typed, [shimProof])
+  assert.deepEqual(bad, [])
 })
