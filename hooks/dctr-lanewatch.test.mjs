@@ -1,8 +1,10 @@
 // node:test fast suite for hooks/dctr-lanewatch.mjs, the lane watcher (E15 The lane watcher, Recovery), run in this
 // process: createWatcher's polls over fixture runs and the methods it returns, watch's loop with an injected timer and
 // lock check, clearDeadLock on locks naming a live, a dead and a gated dead holder, and the three constants. It starts
-// no watcher, start or stop process; those, the rest of the run lock's own cases, and every proof that needs a stub
-// program are in hooks/dctr-lanewatch.integration.test.mjs. fixture() builds a run in a repository named
+// no watcher, start or stop process; those and the rest of the run lock's own cases are in
+// hooks/dctr-lanewatch.integration.test.mjs. Its one stub program is the /bin/sh herdr shim below, and the proofs that
+// run it without the watcher are here: clause 3a, clause 3g's held half and the two shim tests. The integration file's
+// node herdr shim and its claude stub, and the proofs that run them, are there. fixture() builds a run in a repository named
 // fxrepo-<n> (marked by an empty .git directory), one worktree per role whose kickoff chain names its record, a lane.log
 // naming each role's pane, and the pane states a `herdr` PATH shim plays: a /bin/sh script that logs every call it gets
 // (its argv and DCTR_CALLER) and answers `pane get` from a reply file per pane, exits 1 with a server_error for a pane
@@ -11,15 +13,17 @@
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
 // inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, and the direct tests of createWatcher's returned methods and of clearDeadLock, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, the direct tests of createWatcher's returned methods and of clearDeadLock, and watch called as start calls it, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
-// The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left.
+// The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left,
+// and each of those first calls need(), which throws a plain Error, never an assertion, when that earlier test did not
+// run or threw anything but an assertion, so a crash upstream makes the reader error instead of failing an assertion.
 // Files go under a temp directory this file makes, sets as TMPDIR and removes, with CLAUDE_CONFIG_DIR under it too.
 // Every module-scope table, emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
-import { test, after } from 'node:test'
+import { test as nodeTest, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -37,6 +41,16 @@ const write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the table is empty'); return r }
+// Each test by its key, the title up to its first colon, once it starts, and once it throws anything but an assertion;
+// the error is rethrown as it was thrown.
+const started = new Set(), crashed = new Set()
+const key = (title) => title.split(':')[0]
+const test = (title, fn) => nodeTest(title, async () => {
+  started.add(key(title))
+  try { await fn() } catch (e) { if (!(e instanceof assert.AssertionError)) crashed.add(key(title)); throw e }
+})
+/** Throws a plain Error unless the test keyed `k` ran without throwing anything but an assertion. */
+const need = (k, what) => { if (!started.has(k) || crashed.has(k)) throw new Error(`${k} did not complete: ${what}`) }
 
 // The shim: one log record per call, `<ok|failed>`, DCTR_CALLER, the argument count, then each argument, every field
 // ended by a NUL byte, which no argument can hold, so every argument's bytes and boundaries come back exactly.
@@ -60,7 +74,7 @@ process.env.PATH = `${bin}:${process.env.PATH}`
 
 const lanewatch = await import('./dctr-lanewatch.mjs')
 const { createWatcher, POLL_MS, READY_LIMIT_MS, BRIDGE_EXPIRY_MS } = lanewatch
-const { restoreFile, stateDir } = await import('./dctr-state.mjs')
+const { restoreFile, stateDir, takeRunLock, ownsRunLock, releaseRunLock } = await import('./dctr-state.mjs')
 const { bridgeFile } = await import('./dctr-bridge.mjs')
 const { pausedLine, pauseReason, pauseCode, standingPauses, pausingStates } = await import('./dctr-pauses.mjs')
 const { parseWakeLines, parseLimits } = await import('./dctr-run.mjs')
@@ -153,9 +167,11 @@ test('clause 2a: a report file and a part file land in the inbox between polls: 
   assert.deepEqual(afterOne, ['report 20261109T090000000Z.1-a-report.md'], show(inbox))
 })
 test('clause 2b: two more polls over that unchanged inbox: no line added', () => {
+  need('clause 2a', 'the inbox fixture, afterOne and the two polls after it')
   assert.deepEqual(events(inbox), afterOne, show(inbox))
 })
 test('clause 2b2: a watcher started again on that run: no report raised again', () => {
+  need('clause 2a', 'the inbox fixture and afterOne')
   polls(inbox, watcher(inbox))
   assert.deepEqual(events(inbox), afterOne, show(inbox))
 })
@@ -200,6 +216,7 @@ test('clause 2f: s1 past its deadline whose handle never grows, over three polls
   assert.equal(events(waves).filter((e) => e.startsWith('deadline a s1 line ')).length, 1, show(waves))
 })
 test('clause 2g: in that run s2 past its deadline growing each poll, s3 undated and s4 ahead: no event but s1\'s', () => {
+  need('clause 2f', 'the waves fixture and its three polls')
   assert.ok(events(waves).every((e) => e.startsWith('deadline a s1 line ')), show(waves))
 })
 
@@ -355,6 +372,7 @@ test('clause 2l: one account line seen on a first poll, then an account, a model
   assert.equal(limEv.length, 3, show(lim))
 })
 test('clause 2m: those events: each account event names role, time, reset and the wake-all command; the model event /model; the other event its error', () => {
+  need('clause 2l', 'the limits fixture, firstEv and limEv')
   const CMD = `roll, then run: node '/plugin/hooks/dctr-send.mjs' wake-all '${lim.run}'`
   assert.equal(firstEv[0], `limit a account 2026-11-09T04:00:01.000Z reset ${RESET} ${CMD}`)
   assert.equal(limEv[0], `limit b account 2026-11-09T04:00:02.000Z reset ${RESET} ${CMD}`)
@@ -362,6 +380,7 @@ test('clause 2m: those events: each account event names role, time, reset and th
   assert.equal(limEv[2], 'limit a other 2026-11-09T04:00:04.000Z error server_error')
 })
 test('clause 2l2: then a woken line and a third account line, and a watcher started again on that run: no limit event and no notification raised again', () => {
+  need('clause 2l', 'the limits fixture and its watcher lim.w')
   midNotes = notes(lim).length
   sleep(5)
   fs.appendFileSync(path.join(lim.run, 'events.log'), `${new Date().toISOString()} woken a 2026-11-09T04:00:01.000Z\n`)
@@ -374,6 +393,8 @@ test('clause 2l2: then a woken line and a third account line, and a watcher star
   assert.equal(notes(lim).length, limNotes, show(lim))
 })
 test('clause 2n: that run: one notification after the first account line, none for the second, one more after the woken line, each titled with the repo name, reset and wake-all, with --sound request', () => {
+  need('clause 2l', 'the limits fixture and firstNotes')
+  need('clause 2l2', 'midNotes, titles and its polls')
   assert.equal(firstNotes, 1)
   assert.equal(midNotes, 1)
   assert.equal(notes(lim).length, 2)
@@ -503,8 +524,22 @@ test('clause 2ab: watch with a timer that stops it at its second wait: watch is 
   process.env.SHIM_DIR = looped.dir
   // Caught by identity, so any error the unit throws itself still fails the test as that error.
   const STOP = {}
-  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw STOP }, () => true).catch((e) => { if (e !== STOP) throw e })
+  // Two arguments, as the selftest called it, so watch's own default holds runs.
+  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw STOP }).catch((e) => { if (e !== STOP) throw e })
   assert.equal(typeof lanewatch.watch, 'function')
+  assert.deepEqual(waits, [POLL_MS, POLL_MS])
+  assert.equal(loopPolls, 2)
+})
+test('watch as start calls it, holds reading ownsRunLock on a lock this process took, with a timer that stops it at its second wait: waits [POLL_MS, POLL_MS], two polls', async () => {
+  const lk = path.join(tmp, 'watchlock', 'run.lock'); fs.mkdirSync(path.dirname(lk))
+  const took = takeRunLock(lk)
+  const waits = []
+  let loopPolls = 0
+  const STOP = {}
+  try {
+    await lanewatch.watch({ poll: () => { loopPolls += 1 } }, async (ms) => { waits.push(ms); if (waits.length >= 2) throw STOP }, () => ownsRunLock(lk)).catch((e) => { if (e !== STOP) throw e })
+  } finally { releaseRunLock(lk) }
+  assert.equal(took, true)
   assert.deepEqual(waits, [POLL_MS, POLL_MS])
   assert.equal(loopPolls, 2)
 })
@@ -610,9 +645,11 @@ test('clause 2bc: a round alarm ruled and fired again while no watcher ran: two 
   assert.equal(pauseCount('al'), 2, JSON.stringify(events(pa)))
 })
 test('clause 2bd: in that run a paused line resolved by an on line and written again in the same words: two pause events for pp', () => {
+  need('clause 2bc', 'the pa fixture and its two watchers\' polls')
   assert.equal(pauseCount('pp'), 2, JSON.stringify(events(pa)))
 })
 test('clause 2be: in that run a question answered and opened again in the same words: two pause events for qq', () => {
+  need('clause 2bc', 'the pa fixture and its two watchers\' polls')
   assert.equal(pauseCount('qq'), 2, JSON.stringify(events(pa)))
 })
 
@@ -839,6 +876,7 @@ test('clearDeadLock on a lock naming this live process: alive, the lock unchange
 // ---------------------------------------------------------------- clause 3: the fixtures carry it
 
 test('clause 3h: without the watcher: the loud fixture\'s m record stands paused on R8 and p\'s on R7, al\'s on a round alarm, its seeded lines are unwoken lines for the orchestrator (0) and a (1), and its limits.log reads account then model', () => {
+  need('clause 2bl', 'the loud fixture')
   const reason = (r) => standingPauses(parseRecord(fs.readFileSync(loudFx.record[r], 'utf8')).entries).map((x) => pauseCode(x.reason))
   const wake = parseWakeLines(`${UNWOKEN_O}\n${UNWOKEN_A}\n`), lim2 = parseLimits(fs.readFileSync(path.join(loudFx.run, 'limits.log'), 'utf8'))
   assert.deepEqual(reason('m'), ['R8'])
@@ -849,6 +887,7 @@ test('clause 3h: without the watcher: the loud fixture\'s m record stands paused
 })
 
 test('clause 3g (held half): without the watcher: a working pane reads working through the shim, the held fixture\'s markers are X1.md and X2.md under <run>/pending/a, and there is no <run>/held/', () => {
+  need('clause 2bg', 'the held fixture hm, its X2.md marker and the polls after it')
   const fx = fixture({ a: { shim: { status: 'working' } } })
   process.env.SHIM_DIR = fx.dir
   const g = spawnSync(path.join(bin, 'herdr'), ['pane', 'get', fx.pane.a], { encoding: 'utf8', timeout: 10000 })
@@ -894,6 +933,8 @@ test('the shim, without the watcher: notification show a<TAB>b and notification 
 })
 
 test('clause 3b: without the watcher: s1 and s2 past their deadlines, s3 none, s4 ahead; s1\'s handle 1 byte, s2\'s 9; the old ready line past the limit when written and the young one within it', () => {
+  need('clause 2f', 'the waves fixture and the appends between its polls')
+  need('clause 2i', 'the held fixture and heldWritten')
   const size = (s) => fs.statSync(path.join(waves.wt.a, `${s}.out`)).size
   const rec = fs.readFileSync(waves.record.a, 'utf8')
   const dl = [...rec.matchAll(/seat (s\d) handle \S+(?: deadline (\S+))?/g)].map((m) => [m[1], m[2] ? Date.parse(m[2]) : null])
@@ -908,6 +949,9 @@ test('clause 3b: without the watcher: s1 and s2 past their deadlines, s3 none, s
 })
 
 test('clause 3c: without the watcher: 150000 plus 65000 is 215000, above 205000 and below 216000; S-x\'s bridge older than the expiry and S-y\'s younger when written; the twin\'s record warns S-w', () => {
+  need('clause 2j', 'the tier fixture')
+  need('clause 2k', 'the S-x and S-y bridge files and yWritten')
+  need('clause 2au', 'S-x\'s bridge file left stale')
   assert.equal(150000 + 65000, 215000)
   assert.ok(205000 < 215000)
   assert.ok(216000 > 215000)
@@ -917,6 +961,7 @@ test('clause 3c: without the watcher: 150000 plus 65000 is 215000, above 205000 
 })
 
 test('clause 3c2: without the watcher: the stall fixture\'s own record warns S-own, other warns S-gone and not S-other, and none warns nobody', () => {
+  need('clause 2i2', 'the unw fixture')
   assert.match(fs.readFileSync(unw.record.own, 'utf8'), /^- auto-cycle: warned S-own /m)
   assert.match(fs.readFileSync(unw.record.other, 'utf8'), /^- auto-cycle: warned S-gone /m)
   assert.doesNotMatch(fs.readFileSync(unw.record.other, 'utf8'), /warned S-other\b/)
@@ -924,6 +969,7 @@ test('clause 3c2: without the watcher: the stall fixture\'s own record warns S-o
 })
 
 test('clause 3d: without the watcher: the reader fixture\'s lane.log names w1:p1, whose pane has session S-a, and w7:p7 has none', () => {
+  need('clause 2p', 'the viaReader fixture and its w7:p7 pane')
   assert.match(fs.readFileSync(path.join(viaReader.run, 'lane.log'), 'utf8'), /create a w1:p1 /)
   const s = JSON.parse(fs.readFileSync(path.join(viaReader.dir, 'shim.json'), 'utf8'))
   assert.equal(s.panes['w1:p1'].session, 'S-a')
@@ -931,6 +977,7 @@ test('clause 3d: without the watcher: the reader fixture\'s lane.log names w1:p1
 })
 
 test('clause 3j: without the watcher: the 2bl2 events.log reads as unwoken, unfinished and skip, each naming the orchestrator then a', () => {
+  need('clause 2bl2', 'the stall fixture\'s events.log')
   const parsed = parseWakeLines(fs.readFileSync(path.join(stallFx.run, 'events.log'), 'utf8'))
   assert.deepEqual(parsed.map((w) => `${w.word} ${w.role}`), ['unwoken orchestrator', 'unwoken a', 'unfinished orchestrator', 'unfinished a', 'skip orchestrator', 'skip a'])
 })
@@ -938,8 +985,12 @@ test('clause 3j: without the watcher: the 2bl2 events.log reads as unwoken, unfi
 // Last, so it reads what every test before it left.
 const fixtureDirs = () => fs.readdirSync(tmp).filter((d) => /^f\d+$/.test(d)).map((d) => path.join(tmp, d))
 test('every fixture in this file: no shim log but the shim proof\'s holds a typing call (run, send-text, send-keys, prompt), and every events.log line starts with an ISO time', () => {
+  need('the shim\'s log, without the watcher', 'shimProof')
+  if (crashed.size) throw new Error(`${[...crashed].join(', ')} did not complete: the fixtures and events.log lines this test reads`)
   const typed = fixtureDirs().filter((d) => shimLog({ dir: d }).some((e) => e.typed))
-  const lines = fixtureDirs().flatMap((d) => { try { return fs.readFileSync(path.join(d, `fxrepo-${path.basename(d).slice(1)}`, '.doctrine/records/orchestrate/events.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } })
+  // Only the empty element after the last newline is dropped, so an empty line inside the log is checked and fails.
+  const logLines = (t) => { const l = t.split('\n'); if (l.at(-1) === '') l.pop(); return l }
+  const lines = fixtureDirs().flatMap((d) => { try { return logLines(fs.readFileSync(path.join(d, `fxrepo-${path.basename(d).slice(1)}`, '.doctrine/records/orchestrate/events.log'), 'utf8')) } catch { return [] } })
   const bad = lines.filter((l) => !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z \S/.test(l))
   assert.ok(fixtureDirs().length > 40, String(fixtureDirs().length))
   assert.ok(lines.length > 100, String(lines.length))

@@ -18,13 +18,15 @@
 // runs this file's own contender `stop` and `gate` lines, read from this file's source, in a worker. A process this
 // file spawns through proc is killed with SIGKILL past 60 s and resolves with its code null, which fails a test
 // asserting code 0 or 1 and passes one asserting only a non-zero code; spawnSync calls carry a timeout. The tests share
-// fixtures, TMPDIR and stub programs, and run in file order: some read what an earlier test left. Files go under a temp
+// fixtures, TMPDIR and stub programs, and run in file order: some read what an earlier test left, and each of those
+// first calls need(), which throws a plain Error, never an assertion, when that earlier test did not run or threw
+// anything but an assertion, so a crash upstream makes the reader error instead of failing an assertion. Files go under a temp
 // directory this file makes, sets as TMPDIR and removes, with CLAUDE_CONFIG_DIR under it. Every module-scope table,
 // emptied, trips a test.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
-import { test, after } from 'node:test'
+import { test as nodeTest, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -44,6 +46,16 @@ const write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 /** A child this file starts, killed by the after hook if a test leaves it running. */
 const own = (c) => { children.push(c); return c }
+// Each test by its key, the title up to its first colon, once it starts, and once it throws anything but an assertion;
+// the error is rethrown as it was thrown.
+const started = new Set(), crashed = new Set()
+const key = (title) => title.split(':')[0]
+const test = (title, fn) => nodeTest(title, async () => {
+  started.add(key(title))
+  try { await fn() } catch (e) { if (!(e instanceof assert.AssertionError)) crashed.add(key(title)); throw e }
+})
+/** Throws a plain Error unless the test keyed `k` ran without throwing anything but an assertion. */
+const need = (k, what) => { if (!started.has(k) || crashed.has(k)) throw new Error(`${k} did not complete: ${what}`) }
 
 const bin = path.join(tmp, 'bin')
 write(path.join(bin, 'herdr'), `#!${process.execPath}
@@ -157,10 +169,12 @@ test('clause 2q: start in a herdr TUI pane w0:p0: exit 0, a create line laneOf r
   assert.match(readOr(path.join(st.run, 'launch', 'orchestrator.sh')), /DCTR_ROLE='?orchestrator'? /, d)
 })
 test('clause 2r: that start: <run>/tmpdir holds its TMPDIR', () => {
+  need('clause 2q', 'its start, st and T2')
   assert.ok(fs.existsSync(path.join(st.run, 'tmpdir')), JSON.stringify(rStart))
   assert.equal(fs.readFileSync(path.join(st.run, 'tmpdir'), 'utf8'), T2)
 })
 test('clause 2s: that start\'s pane command, run in a fresh environment: node gets DCTR_CALLER=watcher and the start call\'s DCTR_RUN, PATH and TMPDIR, and the watcher holds the lock; then stop', async () => {
+  need('clause 2q', 'its start, st, envLog, startPath and T2')
   const paneCmd = shimLog(st).find((e) => e.argv[0] === 'pane' && e.argv[1] === 'run')?.argv[3]
   const nodeEnv = envOf(envLog)
   const stHolder = lockPid(path.join(st.run, 'lanewatch.lock'))
@@ -186,7 +200,7 @@ test('clause 2t: a watcher running, then a second watcher and a second start: ea
   const firstAlive = first.exitCode === null
   const firstExit = new Promise((r) => first.on('exit', (code, sig) => r([code, sig])))
   const rStop = await proc(['stop'], watchEnv)
-  const stopped = await Promise.race([firstExit, new Promise((r) => setTimeout(() => r('still running'), 30000))])
+  const stopped = await Promise.race([firstExit, new Promise((r) => setTimeout(() => r('still running'), 5000))])
   if (first.exitCode === null) first.kill('SIGKILL')
   const d = JSON.stringify([rSecond, rStart2, firstAlive, rStop, stopped])
   assert.notEqual(rSecond.code, 0, d)
@@ -280,6 +294,7 @@ test('clause 2af2: stop on a fresh lock whose pid has exited: exit 0 and the loc
   assert.ok(!fs.existsSync(path.join(deadHolder.run, 'lanewatch.lock')), JSON.stringify(rDeadStop))
 })
 test('clause 2af: stop on a live pid whose lock was last renewed ten polls ago: that process lives on, stop non-zero, and the lock still names it', () => {
+  need('clause 2af2', 'its stop on the imposter lock, rImp, impAlive and sleeperPid')
   const d = JSON.stringify([rImp, impAlive])
   assert.ok(impAlive, d)
   assert.notEqual(rImp.code, 0, d)
@@ -365,6 +380,7 @@ test('clause 2av: a dead holder\'s lock taken and released, then a second dead h
   assert.ok(!fs.existsSync(`${lk}.break`), d)
 })
 test('clause 2aw: a lock whose holder names another pid namespace, its pid dead here: not taken, and the lock still names that namespace', async () => {
+  need('clause 2av', 'lockState.lk and lockState.dead')
   const { lk, dead } = lockState
   write(lk, `pid ${dead()}\nns pid:[elsewhere]@1\ntoken \n`)
   const foreign = takeRunLock(lk)
@@ -374,6 +390,7 @@ test('clause 2aw: a lock whose holder names another pid namespace, its pid dead 
   assert.match(text, /elsewhere/)
 })
 test('clause 2bb: a dead holder\'s lock behind a .break gate older than its limit: the first take false, the second true', async () => {
+  need('clause 2av', 'lockState.lk and lockState.dead')
   const { lk, dead } = lockState
   // WB30's bound: taken through takeRunLock, so it carries this process's pid namespace on any host (WB45).
   const tookOwn = takeRunLock(lk); const oldT = (Date.now() - 10 * POLL_MS) / 1000; fs.utimesSync(lk, oldT, oldT)
@@ -390,6 +407,7 @@ test('clause 2bb: a dead holder\'s lock behind a .break gate older than its limi
   assert.deepEqual(throughOld, [false, true])
 })
 test('clause 2ax: a lock this process took, aged ten polls: ownsRunLock true and renews it; once the lock names a live sleep, watch polls zero times', () => {
+  need('clause 2bb', 'lockState.tookOwn, mine, renewed and polled')
   const { tookOwn, mine, renewed, polled } = lockState
   const d = JSON.stringify([tookOwn, mine, renewed, polled])
   assert.equal(tookOwn, true, d)
@@ -424,6 +442,7 @@ test('clause 2ba: a running watcher whose lock comes to name another live holder
   assert.equal(left, String(other.pid), d)
 })
 test('clause 2ba2: that watcher\'s ending line, after a status row, starts a row of its own beginning `dctr-lanewatch: ` and holding no status text', () => {
+  need('clause 2ba', 'lost.statusFirst and lost.werr')
   const endRow = paneRows(lost.werr).find((r) => /no longer names this watcher/.test(r))
   const d = JSON.stringify([lost.statusFirst, endRow, lost.werr])
   assert.ok(lost.statusFirst, d)
@@ -567,7 +586,8 @@ test('clause 2ap: the run lock under every schedule of two and three contenders,
   const lockPath = path.join(box, 'run.lock')
   const workerFile = path.join(tmp, 'contender.mjs')
   write(workerFile, CONTENDER)
-  const live = [own(spawn('sleep', ['300'])), own(spawn('sleep', ['300'])), own(spawn('sleep', ['300']))]
+  // Each outlives any run of the test, which kills them at its end; the after hook kills any it leaves.
+  const live = [own(spawn('sleep', ['3600'])), own(spawn('sleep', ['3600'])), own(spawn('sleep', ['3600']))]
   const deadPid = String(spawnSync('true', { timeout: 10000 }).pid)
   const files = () => {
     const out = []
@@ -675,7 +695,7 @@ gate(); Atomics.store(steps, 0, 2)`, { eval: true, workerData: sab })
   const handled = until(() => Atomics.load(waits, 1) > returned && (Atomics.load(steps, 0) === 2 || Atomics.load(waits, 0) > Atomics.load(waits, 1)), 60000)
   const afterLate = Atomics.load(steps, 0)
   Atomics.store(turn, 0, 1); Atomics.notify(turn, 0)
-  until(() => Atomics.load(steps, 0) === 2, 60000)
+  until(() => Atomics.load(steps, 0) === 2, 2000)
   const afterGrant = Atomics.load(steps, 0)
   await w.terminate()
   const d = JSON.stringify({ parked, woke, handled, afterLate, afterGrant })
@@ -722,6 +742,7 @@ const runTail = (file, line) => {
   try { const r = spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 60000 }); return { code: r.status, tail: fs.existsSync(`${file}.tail`), grew: fs.readFileSync(file, 'utf8') } } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
 }
 test('clause 2bh2: that launch file, appended to by the claude it starts: sh runs nothing after claude exits, and the appended touch line is there', () => {
+  need('clause 2bh', 'its start, lo and loOrch')
   const loFile = path.join(lo.run, 'launch', 'orchestrator.sh'), loTail = loOrch ? runTail(loFile, loOrch.launch) : null
   const d = JSON.stringify([loOrch, loTail])
   assert.equal(loOrch?.launch, `sh ${shq(loFile)}`, d)
@@ -737,12 +758,15 @@ const argvRun = (line) => {
   try { spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 60000 }); return fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean) : null } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
 }
 test('clause 2bi0: every start before this one, the 2bh start included, made no config dir', () => {
+  need('clause 2bh', 'its start and rLo')
   pm.fx = fixture({})
   write(path.join(pm.fx.run, 'model', 'orchestrator'), 'claude-opus-5-5\n')
   assert.equal(rLo.code, 0)
   assert.ok(!fs.existsSync(CFG))
 })
 test('clause 2bi: start from pane w0:pm whose mode file reads bypassPermissions: exit 0, a launch file whose claude --model command ends with launchFlags of that mode file, then "$@"', async () => {
+  need('clause 2bh', 'loEnv')
+  need('clause 2bi0', 'pm.fx')
   const env = { ...loEnv, DCTR_RUN: pm.fx.run, SHIM_DIR: pm.fx.dir, HERDR_PANE_ID: pm.pane }
   write(modeFile(pm.pane), 'bypassPermissions\n')
   const r = await proc(['start'], env, pm.fx.repo)
@@ -754,6 +778,7 @@ test('clause 2bi: start from pane w0:pm whose mode file reads bypassPermissions:
   assert.ok(file.trimEnd().endsWith(`${launchFlags(modeFile(pm.pane))} "$@"`), d)
 })
 test('clause 2bi3: that launch line with --resume S-1 after it: claude gets --model claude-opus-5-5 --resume S-1', () => {
+  need('clause 2bi', 'its start from pane w0:pm')
   const line = laneOf(fs.readFileSync(path.join(pm.fx.run, 'lane.log'), 'utf8'), 'orchestrator')?.launch ?? 'false'
   pm.line = line
   pm.on = argvRun(line)
@@ -765,12 +790,14 @@ test('clause 2bi3: that launch line with --resume S-1 after it: claude gets --mo
   assert.deepEqual(resumed, ['--model', 'claude-opus-5-5', '--resume', 'S-1'], JSON.stringify([line, resumed]))
 })
 test('clause 2bi2: that launch line run unchanged: --permission-mode bypassPermissions while the mode file reads bypassPermissions, no permission flag once it reads default or is gone', () => {
+  need('clause 2bi3', 'pm.line, pm.on, pm.off and pm.gone')
   const d = JSON.stringify([pm.line, pm.on, pm.off, pm.gone])
   assert.deepEqual(pm.on, ['--model', 'claude-opus-5-5', '--permission-mode', 'bypassPermissions'], d)
   assert.deepEqual(pm.off, ['--model', 'claude-opus-5-5'], d)
   assert.deepEqual(pm.gone, ['--model', 'claude-opus-5-5'], d)
 })
 test('clause 3bi: without the watcher: the 2bi pane\'s mode file is gone, and the argv stub logs a and "b c" as two arguments', () => {
+  need('clause 2bi3', 'its removal of the 2bi pane\'s mode file')
   assert.ok(!fs.existsSync(modeFile(pm.pane)))
   assert.deepEqual(argvRun(`${shq(path.join(claudeStub, 'claude'))} a "b c"`), ['a', 'b c'])
 })
@@ -846,6 +873,7 @@ test('clause 3e: without the watcher: the shim refuses a pane run line of 1105 b
 })
 
 test('clause 3f: without the watcher: the empty directory 2aq puts on the pane\'s PATH is empty and holds no node', () => {
+  need('clause 2aq', 'the empty directory it made')
   const e = path.join(tmp, 'empty-path')
   const found = spawnSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: e }, encoding: 'utf8', timeout: 60000 })
   assert.equal(fs.readdirSync(e).length, 0)
