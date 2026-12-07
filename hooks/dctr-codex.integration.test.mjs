@@ -2,17 +2,25 @@
 // order: its clause 2 (known-good inputs), then clause 1 (what must trip), then clause 3 (the fixtures carry what the
 // other two rest on, proved without the install), then tests the old file did not have, whose titles carry no clause
 // id: extra and non-directory arguments, an unreadable hooks.json, a new config.toml's mode, a re-run's hooks.json
-// inode, the paths in the messages, and a write failing part way. It pins trustedHash against hashes Codex 0.156.1 itself wrote, and
-// codexInstallPlan (both from dctr-codexinstall.mjs) and the `dctr-codex.mjs install` command, spawned, against fixture
-// Codex homes. Trust lines and TOML are checked by an independent instrument: the probe's Python port of Codex's hash
-// and Python's tomllib, so this file needs python3 3.11 or later on PATH, and node.
+// inode, the paths in the messages, and a write failing part way. It tests trustedHash and codexInstallPlan (both from
+// dctr-codexinstall.mjs) and the `dctr-codex.mjs install` command, spawned, against fixture Codex homes. The old
+// clauses 2a, 2b and 2c, trustedHash against the hashes Codex 0.156.1 wrote, are carried whole by
+// hooks/dctr-codexinstall.test.mjs: 2a by "trustedHash of the probe group under each of the 12 events in CODEX_WROTE
+// gives the hash Codex wrote, SessionEnd and Interrupt (timeout 10, clamped to 3) among them", 2b by "trustedHash of
+// herdr's SessionStart group gives the hash Codex wrote for it", and 2c by "trustedHash of the live SessionStart group
+// with matcher startup gives the hash Codex accepted; the same group without its matcher gives the reference hash of
+// that command at timeout 10 with no matcher, not the accepted hash". Trust lines and TOML are checked by an
+// independent instrument: the probe's Python port of Codex's hash and Python's tomllib, so this file needs python3 3.11
+// or later on PATH, and node.
 //
 // Tests run in file order and share state: the Scott-shaped home is installed into by the 2d test and read by the
 // tests after it, and the 1i test records the umask probe and the symlink fixture the 3g test reads. Every child this
-// file spawns runs under a timeout that kills it with SIGKILL, and a child that times out or fails to spawn throws its
-// error rather than failing an assertion. Files go under a temp directory this file makes and removes. Each install
-// runs with HOME set to a scratch directory, so the real ~/.codex is never the home. Titles name the cases each test
-// runs and the outcome it asserts.
+// file spawns runs under a timeout that kills it with SIGKILL. A child that times out or fails to spawn throws its
+// error rather than failing an assertion, except the hook scripts the 2d test starts from the copy, which, as in the
+// old clause, run under a 10 s bound and count a timeout or a failed spawn as not started. Files go under a temp
+// directory this file makes and removes. Each install runs with HOME set to a scratch directory, so the real ~/.codex
+// is never the home. Commands are expected in the installer's single-quoted form, so a temp directory holding a quote
+// passes. Titles name the cases each test runs and the outcome it asserts.
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
@@ -203,6 +211,11 @@ const SANDBOX_INLINE_ON = `sandbox_workspace_write = { network_access = true }\n
 const SEATS_DOTTED = `agents.max_depth = 2\n`
 
 const hookDirFor = (home) => path.join(home, 'doctrine', 'hooks')
+// A path single-quoted for sh, a quote inside it written '\'' (the installer's form), so a temp dir holding ' still
+// spells each command the install writes.
+const q = (s) => `'${s.replaceAll("'", "'\\''")}'`
+// What every command into `dir` starts with after `node `: the quoted dir without its closing quote.
+const inDir = (dir) => q(dir).slice(0, -1)
 const planFor = (home, hooksJson, configToml) => codexInstallPlan({ hooksJson, configToml, hookDir: hookDirFor(home), hooksJsonPath: path.join(home, 'hooks.json') })
 /** Removing every line the install added leaves the original text exactly: the original lines are a subsequence
  *  of the output, and each other output line is blank or one the install writes. */
@@ -231,7 +244,7 @@ const hookScripts = [...new Set(CODEX_HOOKS.map(([, script]) => script))]
 let first, second, after1, after2, parsed1, toml1
 const binCopy = path.join(home, 'doctrine', 'bin', 'dctr')
 const userStop = { hooks: [{ type: 'command', command: 'echo user-stop', timeout: 7 }] }
-const staleStop = { hooks: [{ type: 'command', command: `node '${hd}/dctr-cycle.mjs'`, timeout: 42 }] }
+const staleStop = { hooks: [{ type: 'command', command: `node ${q(`${hd}/dctr-cycle.mjs`)}`, timeout: 42 }] }
 const staleHooks = JSON.stringify({ hooks: { Stop: [staleStop, staleStop, userStop] } }, null, 2) + '\n'
 const key = (ev, gi) => `${home}/hooks.json:${ev}:${gi}:0`
 const staleConfig = `[hooks.state."${key('stop', 0)}"]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n[hooks.state."${key('stop', 1)}"]\ntrusted_hash = "${trustedHash('Stop', staleStop)}"\n\n` +
@@ -239,37 +252,25 @@ const staleConfig = `[hooks.state."${key('stop', 0)}"]\ntrusted_hash = "${truste
 
 // ---------------------------------------------------------------- clause 2: known-good inputs
 
-test('2a: trustedHash of the 12 probe groups (timeout 10) equals each hash Codex 0.156.1 wrote, SessionEnd and Interrupt included', () => {
-  const got = Object.fromEntries(Object.keys(CODEX_WROTE).map((ev) => [ev, trustedHash(ev, probeGroup(ev))]))
-  for (const ev of Object.keys(CODEX_WROTE)) assert.equal(got[ev], CODEX_WROTE[ev], ev)
-})
-
-test("2b: trustedHash of herdr's SessionStart group equals the hash Codex wrote for it", () => {
-  assert.equal(trustedHash('SessionStart', JSON.parse(HERDR_GROUP_TEXT)), HERDR_HASH)
-})
-
-test('2c: trustedHash of the startup-matcher SessionStart group equals the hash Codex accepted in a live run', () => {
-  assert.equal(trustedHash(MATCHER_LIVE.event, MATCHER_LIVE.group), MATCHER_LIVE.hash)
-})
-
 test('2d: install --codex-home on the Scott-shaped home exits 0, and each script CODEX_HOOKS registers, run from the copy with {} on stdin, exits 0', () => {
   put(path.join(home, 'hooks.json'), scottHooks(home))
   put(path.join(home, 'config.toml'), scottConfig(home))
   first = run(['install', '--codex-home', home])
   // Each script Codex is registered to run, started from the first copy as its handler starts it, before a second
-  // install can repair the copy.
-  const starts = hookScripts.map((script) => ({ script, ...sp(process.execPath, [path.join(hd, script)],
-    { cwd: fakeHome, env: { HOME: fakeHome, CODEX_HOME: home, TMPDIR: tmp }, input: '{}\n' }) }))
+  // install can repair the copy. As in the old clause, a start that fails to spawn or runs past 10 s (r.error) counts
+  // as not started, beside one that exits non-zero.
+  const starts = hookScripts.map((script) => ({ script, ...spawnSync(process.execPath, [path.join(hd, script)],
+    { cwd: fakeHome, env: { HOME: fakeHome, CODEX_HOME: home, TMPDIR: tmp }, input: '{}\n', encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' }) }))
   after1 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
   parsed1 = JSON.parse(after1.hooks)
   assert.equal(first.status, 0, first.stderr)
   assert.ok(hookScripts.length > 0, 'CODEX_HOOKS registers no script')
-  assert.deepStrictEqual(starts.filter((r) => r.status !== 0).map((r) => [r.script, r.status, r.signal, (r.stderr || '').slice(0, 200)]), [])
+  assert.deepStrictEqual(starts.filter((r) => r.error || r.status !== 0).map((r) => [r.script, r.status, r.signal, String(r.error || ''), (r.stderr || '').slice(0, 200)]), [])
 })
 
 test('2e: after the first install hooks.json holds exactly the CODEX_HOOKS entries pointing into the copy, as event|matcher|command|timeout', () => {
-  const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node '${hd}/${script}'|${timeout}`)
-  const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => h.command.includes(hd)))
+  const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node ${q(`${hd}/${script}`)}|${timeout}`)
+  const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => h.command.includes(inDir(hd))))
     .map((g) => `${ev}|${g.matcher || ''}|${g.hooks[0].command}|${g.hooks[0].timeout}`))
   assert.deepStrictEqual(haveEntries.sort(), [...wantEntries].sort())
 })
@@ -357,7 +358,7 @@ test('2q: install with no flag and CODEX_HOME a symlink to a real dir exits 0, e
   assert.equal(viaEnv.status, 0, viaEnv.stderr)
   assert.equal(envKeys.length, CODEX_HOOKS.length, JSON.stringify(envKeys))
   assert.deepStrictEqual(envKeys.filter((k) => !k.startsWith(`${realHome}/hooks.json:`)), [])
-  assert.equal(JSON.parse(readIf(path.join(realHome, 'hooks.json')) || '{}').hooks?.Stop?.[0]?.hooks[0].command, `node '${realHome}/doctrine/hooks/dctr-cycle.mjs'`)
+  assert.equal(JSON.parse(readIf(path.join(realHome, 'hooks.json')) || '{}').hooks?.Stop?.[0]?.hooks[0].command, `node ${q(`${realHome}/doctrine/hooks/dctr-cycle.mjs`)}`)
 })
 
 test('2r: install with neither flag nor CODEX_HOME exits 0 and writes $HOME/.codex/hooks.json and the dctr-seat.mjs copy', () => {
@@ -435,7 +436,7 @@ test("2n: the plan for Stop [stale doctrine (timeout 42), its duplicate, user's]
   staleOut = JSON.parse(stalePlan.hooksJson).hooks.Stop || []
   assert.equal(staleOut.length, 2, JSON.stringify(staleOut))
   assert.equal(staleOut[0].hooks[0].timeout, 60)
-  assert.equal(staleOut[0].hooks[0].command, `node '${hd}/dctr-cycle.mjs'`)
+  assert.equal(staleOut[0].hooks[0].command, `node ${q(`${hd}/dctr-cycle.mjs`)}`)
 })
 
 test("2o: in that plan the user's Stop group is [1], every handler is trusted, and no trust key for stop index 2 is left", () => {
@@ -627,16 +628,16 @@ test('1h: install on the compact and on the mixed-layout hooks.json each exit 1 
   }
 })
 
-// E10H-R2-B3. An earlier install's Interrupt entry (the one N2 dropped) at index 0, a user's Interrupt handler after it
-// at index 1, each trusted, the user's as a dotted key under [hooks.state] (valid TOML Codex reads). Removing the
+// E10H-R2-B3. An earlier install's Interrupt entry (the one N2 dropped), running dctr-cycle.mjs from this home's hook
+// dir, at index 0, a user's Interrupt handler after it at index 1, each trusted, the user's as a dotted key under [hooks.state] (valid TOML Codex reads). Removing the
 // doctrine entry moves the user's handler to index 0, and a dotted trust key would stay behind at index 1, so the
 // install refuses the file before writing either one.
-const oldInterrupt = { hooks: [{ type: 'command', command: `node '${hd}/dctr-cycle.mjs'`, timeout: 3 }] }
+const dottedHome = fs.mkdtempSync(path.join(tmp, 'dotted-'))
+const oldInterrupt = { hooks: [{ type: 'command', command: `node ${q(`${hookDirFor(dottedHome)}/dctr-cycle.mjs`)}`, timeout: 3 }] }
 const userInterrupt = { hooks: [{ type: 'command', command: 'echo user-interrupt', timeout: 2 }] }
 const dottedHooks = JSON.stringify({ hooks: { Interrupt: [oldInterrupt, userInterrupt] } }, null, 2) + '\n'
 const dottedConfig = (h) => `[hooks.state."${h}/hooks.json:interrupt:0:0"]\ntrusted_hash = "${trustedHash('Interrupt', oldInterrupt)}"\n\n` +
   `[hooks.state]\n"${h}/hooks.json:interrupt:1:0".trusted_hash = "${trustedHash('Interrupt', userInterrupt)}"\n`
-const dottedHome = fs.mkdtempSync(path.join(tmp, 'dotted-'))
 test('1k: install on a config.toml with a dotted trust key under [hooks.state] exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
   put(path.join(dottedHome, 'hooks.json'), dottedHooks)
   put(path.join(dottedHome, 'config.toml'), dottedConfig(dottedHome))

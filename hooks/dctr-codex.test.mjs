@@ -6,6 +6,7 @@
 //     decisions built on them, on the real Codex captures in dctr-codex.fixtures.mjs (0.156.1, or 0.160.0 where the
 //     constant says so). A fixture a test needs in another shape is derived here, and its comment says so. The
 //     clause 3 tests prove, without calling any function under test, that each fixture carries what the others rest on;
+//     3t and 3u, which the old file did not have, do the same for this file's derived captures and hand-built inputs;
 //   - last, codexInstallPlan from dctr-codexinstall.mjs, called with the argument shape dctr-codex.mjs passes it.
 // No decision tested here reads the environment. Titles name the cases each test runs and the outcome it asserts for
 // them, nothing beyond those cases.
@@ -621,6 +622,44 @@ test('3r STALLED_TURN holds a task_started and no task_complete or turn_aborted,
   assert.equal(stalledTypes.includes('task_complete'), false)
   assert.equal(stalledTypes.includes('turn_aborted'), false)
   assert.ok(Math.max(...stalledTimes) - Math.min(...stalledTimes) < 1000)
+})
+
+test('3t the derived captures: CLAUDE_T a PostToolUse naming a .jsonl transcript under .claude/projects; firstPost RUN3\'s 13 lines before its POST-MARKER; cut TUI_TURN less its last 40 characters; noWindow TUI_TURN with three token_counts losing model_context_window; readyTurn TUI_TURN with only its task_complete changed, ending on the ready line; resumeLine a user prompt holding the resume line; two BYPASS.TTY processes carry ISID; stalledTimes one finite time per STALLED_TURN line, at least two (read as data)', () => {
+  assert.equal(CLAUDE_T.hook_event_name, 'PostToolUse')
+  assert.match(CLAUDE_T.transcript_path, /\/\.claude\/projects\/[^/]+\/[^/]+\.jsonl$/)
+  assert.equal(firstPost.length, 13)
+  assert.deepEqual(firstPost, F.RUN3.slice(0, 13))
+  assert.ok(F.RUN3[13].includes('POST-MARKER'))
+  assert.equal(cut, text(F.TUI_TURN).slice(0, -40))
+  assert.ok(cut.length > 0)
+  assert.equal(noWindow.length, F.TUI_TURN.length)
+  assert.equal(F.TUI_TURN.filter((l) => l.includes('"model_context_window":258400')).length, 3)
+  assert.equal(noWindow.filter((l) => l.includes('model_context_window')).length, 0)
+  assert.equal(readyTurn.length, F.TUI_TURN.length)
+  const changed = readyTurn.filter((l, i) => l !== F.TUI_TURN[i])
+  assert.equal(changed.length, 1)
+  assert.equal(J(changed[0]).payload.type, 'task_complete')
+  assert.match(J(changed[0]).payload.last_agent_message, /\nauto-cycle: ready$/)
+  assert.equal(J(resumeLine).payload.content[0].text, CODEX_RESUME_LINE)
+  assert.equal(F.PROC_BYPASS.TTY.listing.procs.filter((p) => p.session === ISID).length, 2)
+  assert.equal(stalledTimes.length, F.STALLED_TURN.length)
+  assert.ok(stalledTimes.length >= 2)
+  assert.ok(stalledTimes.every(Number.isFinite))
+})
+
+test('3u the hand-built observations: W polls 10, idle 100, max 10000, stall 120000; unfinished a turn not ended; T the typer times; idle a done, unfocused pane on session old; NEW and NP the new session; base the codex typer at clear on that pane; RETRY a confirm after one resume (read as data)', () => {
+  assert.deepEqual(W, { poll: 10, idle: 100, max: 10000, stall: 120000 })
+  assert.deepEqual(unfinished, { turn: { ended: false, newTurn: false } })
+  assert.deepEqual(T, { poll: 20, idle: 150, restore: 400, session: 400, firstTurn: 300 })
+  assert.deepEqual(idle, { status: 'done', focused: false, session: 'old' })
+  assert.deepEqual(NEW, { session: 'new', transcript: '/n.jsonl' })
+  assert.deepEqual(NP, { ...idle, session: 'new' })
+  assert.equal(base.host, 'codex')
+  assert.equal(base.stage, 'clear')
+  assert.equal(base.pane, idle)
+  assert.equal(base.oldSession, 'old')
+  assert.equal(base.times, T)
+  assert.deepEqual(RETRY, { stage: 'confirm', resumes: 1, restore: NEW, pane: NP, typedNew: false })
 })
 
 // ---------------------------------------------------------------- codexInstallPlan, called as dctr-codex.mjs calls it

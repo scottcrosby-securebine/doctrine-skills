@@ -1,20 +1,29 @@
 // node:test port of the clauses of the deleted hooks/dctr-codex.hooks.selftest.mjs that no landed test carries whole:
-// the auto-cycle hook on Codex events (its clauses 1c to 1c10, 2a, and 1f's PermissionRequest and Stop runs), the
-// watcher end to end (1d to 1d20, 3d20), the typer on Codex (1e to 1e21), the process listing (1g or 1g-ps, 1g2, 1g3)
-// and the fixture proofs 3a to 3j that rest on them (3c's typer half). Its clauses 1a, 1a2 and 1f's SessionStart run are
-// carried by hooks/dctr-restore.integration.test.mjs, and 1b to 1b10, 2b, 3c's gauge half, 3d and 1f's PostToolUse run
-// by hooks/dctr-gauge.integration.test.mjs. Every payload, rollout line and pane text is a real Codex capture from
-// dctr-codex.fixtures.mjs (0.156.1, or 0.160.0 where the constant says so) with its session id, transcript_path and cwd
-// pointed at a fixture tree, the only fields a case rewrites unless its comment names a derived line. Each hook runs as
-// a `node` process with its payload on stdin, under a `herdr` PATH shim that logs every call and plays one pane, in a
-// herdr TUI pane wX:p1 with CLAUDE_PROJECT_DIR naming an empty decoy. The hooks read the session's background work under
-// the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex` before any test, and
-// every hook, watcher and work process it starts sits under it, as they sit under Codex. Tests run in file order over
-// one temp tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain
-// Error when that setup did not complete. Each old clause's conjuncts are asserted one by one after the same runs. Every
-// child runs under a timeout with SIGKILL, and one that times out, dies on a signal or fails to spawn throws. Tests
-// named 3a to 3j prove the fixtures without running a hook. Titles name the cases each test runs and the outcome it
-// asserts.
+// restore on the SessionStart sources it must ignore (its clause 1a2), the auto-cycle hook on Codex events (1c to 1c10,
+// 2a, and 1f's PermissionRequest and Stop runs), the watcher end to end (1d to 1d20, 3d20), the typer on Codex (1e to
+// 1e21), the process listing (1g or 1g-ps, 1g2, 1g3), and the fixture proofs that rest on them (3a, 3b, 3c's typer
+// half, 3e, 3f, 3g or 3g-ps, 3g2, 3g3, 3h, 3i, 3j, and 3k, which the old file did not have). Its clauses 1a and 1f's
+// SessionStart run are carried by hooks/dctr-restore.integration.test.mjs, and 1b to 1b10, 2b, 3c's gauge half, 3d and
+// 1f's PostToolUse run by hooks/dctr-gauge.integration.test.mjs. The hook payloads, the captured rollout lines and the
+// pane texts come from dctr-codex.fixtures.mjs (Codex 0.156.1, or 0.160.0 where the constant says so) with their
+// session id, transcript_path and cwd pointed at a fixture tree, the only fields a case rewrites unless its comment
+// names a derived line; beside them the herdr shim writes synthetic user, skill and assistant lines into the typer's
+// new rollout, and 1g2's ps listings are written by hand in the captured shape. Each hook runs as a `node` process with
+// its payload on stdin, and the typer and the watcher with their arguments as JSON in argv, under a `herdr` PATH shim
+// that logs every call and plays one pane, in a herdr TUI pane wX:p1 with CLAUDE_PROJECT_DIR naming an empty decoy, and
+// with the caller's GIT_* variables dropped. The hooks read the session's background work under the nearest ancestor
+// whose argv0 is `codex`, so this file runs itself again under argv0 `codex` before any test, and the hooks, the typer
+// and the work processes it starts sit under it, as they sit under Codex; a watcher is started detached through sh, as
+// the UserPromptSubmit hook starts it, so it runs orphaned and never under it. Tests run in file order over one temp
+// tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
+// when that setup did not complete, and 1a2 does the same when its own restore run does not write the restore file.
+// Each old clause's conjuncts are asserted one by one after the same runs. Every child this file waits on runs under a
+// timeout with SIGKILL, and one that times out, dies on a signal or fails to spawn throws (the prompt gate's inside the
+// herdr shim, which then exits non-zero), except these: the ps reads that find 1g's zombie and 3f's read of a work
+// process's environment take any failure as an empty reading, as the old file did; the idle and work processes and 1g's
+// zombie parent are started under a timeout and never waited on unless a test ends them; and a watcher's exit is seen
+// only as its pid gone, within 90 s or the test throws, its exit status never read. Titles name the cases each test
+// runs and the outcome it asserts.
 
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,7 +34,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import * as F from './dctr-codex.fixtures.mjs'
 import { CODEX_RESUME_LINE, codexBackground } from './dctr-codexhost.mjs'
 import { LAUNCH_MESSAGE } from './dctr-pauses.mjs'
-import { stateDir, seatsDir, stopFactsFile, stopHeldFile, processListing, psProcs } from './dctr-state.mjs'
+import { stateDir, seatsDir, restoreFile, stopFactsFile, stopHeldFile, processListing, psProcs } from './dctr-state.mjs'
 
 // A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
@@ -38,9 +47,15 @@ if (path.basename(process.argv0) !== 'codex') {
   process.exit(r.status)
 }
 
+// The shim's bin goes first on PATH, which a ':' would split; checked before anything is made.
+if (os.tmpdir().includes(':')) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} holds a ':', which would split the shim's PATH entry`)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-codex-hooks-'))
-// The orphaned watchers and idle processes it started are killed first, so none writes into the tree while it goes.
+// The orphaned watchers and idle processes it started and has not seen exit are killed first, so none writes into the
+// tree while it goes. A pid leaves the list once its process is seen gone, so a reused pid is never signalled.
 const orphans = []
+const drop = (pid) => { const i = orphans.indexOf(pid); if (i >= 0) orphans.splice(i, 1) }
+// A child of this process: listed until its exit is seen.
+const track = (c) => { orphans.push(c.pid); c.on('exit', () => drop(c.pid)); return c }
 after(() => {
   for (const pid of orphans) { try { process.kill(pid) } catch { /* already gone */ } }
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
@@ -53,7 +68,10 @@ const here = import.meta.dirname
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const jl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
-const genv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+// The caller's GIT_* variables (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and the rest) are dropped, so the git commands
+// that build the fixture repos act on those repos alone.
+const genv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT }).trim()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const done = new Set()
@@ -104,7 +122,9 @@ if (args[0] === 'pane' && args[1] === 'get') {
     // judges the payload, and a blocked prompt runs no turn and writes no prompt (probe-ups U1, U2).
     if (st.cleared && !st.resumed) { st.resumed = true; if (st.onResume !== 'none') restore() }
     const session = st.cleared ? st.newSession : st.session
-    const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8' })
+    const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' })
+    if (g.error) throw g.error
+    if (g.signal) throw new Error('the prompt gate was killed by ' + g.signal)
     let verdict = 'pass'
     try { if (g.stdout) verdict = JSON.parse(g.stdout).decision } catch { verdict = 'unparsed' }
     st.gate = [...(st.gate || []), { session, verdict, code: g.status }]
@@ -186,6 +206,22 @@ const stub = path.join(tmp, 'stub.mjs')
 fs.writeFileSync(stub, `import fs from 'node:fs'\nfs.appendFileSync(process.env.STUB_LOG, (process.argv[2] ?? fs.readFileSync(0, 'utf8')) + '\\n')\n`)
 const warnedLatch = (id) => write(path.join(stateDir(id), 'gauge.json'), JSON.stringify({ session_id: id, warned: true, warnedAt: Date.now() - 60000 }))
 const READY = 'Handoff written.\nauto-cycle: ready'
+
+// ---------------------------------------------------------------- clause 1a2: restore on the other SessionStart sources
+
+// The old clause ran after 1a, in 1a's project, pane and rollout, with 1a's restore file standing; 1a's run is its setup.
+test('1a2: restore, after a SessionStart clear for r-new wrote the restore file in pane wX:p1, SessionStart compact (r-c), startup (r-s) and a clear carrying agent_id a1 (r-a), with the same rollout: each exits 0 printing nothing, and herdr is called zero times', () => {
+  const rs = project('restore')
+  const rsT = rollout(rs, 'r-new', [])
+  const rs1 = hook('dctr-restore.mjs', rs, as(F.SS_CLEAR, rs, 'r-new', rsT))
+  if (rs1.code !== 0 || readJson(restoreFile('wX:p1'))?.session_id !== 'r-new') throw new Error(`setup: the clear for r-new wrote no restore file naming it: code ${rs1.code} ${rs1.err}`)
+  const quiet = [as(F.SS_COMPACT, rs, 'r-c', rsT), as(F.SS_STARTUP, rs, 'r-s', rsT), as(F.SS_CLEAR, rs, 'r-a', rsT, { agent_id: 'a1', agent_type: 'worker' })].map((p) => hook('dctr-restore.mjs', rs, p))
+  for (const [i, r] of quiet.entries()) {
+    assert.equal(r.code, 0, `${i} ${r.err}`)
+    assert.equal(r.out, '', String(i))
+  }
+  assert.equal(calls(rs).length, 0, JSON.stringify(calls(rs)))
+})
 
 // ---------------------------------------------------------------- clause 1c: the auto-cycle hook on Codex events
 
@@ -370,7 +406,7 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
       const end = Date.now() + 90000
       const t = setInterval(() => {
         try {
-          if (gone()) { clearInterval(t); resolve() } else if (Date.now() > end) { clearInterval(t); reject(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
+          if (gone()) { clearInterval(t); drop(pid); resolve() } else if (Date.now() > end) { clearInterval(t); reject(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
         } catch (e) { clearInterval(t); reject(e) }
       }, 20)
     })
@@ -431,8 +467,7 @@ test('1d13: watch-inherited, a Stop for v9 held on real work with a helper, the 
   const f = heldProject('watch-inherited', 'v9')
   const t = rollout(f, 'v9', F.BG_RUNNING)
   const OUTER = { CODEX_SESSION_ID: '01a0eb00-0000-7000-8000-0000000000aa' }
-  const helper = idle({ ...baseEnv, ...OUTER })
-  orphans.push(helper.pid)
+  const helper = track(idle({ ...baseEnv, ...OUTER }))
   const w = work()
   hook('dctr-cycle.mjs', f, as(F.STOP_BG, f, 'v9', t), { DCTR_TYPER_SCRIPT: stub, STUB_LOG: path.join(f.dir, 'typer.log'), ...OUTER })
   const wasHeld = readJson(stopHeldFile('v9'))
@@ -478,8 +513,7 @@ test('1d8: watch-gate, a Stop for v3 held on the red-team gate with no result fi
   const g0 = gets(f)
   // The watcher's Codex root is an idle process with no children, not the suite: a suite child live at poll 1 can read
   // blind, hold that poll, and land an early Stop after the read below.
-  const root = idle(baseEnv)
-  orphans.push(root.pid)
+  const root = track(idle(baseEnv))
   const run = watcher(f, 'v3', t, 0, { DCTR_CYCLE_SCRIPT: stub, STUB_LOG: log }, 'turn-v3', { pid: root.pid, start: null })
   const wasPolled = await polled(f, g0)
   const before = events(log)
@@ -572,6 +606,7 @@ test('1d10: watch-stale-held, a held fact for an-earlier-turn while the watcher 
 // E10-R29: a turn whose provider stopped answering never ends and its rollout stops growing (STALLED_TURN, the live
 // capture, after PRIOR_TURN_0160, the turn before it in the same rollout).
 const STALL_WT = JSON.stringify({ poll: 20, idle: 150, max: 5000, stall: 1000 })
+const STALLED_TURN_ID = '01a0ffe0-587c-76a3-a313-2a8c1e489946', API_ERROR_TURN = '01a0ffe0-5b97-7ad0-ab97-d90c427ed20a'
 const STALL_LINE = '- auto-cycle paused: Codex API error: turn stalled, no rollout write for 1 s with the turn unfinished'
 const stallFrom = Buffer.byteLength(jl(F.PRIOR_TURN_0160, F.STALLED_TURN.slice(0, 2)))
 test('1d17: watch-stall, an unfinished turn whose rollout has not grown for the 1 s stall time: the one paused line naming the stall, and one notification whose body starts with it', async () => {
@@ -600,7 +635,8 @@ test('1d19: watch-grow, a rollout appended every 100 ms for 5 s with a 2 s stall
   shim(f, { session: 's3', status: 'working' })
   const t = rollout(f, 's3', [F.PRIOR_TURN_0160, F.STALLED_TURN])
   const grower = setInterval(() => fs.appendFileSync(t, jl(F.STALLED_TURN.at(-1))), 100)
-  setTimeout(() => { clearInterval(grower); fs.appendFileSync(t, jl(F.API_ERROR.at(-1))) }, 5000)
+  // API_ERROR's provider-500 completion with its turn id swapped for the growing turn's, so it ends the turn being watched.
+  setTimeout(() => { clearInterval(grower); fs.appendFileSync(t, jl(F.API_ERROR.at(-1).replaceAll(API_ERROR_TURN, STALLED_TURN_ID))) }, 5000)
   const log = path.join(f.dir, 'events.log')
   await watcher(f, 's3', t, stallFrom, { DCTR_WATCH_TIMES: JSON.stringify({ poll: 20, idle: 150, max: 60000, stall: 2000 }), DCTR_CYCLE_SCRIPT: stub, STUB_LOG: log })
   clearInterval(grower)
@@ -912,9 +948,8 @@ const hasProc = fs.existsSync('/proc/self/stat')
 let psZ, selfFields, selfLstart, me, zom, zParentPid
 const listingSetup = async () => {
   if (done.has('1g')) return
-  const zParent = spawn('sh', ['-c', 'true & exec sleep 5'], { stdio: 'ignore', ...LIMIT })
+  const zParent = track(spawn('sh', ['-c', 'true & exec sleep 5'], { stdio: 'ignore', ...LIMIT }))
   zParentPid = zParent.pid
-  orphans.push(zParent.pid)
   const psZOf = () => { try { return execFileSync('ps', ['-axo', 'pid=,ppid=,stat='], { encoding: 'utf8', ...LIMIT }).split('\n').map((l) => l.trim().split(/\s+/)).filter((r) => r[1] === String(zParent.pid)).map((r) => [r[0], r[2]])[0] || [] } catch { return [] } }
   await until(() => /^Z/.test(psZOf()[1] || ''))
   psZ = psZOf()
@@ -1117,6 +1152,7 @@ test('1g3: with no /proc and a PATH holding only a ps that exits 1, processListi
 test('3g3: without the listing, the stub ps exits 1', { skip: hasProc && 'linux: 1g3 does not run' }, () => {
   const r = spawnSync(path.join(failPs(), 'ps'), [], LIMIT)
   if (r.error) throw r.error
+  if (r.signal) throw new Error(`the stub ps was killed by ${r.signal}`)
   assert.equal(r.status, 1)
 })
 
@@ -1238,4 +1274,20 @@ test('3e: without the hooks, the captured red-team marker is a gate with no pane
   assert.equal(F.REDTEAM_MARKER.detached, true)
   assert.equal(F.REDTEAM_MARKER.label, 'red-team')
   assert.match(F.REDTEAM_MARKER.file, /red-team\.out$/)
+})
+
+test('3k: without the hooks, the module-scope inputs: stallFrom falls inside STALLED_TURN past PRIOR_TURN_0160; GONE_WT\'s longest watch is 8 s; B5_TURN is CELL_RUNNING\'s task_complete turn; API_ERROR\'s completion names API_ERROR_TURN and STALLED_TURN\'s task_started STALLED_TURN_ID; DRAFT_BEFORE and RETRY_DRAFT end on a draft, RETRY_DRAFT after the resume line and INTERRUPTED_LINE', () => {
+  const prior = Buffer.byteLength(jl(F.PRIOR_TURN_0160))
+  assert.ok(stallFrom > prior, `${stallFrom} ${prior}`)
+  assert.ok(stallFrom < Buffer.byteLength(jl(F.PRIOR_TURN_0160, F.STALLED_TURN)))
+  assert.equal(JSON.parse(GONE_WT).max, 8000)
+  assert.equal(J(F.CELL_RUNNING.at(-1)).payload.type, 'task_complete')
+  assert.equal(J(F.CELL_RUNNING.at(-1)).payload.turn_id, B5_TURN)
+  assert.equal(J(F.API_ERROR.at(-1)).payload.turn_id, API_ERROR_TURN)
+  assert.equal(F.STALLED_TURN.map(J).find((e) => e.payload?.type === 'task_started')?.payload.turn_id, STALLED_TURN_ID)
+  assert.notEqual(STALLED_TURN_ID, API_ERROR_TURN)
+  assert.equal(lastPrompt(DRAFT_BEFORE), '› my own draft')
+  assert.equal(lastPrompt(RETRY_DRAFT), '› my own draft')
+  assert.ok(RETRY_DRAFT.includes(`› ${CODEX_RESUME_LINE}\n`))
+  assert.ok(RETRY_DRAFT.indexOf(F.INTERRUPTED_LINE) > RETRY_DRAFT.indexOf(CODEX_RESUME_LINE))
 })
