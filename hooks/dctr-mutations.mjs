@@ -51,8 +51,8 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
   'dctr-seat.codex.selftest.mjs',
   // The Codex host (E10): the watcher the cycle hook spawns, the real-capture fixtures and the two Codex suites.
   'dctr-watch.mjs', 'dctr-codex.fixtures.mjs', 'dctr-codex.seams.selftest.mjs', 'dctr-codex.hooks.selftest.mjs',
-  // The Codex install command and the orchestrator's pause notification, each with its suite.
-  'dctr-codex.mjs', 'dctr-codex.selftest.mjs', 'dctr-notify.mjs', 'dctr-notify.selftest.mjs',
+  // The Codex install command with its suite, and the orchestrator's pause notification.
+  'dctr-codex.mjs', 'dctr-codex.selftest.mjs', 'dctr-notify.mjs',
   // The prompt gate: dctr-lib.mjs imports its marker, so without it every suite dies on load.
   'dctr-promptgate.mjs',
   // The doctor's suite and the live captures it reads.
@@ -112,7 +112,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  bridge, codex behind gauge, codex.hooks behind teardown, record ahead of seams and project ahead of notify.
  *  The round guard suite placed 2026-10-14, measured standalone on one host, three runs each: notify 0.61-0.71s,
  *  project 0.69-0.79s, roundguard 0.71-0.74s, restore 0.89-1.04s; it went after notify and before restore, and left
- *  SUITES when E20 replaced it with node --test files.
+ *  SUITES when E20 replaced it with node --test files, as the notify suite did later.
  *  The orchestrate suite placed 2026-11-08, measured standalone on one host, three runs each: history 0.12s, orchestrate
  *  0.59-0.61s; it goes after history and before project.
  *  The guard suite, measured standalone on one host, three runs: guard 2.28-2.32s; it goes after seat and before gauge.
@@ -121,7 +121,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -3026,15 +3026,16 @@ const MUTATIONS = [
   { name: 'the install ignores $CODEX_HOME', file: 'dctr-codex.mjs',
     clause: 'clause 2q — with no flag, $CODEX_HOME is the home',
     from: 'const given = rest[1] ?? (process.env.CODEX_HOME || null)', to: 'const given = rest[1] ?? null' },
-  // The orchestrator's pause notification on Codex, pinned by dctr-notify.selftest.mjs.
+  // The orchestrator's pause notification on Codex: the clause each cites was in the deleted dctr-notify.selftest.mjs,
+  // and each notify entry's test: names the test in dctr-notify.integration.test.mjs that replaced it.
   { name: 'the pause notification calls herdr in a contained session', file: 'dctr-notify.mjs',
-    clause: 'clause 1 — contained: stands down and calls herdr ZERO times',
+    clause: 'clause 1 — contained: stands down and calls herdr ZERO times', test: "contained (DCTR_VIEW_REQUEST_DIR set in a herdr pane): exit 0, prints the one line \"dctr-notify: standing down \u2014 <its reason>\", zero herdr calls",
     from: "const why = (process.env.DCTR_VIEW_REQUEST_DIR ? 'contained session", to: "const why = (false ? 'contained session" },
   { name: 'the pause notification calls herdr outside a herdr session', file: 'dctr-notify.mjs',
-    clause: 'clause 1 — outside herdr (HERDR_ENV unset): calls herdr ZERO times',
+    clause: 'clause 1 — outside herdr (HERDR_ENV unset): calls herdr ZERO times', test: "no HERDR_ENV: exit 0, prints the one line \"dctr-notify: standing down \u2014 <its reason>\", zero herdr calls",
     from: '  skipReason(process.env) ??\n', to: '' },
   { name: 'the pause notification calls herdr with no pane', file: 'dctr-notify.mjs',
-    clause: 'clause 1 — no HERDR_PANE_ID: calls herdr ZERO times',
+    clause: 'clause 1 — no HERDR_PANE_ID: calls herdr ZERO times', test: "no HERDR_PANE_ID: exit 0, prints the one line \"dctr-notify: standing down \u2014 <its reason>\", zero herdr calls",
     from: "(process.env.HERDR_PANE_ID ? null : 'no HERDR_PANE_ID in the environment')", to: 'null' },
   // The terminal host (termHost, herdrPane, skipReason's herdr-core reason) and its callers, each pinned by the suite its clause names.
   { name: 'lane create in herdr-core makes a herdr TUI tab (#108)', file: 'dctr-lane.mjs', clause: 'clause 1d3 — in herdr-core with leaked HERDR_* variables, create refuses, making nothing and calling herdr zero times (#108)',
@@ -3059,13 +3060,13 @@ const MUTATIONS = [
     from: '  if (herdrPane(process.env)) {\n    try {\n      writeMarker(restoreFile(herdrPane(process.env)),',
     to: '  if (process.env.HERDR_PANE_ID) {\n    try {\n      writeMarker(restoreFile(process.env.HERDR_PANE_ID),' },
   { name: 'the pause notification splits its text into a title and a --body', file: 'dctr-notify.mjs',
-    clause: 'clause 2b — the call carries no --body',
+    clause: 'clause 2b — the call carries no --body', test: "in a herdr pane: exit 0, prints the line dctr-notify: shown \"<title>\", and exactly one herdr call, notification show with the title \"<phase>: doctrine auto-cycle paused, <reason>\" and --sound request, no --body",
     from: "['notification', 'show', title, '--sound', 'request']", to: "['notification', 'show', `${phase}: doctrine auto-cycle paused`, '--body', reason, '--sound', 'request']" },
   { name: 'the pause notification keeps only the first word of a reason', file: 'dctr-notify.mjs',
-    clause: 'clause 2c — a reason given as several words reaches the title',
+    clause: 'clause 2c — a reason given as several words reaches the title', test: "in a herdr pane: a reason given as several words and as one argument, colons included, each exit 0 and reach the title whole and the same",
     from: "const reason = words.join(' ')", to: 'const reason = words[0]' },
   { name: 'a refused pause notification exits 0', file: 'dctr-notify.mjs',
-    clause: 'clause 2d — herdr refusing is reported and exits 1',
+    clause: 'clause 2d — herdr refusing is reported and exits 1', test: "in a herdr pane with herdr exiting 3 after writing \"herdr: refused by the shim\" to stderr: exit 1 after one herdr call, printing \"dctr-notify: herdr refused — herdr: refused by the shim\"",
     from: '  process.exit(1)\n}\nconsole.log(`dctr-notify: shown', to: '  process.exit(0)\n}\nconsole.log(`dctr-notify: shown' },
   // Gate round 1 repair (E10 e10-hookport r1): each reverts one repair, and the Codex suite named in its clause notices.
   { name: "B7: the rollout's content_item_kinds labels are ignored, so the AGENTS.md block reads as the user typing", file: "dctr-codexhost.mjs",
