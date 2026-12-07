@@ -78,6 +78,16 @@ jobs:
         # and the markers, gate session and /clear sweep on Codex payloads. Needs node, sh and bash.
         run: node --test hooks/dctr-seat.test.mjs hooks/dctr-seat.integration.test.mjs
 
+      - name: token publisher tests
+        # node --test over hooks/dctr-token.mjs: in process, the decisions it imports from hooks/dctr-naming.mjs (the
+        # argv, the ID pattern, the stand-down reasons) and the ttl the argv carries; then the script spawned with a
+        # recording herdr first on PATH: each of the 24 malformed calls inside herdr, and one contained, exits 1 before
+        # any herdr call, each well-formed one inside herdr, uncontained, with a workspace and a pane makes exactly one
+        # call with its argv, and a
+        # well-formed call outside herdr, contained, in herdr-core or with no pane stands down calling herdr zero times.
+        # Needs node and sh.
+        run: node --test hooks/dctr-token.test.mjs hooks/dctr-token.integration.test.mjs
+
       - name: gate launcher tests
         # node --test over hooks/dctr-gate.mjs: the decisions it calls, in process; then the launcher spawned on its
         # detached path, in the herdr TUI against a recording herdr on PATH, in a Codex shell, and in herdr-core against
