@@ -335,9 +335,12 @@ jobs:
         # and exit code through, and every dctr use the skills name answers.
         run: node hooks/dctr-bin.selftest.mjs
 
-      - name: pause notification tamper test
-        # dctr-notify.mjs: one herdr notification with the hub's exact title and no body, and the stand-downs.
-        run: node hooks/dctr-notify.selftest.mjs
+      - name: pause notification tests
+        # node --test over hooks/dctr-notify.test.mjs, skipReason on the environments the integration cases reach it with, and
+        # hooks/dctr-notify.integration.test.mjs, which spawns hooks/dctr-notify.mjs with a logging herdr shim on PATH:
+        # one herdr notification with the hub's exact title and no body, a refusal, the stand-downs and the usage errors.
+        # Needs node and env (the shim's #!/usr/bin/env node).
+        run: node --test hooks/dctr-notify.test.mjs hooks/dctr-notify.integration.test.mjs
 
       - name: doctor tests
         # node --test over the doctor: its decisions (dctr-doctorverdict.mjs) on the live captures from both hosts, in
