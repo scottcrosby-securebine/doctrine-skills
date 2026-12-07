@@ -231,11 +231,10 @@ jobs:
         # Node, and sh with touch for the tripwire.
         run: node --test hooks/dctr-promptgate.test.mjs hooks/dctr-promptgate.integration.test.mjs
 
-      - name: restore hook tamper test
-        # Drives hooks/dctr-restore.mjs end to end with a tripwire herdr on PATH: an Open or Blocked record
-        # injects the four facts, every other source and every missing input injects nothing, herdr is
-        # called zero times. Needs only node.
-        run: node hooks/dctr-restore.selftest.mjs
+      - name: restore hook tests
+        # The restore hook: hooks/dctr-restore.test.mjs, which spawns nothing, and
+        # hooks/dctr-restore.integration.test.mjs, which spawns hooks/dctr-restore.mjs with a tripwire herdr on PATH.
+        run: node --test hooks/dctr-restore.test.mjs hooks/dctr-restore.integration.test.mjs
 
       - name: context gauge tests
         # The context gauge: hooks/dctr-gauge.test.mjs, which spawns nothing, and
