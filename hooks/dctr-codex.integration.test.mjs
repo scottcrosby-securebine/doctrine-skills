@@ -36,7 +36,9 @@
 // path a check counts lies in that tree; a real path holding network_access or max_concurrent_threads_per_session is
 // refused before anything is made, since the checks that count lines or messages naming a setting would also count
 // the trust keys and messages that name a path under it. A temp directory reached through a link so named, whose real
-// path holds neither, runs. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
+// path holds neither, runs. A message the install prints is matched as a whole line, after its `<home>/config.toml: `
+// prefix is checked and cut, with every path under the temp tree cut out, by a phrase naming one of those two
+// settings, or in a refusal that names no path, so a temp path holding the phrase never passes for the message. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
 // escaped as the installer escapes it, so a temp directory holding ' or " passes (one holding \ fails 2d and 2k5:
 // started from the copy there, the hooks and bin/dctr exit 1 with ERR_INVALID_MODULE_SPECIFIER). Titles name the cases each test
 // runs and the outcome it asserts.
@@ -111,6 +113,11 @@ const tomlOk = (text) => py('toml', scratch('t.toml', text))
 const trustRows = (hooksText, configText, keyPath) => py('trust', scratch('h.json', hooksText), scratch('c.toml', configText), keyPath)
 // An absent file reads as ''; any other read error throws.
 const readIf = (file) => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+// Output with every path under the temp tree cut out, so a phrase matched in it comes from the message, never a path.
+const outside = (out) => out.replaceAll(tmp, '')
+// A config.toml message line of an install into `h` with its `<h>/config.toml: ` prefix checked and cut, so a phrase
+// matched in what is left comes from the message, never the path.
+const cfgMsg = (h, line) => { const p = `${path.join(h, 'config.toml')}: `; assert.ok(line?.startsWith(p), line); return line.slice(p.length) }
 const mismatched = (rows) => rows.filter((r) => r.stored !== r.computed)
 const allTrusted = (rows) => rows.length > 0 && rows.every((r) => r.stored === r.computed)
 // The old allTrusted conjunction as two asserts: some rows, and every stored hash equal to the computed one.
@@ -340,10 +347,10 @@ test('2k2: the re-run prints "<dir> is current" and no copy line; after band/ban
   const bandCopy = path.join(hd, 'band', 'band.ts')
   fs.appendFileSync(bandCopy, '\n// changed after the copy\n')
   const third = run(['install', '--codex-home', home])
-  assert.ok(second.stdout.includes(' is current'), second.stdout)
-  assert.ok(!second.stdout.includes('copied the doctrine hooks'), second.stdout)
+  assert.ok(second.stdout.split('\n').includes(`${hd} is current`), second.stdout)
+  assert.ok(!second.stdout.split('\n').includes(`copied the doctrine hooks to ${hd}`), second.stdout)
   assert.equal(third.status, 0, third.stderr)
-  assert.ok(third.stdout.includes('copied the doctrine hooks'), third.stdout)
+  assert.ok(third.stdout.split('\n').includes(`copied the doctrine hooks to ${hd}`), third.stdout)
   assert.equal(Buffer.compare(fs.readFileSync(bandCopy), fs.readFileSync(path.join(import.meta.dirname, 'band', 'band.ts'))), 0)
 })
 
@@ -363,9 +370,9 @@ test('2k5: the copied dctr on project check <missing repo> exits 2 naming PROJEC
   const lone = path.join(tmp, 'lone-bin', 'dctr'); fs.mkdirSync(path.dirname(lone), { recursive: true }); fs.copyFileSync(binCopy, lone); fs.chmodSync(lone, 0o755)
   const loneRun = sp(lone, ['project', 'check', path.join(tmp, 'no-such-repo')])
   assert.equal(reach.status, 2, reach.stdout + reach.stderr)
-  assert.match(reach.stdout + reach.stderr, /PROJECT\.md/)
+  assert.match(outside(reach.stdout + reach.stderr), /PROJECT\.md/)
   assert.notEqual(loneRun.status, 0)
-  assert.match(loneRun.stdout + loneRun.stderr, /Cannot find module|ENOENT/)
+  assert.match(outside(loneRun.stdout + loneRun.stderr), /Cannot find module|ENOENT/)
 })
 
 test('2k4: the copied dctr chmodded to 0644, the next install exits 0 and leaves it executable', () => {
@@ -425,7 +432,7 @@ test('2m2: the plan for a dotted "network_access = false # keep this choice" lin
   assert.equal(netDotted.configToml.split('\n').filter((l) => l.includes('network_access')).length, 1)
   assert.equal(netMsgs(netDotted).length, 1, JSON.stringify(netDotted.messages))
   assert.match(netMsgs(netDotted)[0], /network_access = false left as it is/)
-  assert.match(netDotted.messages.join('\n'), /trust lines written/)
+  assert.match(netDotted.messages.filter((m) => m.startsWith('config.toml: ')).join('\n'), /trust lines written/)
 })
 
 // optionalValue reads only the inline table's own keys: a key of the same name in a nested table or inside a string is
@@ -437,7 +444,8 @@ const NESTED = [
   ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access', /add network_access = true inside its braces/],
 ]
 test('2m3: on each of the 4 NESTED lines (the key in a nested inline table or a string) the plan keeps the line and gives one message saying how to add the setting inside its braces', () => {
-  for (const [text, k, want] of rowsOf(NESTED)) {
+  assert.equal(NESTED.length, 4)
+  for (const [text, k, want] of NESTED) {
     const pl = planFor(home, null, text), m = pl.messages.filter((l) => l.includes(k))
     assert.ok(pl.configToml.startsWith(text), text)
     assert.equal(m.length, 1, `${text} ${JSON.stringify(m)}`)
@@ -480,16 +488,16 @@ const seatRun = (configText) => {
   put(path.join(h, 'hooks.json'), scottHooks(h))
   put(path.join(h, 'config.toml'), configText)
   const r = run(['install', '--codex-home', h])
-  return { r, config: fs.readFileSync(path.join(h, 'config.toml'), 'utf8') }
+  return { h, r, config: fs.readFileSync(path.join(h, 'config.toml'), 'utf8') }
 }
 test('2s: on the Scott-shaped home (no [agents]) the first install sets the limit to 8 and prints one "set" line, and the re-run prints one "already set" line', () => {
   const seatsAbsent = [seatLines(first.stdout), seatLines(second.stdout)]
   assert.ok(toml1.ok)
   assert.equal(toml1.doc.agents?.max_concurrent_threads_per_session, 8)
   assert.equal(seatsAbsent[0].length, 1, JSON.stringify(seatsAbsent))
-  assert.match(seatsAbsent[0][0], /set agents\.max_concurrent_threads_per_session = 8/)
+  assert.match(cfgMsg(home, seatsAbsent[0][0]), /set agents\.max_concurrent_threads_per_session = 8/)
   assert.equal(seatsAbsent[1].length, 1, JSON.stringify(seatsAbsent))
-  assert.match(seatsAbsent[1][0], /already set/)
+  assert.match(cfgMsg(home, seatsAbsent[1][0]), /already set/)
 })
 
 test('2t: install on F7 at 8 exits 0, keeps the [agents] table, holds one limit line, and prints one "already set" line', () => {
@@ -498,7 +506,7 @@ test('2t: install on F7 at 8 exits 0, keeps the [agents] table, holds one limit 
   assert.ok(seatsEight.config.startsWith(SEATS_EIGHT), seatsEight.config)
   assert.equal(seatsEight.config.split('\n').filter((l) => l.includes('max_concurrent_threads_per_session')).length, 1)
   assert.equal(seatLines(seatsEight.r.stdout).length, 1, seatsEight.r.stdout)
-  assert.match(seatLines(seatsEight.r.stdout)[0], /already set/)
+  assert.match(cfgMsg(seatsEight.h, seatLines(seatsEight.r.stdout)[0]), /already set/)
 })
 
 test('2u: install on F7 at 3 exits 0, keeps the table, still reads 3, and prints one "= 3 left as it is" line', () => {
@@ -509,7 +517,7 @@ test('2u: install on F7 at 3 exits 0, keeps the table, still reads 3, and prints
   assert.ok(seatsOtherToml.ok)
   assert.equal(seatsOtherToml.doc.agents?.max_concurrent_threads_per_session, 3)
   assert.equal(seatLines(seatsOther.r.stdout).length, 1, seatsOther.r.stdout)
-  assert.match(seatLines(seatsOther.r.stdout)[0], /= 3 left as it is/)
+  assert.match(cfgMsg(seatsOther.h, seatLines(seatsOther.r.stdout)[0]), /= 3 left as it is/)
 })
 
 // An optional setting in an inline table: the line is left byte-identical, the install says so in one line (and how
@@ -521,7 +529,7 @@ const inlineCase = (configText) => {
   put(path.join(h, 'config.toml'), configText)
   const r = run(['install', '--codex-home', h]), config = fs.readFileSync(path.join(h, 'config.toml'), 'utf8'), hooks = fs.readFileSync(path.join(h, 'hooks.json'), 'utf8')
   const r2 = run(['install', '--codex-home', h])
-  return { r, r2, config, hooks, toml: tomlOk(config), rows: trustRows(hooks, config, path.join(fs.realpathSync(h), 'hooks.json')),
+  return { h, r, r2, config, hooks, toml: tomlOk(config), rows: trustRows(hooks, config, path.join(fs.realpathSync(h), 'hooks.json')),
     config2: fs.readFileSync(path.join(h, 'config.toml'), 'utf8'), hooks2: fs.readFileSync(path.join(h, 'hooks.json'), 'utf8'), out: r.stdout }
 }
 // The old done(): the install exits 0, the config parses, doctrine entries are trusted, the re-run is a no-op, and Stop is in.
@@ -540,7 +548,7 @@ test('2x: install on agents = { limit 3, max_depth 2 } completes and re-runs as 
   assert.ok(inSet.config.startsWith(SEATS_INLINE), inSet.config)
   assert.equal(inSet.toml.doc.agents?.max_concurrent_threads_per_session, 3)
   assert.equal(seatLines(inSet.out).length, 1, inSet.out)
-  assert.match(seatLines(inSet.out)[0], /= 3 left as it is/)
+  assert.match(cfgMsg(inSet.h, seatLines(inSet.out)[0]), /= 3 left as it is/)
 })
 
 test('2y: install on agents = { max_depth 2 } completes and re-runs as a no-op, keeps the line with no limit, and prints one line naming the inline table and how to add the limit', () => {
@@ -549,8 +557,8 @@ test('2y: install on agents = { max_depth 2 } completes and re-runs as a no-op, 
   assert.ok(inBare.config.startsWith(SEATS_INLINE_BARE), inBare.config)
   assert.equal(inBare.toml.doc.agents?.max_concurrent_threads_per_session, undefined)
   assert.equal(seatLines(inBare.out).length, 1, inBare.out)
-  assert.match(seatLines(inBare.out)[0], /inline table/)
-  assert.match(seatLines(inBare.out)[0], /add max_concurrent_threads_per_session = 8 inside its braces/)
+  assert.match(cfgMsg(inBare.h, seatLines(inBare.out)[0]), /inline table/)
+  assert.match(cfgMsg(inBare.h, seatLines(inBare.out)[0]), /add max_concurrent_threads_per_session = 8 inside its braces/)
 })
 
 test('2y2: the plan for "agents.max_depth = 2" keeps the line, gives one message saying it did not add the limit because of dotted keys, and writes trust lines', () => {
@@ -558,7 +566,7 @@ test('2y2: the plan for "agents.max_depth = 2" keeps the line, gives one message
   assert.ok(dotted.configToml.startsWith(SEATS_DOTTED), dotted.configToml)
   assert.equal(seatLines(dotted.messages.join('\n')).length, 1, JSON.stringify(dotted.messages))
   assert.match(seatLines(dotted.messages.join('\n'))[0], /did not add .*dotted keys/)
-  assert.match(dotted.messages.join('\n'), /trust lines written/)
+  assert.match(dotted.messages.filter((m) => m.startsWith('config.toml: ')).join('\n'), /trust lines written/)
 })
 
 test('2z: install on sandbox_workspace_write = { writable_roots } completes and re-runs as a no-op, keeps the line with no network_access, and prints one line naming the inline table and how to add it', () => {
@@ -567,8 +575,8 @@ test('2z: install on sandbox_workspace_write = { writable_roots } completes and 
   assert.ok(inNet.config.startsWith(INLINE_SANDBOX), inNet.config)
   assert.equal(inNet.toml.doc.sandbox_workspace_write?.network_access, undefined)
   assert.equal(netLines(inNet.out).length, 1, inNet.out)
-  assert.match(netLines(inNet.out)[0], /inline table/)
-  assert.match(netLines(inNet.out)[0], /add network_access = true inside its braces/)
+  assert.match(cfgMsg(inNet.h, netLines(inNet.out)[0]), /inline table/)
+  assert.match(cfgMsg(inNet.h, netLines(inNet.out)[0]), /add network_access = true inside its braces/)
 })
 
 test('2z2: install on sandbox_workspace_write = { network_access = true } completes and re-runs as a no-op, keeps the line, and prints one "already set" line', () => {
@@ -576,7 +584,7 @@ test('2z2: install on sandbox_workspace_write = { network_access = true } comple
   assertDone(inNetOn)
   assert.ok(inNetOn.config.startsWith(SANDBOX_INLINE_ON), inNetOn.config)
   assert.equal(netLines(inNetOn.out).length, 1, inNetOn.out)
-  assert.match(netLines(inNetOn.out)[0], /already set/)
+  assert.match(cfgMsg(inNetOn.h, netLines(inNetOn.out)[0]), /already set/)
 })
 
 // ---------------------------------------------------------------- clause 1: what must trip
@@ -658,8 +666,11 @@ const dotted = (prefix, cycleDir) => {
   return { home, hooks, config }
 }
 const DOTTED = { 'its own hook dir': dotted('dotted-', hookDirFor), "the Scott-shaped home's hook dir": dotted('dotted-scott-', () => hd) }
+// 1k and 3h each loop over DOTTED, so each first checks it holds both fixtures by name: emptied, or either row dropped,
+// both fail rather than pass on fewer inputs.
+const dottedRows = () => { assert.deepStrictEqual(Object.keys(DOTTED), ['its own hook dir', "the Scott-shaped home's hook dir"]); return Object.entries(DOTTED) }
 test('1k: install on a config.toml with a dotted trust key under [hooks.state], the earlier Interrupt entry naming the home\'s own hook dir and, as the old clause had it, the Scott-shaped home\'s: each exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
-  for (const [name, d] of Object.entries(DOTTED)) {
+  for (const [name, d] of dottedRows()) {
     put(path.join(d.home, 'hooks.json'), d.hooks)
     put(path.join(d.home, 'config.toml'), d.config)
     const dottedRun = run(['install', '--codex-home', d.home])
@@ -787,7 +798,7 @@ test("3i: F4 has no [agents] table, F7 at 8 reads 8, and F7 with the user's limi
 })
 
 test("3h: each dotted-key fixture 1k reads, the earlier entry naming the home's own hook dir and the Scott-shaped home's, parses and trusts both Interrupt handlers, and with the doctrine entry dropped and keys unmoved the user's handler is not trusted", () => {
-  for (const [name, d] of Object.entries(DOTTED)) {
+  for (const [name, d] of dottedRows()) {
     const dottedPath = path.join(d.home, 'hooks.json')
     const dottedBefore = trustRows(d.hooks, d.config, dottedPath)
     const dottedMoved = trustRows(JSON.stringify({ hooks: { Interrupt: [userInterrupt] } }), d.config, dottedPath)
@@ -821,7 +832,7 @@ test('install --codex-home <a regular file>: exits 1 saying the CODEX_HOME is no
   const f = put(path.join(tmp, 'home-is-a-file'), 'plain\n')
   const r = run(['install', '--codex-home', f])
   assert.equal(r.status, 1, r.stderr)
-  assert.match(r.stderr, /CODEX_HOME .* is not a directory/)
+  assert.equal(r.stderr, `dctr-codex install refused: CODEX_HOME ${f} is not a directory\n`)
   assert.equal(fs.readFileSync(f, 'utf8'), 'plain\n')
 })
 

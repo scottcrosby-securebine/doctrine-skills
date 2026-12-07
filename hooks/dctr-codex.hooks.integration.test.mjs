@@ -1,10 +1,11 @@
 // node:test port of the clauses of the deleted hooks/dctr-codex.hooks.selftest.mjs that no landed test carries whole:
 // restore on a SessionStart clear and on the sources it must ignore (its clauses 1a and 1a2), the auto-cycle hook on
-// Codex events (1c to 1c10, 2a, and 1f's PermissionRequest, Stop and SessionStart runs), the watcher end to end (1d
-// to 1d20, 3d20), the typer on Codex (1e to 1e21), the process listing (1g or 1g-ps, 1g2, 1g3), and the fixture proofs
-// that rest on them (3a, 3b, 3c's typer half, 3e, 3f, 3g or 3g-ps, 3g2, 3g3, 3h, 3i, 3j, and 3k, which the old file
-// did not have). Its clauses 1b to 1b10, 2b, 3c's gauge half, 3d and 1f's PostToolUse run are carried by
-// hooks/dctr-gauge.integration.test.mjs. The hook payloads, the captured rollout lines and the
+// Codex events (1c to 1c10, 2a), 1f whole (its PermissionRequest and Stop driving the auto-cycle hook, its PostToolUse
+// driving the gauge, dctr-gauge.mjs, and its SessionStart clear driving the restore hook, dctr-restore.mjs, the four in
+// the old order in one project), the watcher end to end (1d to 1d20, 3d20), the typer on Codex (1e to 1e21), the
+// process listing (1g or 1g-ps, 1g2, 1g3), and the fixture proofs that rest on them (3a, 3b, 3c's typer half, 3e, 3f,
+// 3g or 3g-ps, 3g2, 3g3, 3h, 3i, 3j, and 3k, which the old file did not have). Its clauses 1b to 1b10, 2b, 3c's gauge
+// half and 3d are carried by hooks/dctr-gauge.integration.test.mjs, whose own codex 1f runs 1f's PostToolUse alone. The hook payloads, the captured rollout lines and the
 // pane texts come from dctr-codex.fixtures.mjs (Codex 0.156.1, or 0.160.0 where the constant says so) with their
 // session id, transcript_path and cwd pointed at a fixture tree (the typer cases' prompt gate payload included), the
 // red-team marker's file pointed there too, and beyond those only the fields a case passes in its own call set over the
@@ -17,9 +18,11 @@
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
 // sit under Codex; a watcher is started in the background by an sh spawned detached, so it runs in that shell's new
-// session and process group, not the suite's, and is reparented when the shell exits at once, never under the suite,
-// as the watcher the UserPromptSubmit hook spawns detached runs (that one leads a session of its own); the typer a
-// hook launches detached (1e17's) runs outside the suite the same way. What a watcher starts (the
+// session and process group, not the suite's, and is reparented when the shell exits, which it does at once. Once its
+// shell has exited it runs outside the suite's codex ancestry, as the watcher the UserPromptSubmit hook spawns detached
+// runs (that one leads a session of its own); until then its parent chain is watcher, sh, the suite, so a watcher
+// reading its ancestry before its shell has exited can reach the suite. The typer a hook launches detached (1e17's)
+// runs outside the suite the same way. What a watcher starts (the
 // real cycle hook, where no stub stands in for it, 1d17's among them) runs under the watcher, outside the suite's
 // codex ancestry. Tests run in file order over one temp
 // tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
@@ -410,8 +413,9 @@ test('1c6: ups, a UserPromptSubmit for w1 while auto-cycle is on starts the watc
 // ---------------------------------------------------------------- clause 1d: the watcher end to end
 
 const WT = JSON.stringify({ poll: 20, idle: 150, max: 5000 })
-// Backgrounded by an sh spawned detached, which exits at once, so the watcher runs in that shell's new session,
-// orphaned and never under the suite's Codex (probe P-PROC), as the UserPromptSubmit hook's detached spawn leaves it.
+// Backgrounded by an sh spawned detached, which exits at once, so the watcher runs in that shell's new session and,
+// once the shell has exited, orphaned outside the suite's Codex (probe P-PROC), as the UserPromptSubmit hook's
+// detached spawn leaves it; before then its parent chain is watcher, sh, the suite.
 // Resolves once the watcher has exited; throws when no pid is read or it is still running after 90 s.
 function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: process.pid, start: null }, pane = 'wX:p1') {
   return new Promise((resolve, reject) => {
@@ -445,7 +449,12 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
       const t = setInterval(() => {
         try {
           if (gone()) { clearInterval(t); drop(pid); resolve() } else if (Date.now() > end) { clearInterval(t); reject(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
-        } catch (e) { clearInterval(t); reject(e) }
+        } catch (e) {
+          // No poll will watch it again, so it is killed once here and dropped, never signalled by teardown, whose pid may be reused by then.
+          clearInterval(t); drop(pid)
+          try { process.kill(pid, 'SIGKILL') } catch (k) { if (k.code !== 'ESRCH') { reject(new AggregateError([e, k], `${e.message}; killing the watcher for ${id} (pid ${pid}) then failed: ${k.message}`)); return } }
+          reject(e)
+        }
       }, 20)
     })
   })
@@ -1208,8 +1217,10 @@ test('2a: quiet, an ordinary Codex turn with no warned line: the Stop exits 0 pr
 })
 
 // N1: a Codex process started from a Claude Code shell inherits CLAUDE_CODE_SESSION_ID and the Claude session's pane.
-// The PostToolUse run of the old clause is in the gauge integration file.
-test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1 and a SessionStart clear for u3 on u1\'s rollout each exit 0 printing nothing; the record unchanged, no typer log, no herdr call', () => {
+// The old clause's four runs, in its order, in one project with one environment, and every conjunct read after all four.
+// u2's latch is null where its file does not exist; any other read error or bad JSON throws.
+const latchOf = (id) => { let text; try { text = fs.readFileSync(path.join(stateDir(id), 'gauge.json'), 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e } return JSON.parse(text) }
+test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1, a PostToolUse for u2 and a SessionStart clear for u3, in that order on u1\'s rollout, each exit 0 printing nothing; after all four the record unchanged, no typer log, no herdr call, no gauge latch for u2', () => {
   const up99 = F.TUI_NEXT.map((l) => l.replace('"last_token_usage":{"input_tokens":17501', '"last_token_usage":{"input_tokens":99000').replace('2026-09-28T18:53:17.141Z', '2026-09-28T18:53:59.000Z'))
   const uc = project('under-claude', { on: '- auto-cycle: on cap 10 tier 90000', lines: ['- auto-cycle: warned u1 10000'] })
   warnedLatch('u1')
@@ -1220,12 +1231,14 @@ test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a re
   const runs = [
     hook('dctr-cycle.mjs', uc, as(F.PERMISSION, uc, 'u1', ucT), ucEnv),
     hook('dctr-cycle.mjs', uc, as(F.STOP_MAIN, uc, 'u1', ucT, { last_assistant_message: READY }), ucEnv),
+    hook('dctr-gauge.mjs', uc, as(F.POST_MAIN, uc, 'u2', ucT), ucEnv),
     hook('dctr-restore.mjs', uc, as(F.SS_CLEAR, uc, 'u3', ucT), ucEnv),
   ]
   for (const r of runs) { assert.equal(r.code, 0, r.err); assert.equal(r.out, '') }
   assert.equal(fs.readFileSync(uc.record, 'utf8'), before)
   assert.ok(!fs.existsSync(path.join(uc.dir, 'typer.log')))
   assert.equal(calls(uc).length, 0, JSON.stringify(calls(uc)))
+  assert.equal(latchOf('u2'), null)
 })
 
 // ---------------------------------------------------------------- clause 3: the staged inputs carry it, no hook run
