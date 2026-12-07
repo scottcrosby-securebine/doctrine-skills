@@ -4,9 +4,9 @@
 // removed from the environment; one of 2o's runs is under a preload (--import) that writes stdout as macOS writes to
 // a pipe.
 // Then, without the hook, it proves the disk fixtures those cases read, runs the BASH fixtures of
-// hooks/dctr-roundguard.fixtures.mjs under real bash with a stub `node` first on PATH, and proves the preload. The
-// record dirs go under one dir this file makes under the home dir (outside every tmp dir), the rest under one it
-// makes under os.tmpdir(), and it removes both; the fixture files and links outside any test are made when the file
+// hooks/dctr-roundguard.fixtures.mjs under real bash with a stub `node` first on PATH, and proves the preload. It
+// makes one dir under the home dir, outside every tmp dir, and one under os.tmpdir(), each fixture going in the one its
+// case needs, and removes both on exit; the fixture files and links outside any test are made when the file
 // loads, the rest in the test whose case reads them. hooks/dctr-roundguard.test.mjs tests the decisions in process.
 // 2p and 2q are new, the selftest having no case for either: the latch keys a refusal by its record, and a latch that
 // parses to something other than an array allows the call. Each title starts with the old selftest's clause id (2p and
