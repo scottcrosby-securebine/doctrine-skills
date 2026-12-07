@@ -35,8 +35,9 @@ const rows = (t) => list(Object.entries(t))
 
 const hook = path.join(import.meta.dirname, 'dctr-roundguard.mjs')
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-roundguard-')))   // macOS: os.tmpdir() is under the /var link
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))   // registered before the next dir, so a failure there still removes this one
 const durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
-after(() => { fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(durable, { recursive: true, force: true }) })
+after(() => fs.rmSync(durable, { recursive: true, force: true }))
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\ntouch ${JSON.stringify(tripwire)}\nexit 0\n`)
@@ -73,6 +74,8 @@ fs.writeFileSync(asyncPipe, "const w = process.stdout.write.bind(process.stdout)
   "  w(b.subarray(0, 65536)); setImmediate(() => w(b.subarray(65536), cb)); return false }\n")
 const run = (stdin, env = {}, pipe = false) => {
   const r = spawnSync('node', [...(pipe ? ['--import', pathToFileURL(asyncPipe).href] : []), hook], { input: typeof stdin === 'string' ? stdin : JSON.stringify(stdin), env: { ...IN, ...env }, encoding: 'utf8' })
+  // A hook that never started is thrown, never handed to an assertion, so a failed launch can never read as a catch.
+  if (r.error) throw r.error
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
 const pay = (session, command, more = {}) => ({ hook_event_name: 'PreToolUse', session_id: session, cwd: durable, tool_name: 'Bash', tool_input: { command }, ...more })
@@ -259,11 +262,12 @@ test('2o: with CLAUDE_PLUGIN_ROOT longRoot, C.append of round 3 into rec prints 
   denied(longPipe, `node ${longRoot}/hooks/dctr-token.mjs`)
 })
 
-test('2p: in session s10, C.append of round 3 into rec is denied, and then C.append of round 3 into recOther (another record, no gate) is denied too', () => {
+test('2p: in session s10, C.append of round 3 into rec is denied, then C.append of round 3 into recOther (another record, no gate) is denied too, and then the identical call into rec is allowed', () => {
   const recOther = D.recOther = path.join(durable, 'ro.md'); fs.writeFileSync(recOther, '# r\n')
   const first = run(pay('s10', C.append(rec, 3))), other = run(pay('s10', C.append(recOther, 3)))
   denied(first, 'round 3')
   denied(other, 'round 3')
+  allowed(run(pay('s10', C.append(rec, 3))), 'rec retried after recOther')
 })
 
 test('2q: C.append of round 3 into rec in session s11, its latch objLatch holding C.latchObject, is allowed', () => {
