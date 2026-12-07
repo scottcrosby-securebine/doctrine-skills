@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { codexInstallPlan } from './dctr-lib.mjs'
+import { codexInstallPlan } from './dctr-codexinstall.mjs'
 
 const USAGE = 'usage: node dctr-codex.mjs install [--codex-home DIR]\n'
 const refuse = (msg) => { process.stderr.write(`dctr-codex install refused: ${msg}\n`); process.exit(1) }
