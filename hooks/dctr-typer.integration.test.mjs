@@ -1,6 +1,7 @@
 // node:test suite driving hooks/dctr-typer.mjs, the auto-cycle typer, as dctr-cycle.mjs launches it: `node
-// hooks/dctr-typer.mjs <one JSON argument>`, one process per case in its own project, session and pane, with a `herdr`
-// PATH shim that logs every call and plays a scripted pane: its session, status and focus, what /clear does (a restore
+// hooks/dctr-typer.mjs <one JSON argument>`, apart from the bad-launch cases, whose one argument is one the Stop hook never
+// passes (a field missing or mistyped, or text that is not JSON); one process per case in its own project, session and
+// pane, with a `herdr` PATH shim that logs every call and plays a scripted pane: its session, status and focus, what /clear does (a restore
 // file written, none, or a stale one) and whether the new session replies to the resume line (never into a new
 // transcript whose folder does not exist). The shim never reaches a
 // herdr server. Every typer case runs at the fixture timings T, a 20 ms poll, except the long claim case, which runs at
@@ -775,12 +776,12 @@ function gateRun(name, payload, { restored, pane = `w9:p-${name}`, tmpdir, scrip
   const at = (fn) => { const was = process.env.TMPDIR; process.env.TMPDIR = dir; try { return fn() } finally { process.env.TMPDIR = was } }
   if (restored !== undefined && pane) at(() => write(restoreFile(pane), JSON.stringify({ session_id: restored, transcript_path: '/x.jsonl' })))
   const e = { ...env, TMPDIR: dir }
-  // A pane is a herdr TUI pane's, so the gate reads it (herdrPane).
+  // Given a pane, a herdr TUI pane's variables, which CORE then overrides for the herdr-core case.
   if (pane) Object.assign(e, { HERDR_PANE_ID: pane, HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
   if (core) Object.assign(e, CORE)
   const r = spawnSync(process.execPath, [script], { input: raw ?? JSON.stringify(payload), env: e, encoding: 'utf8', timeout: 20000 })
   exitedZero(r, 'the gate')
-  // What the gate printed is its answer: a block both hosts honour is one JSON line, and anything else fails as one.
+  // What the gate printed is its answer: stdout parsed whole as JSON, and stdout that does not parse fails as one.
   let out = null
   try { out = r.stdout === '' ? '' : JSON.parse(r.stdout) } catch { out = { unparsed: r.stdout } }
   // No gated marker where TMPDIR is not a directory (no file can sit under it) or none was written; one that does not parse throws.
@@ -806,7 +807,7 @@ const lone = path.join(tmp, 'gate', 'lone'); fs.mkdirSync(lone, { recursive: tru
 const escaped = (p) => JSON.stringify(p).replace('(typed by doctrine', '\\u0028typed by doctrine')
 const escAll = (raw) => raw.replaceAll('(typed by doctrine', '\\u0028typed by doctrine')
 const SHAPES = { string: (m) => m, array: (m) => [m], object: (m) => ({ text: m }), number: () => 5 }
-/** Every combination of prompt shape, marker place and form, and pane, for one host: [name, payload, raw, pane, session]. */
+/** Every combination of prompt shape, marker place and form, and pane, for one host: { name, shape, form, pane, session, payload, raw }. */
 const combos = (host, plain, resume) => {
   const out = []
   for (const [shape, make] of rows(Object.entries(SHAPES))) {
@@ -1200,15 +1201,17 @@ if (args[0] === 'pane' && args[1] === 'get') {
 process.exit(0)
 `)
 fs.chmodSync(path.join(cbin, 'herdr'), 0o755)
-// git under an environment it owns: no caller variable (a git hook's GIT_INDEX_FILE or GIT_DIR, a HOME or
+// git under an environment it owns: the caller's PATH and no other caller variable (a git hook's GIT_INDEX_FILE or GIT_DIR, a HOME or
 // XDG_CONFIG_HOME whose ignore file would stage nothing), no global or system config, no hooks, no excludes file, and
 // the fixture's files staged by name.
 const genv = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: xdg, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim()
-// A CLAUDE_PROJECT_DIR naming another directory: a Codex session inherits whatever launched it, and must read its own cwd.
+// A CLAUDE_PROJECT_DIR naming another directory, which a Codex session can inherit: the typer takes its project from the
+// launch argument, never from that variable.
 const decoy = path.join(tmp, 'decoy'); fs.mkdirSync(decoy)
-// A herdr TUI pane, so the typer reads HERDR_PANE_ID's pane as a herdr pane.
+// A herdr TUI pane's variables, which the prompt gate the shim runs reads; the typer takes its pane from the launch
+// argument.
 const cenv = { ...baseEnv(cbin), HERDR_PANE_ID: 'wX:p1', HERDR_ENV: '1', TERM_PROGRAM: 'herdr', CLAUDE_CONFIG_DIR: path.join(tmp, 'config'), CLAUDE_PROJECT_DIR: decoy }
 const cjl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
 const recLines = (f, re) => fs.readFileSync(f.record, 'utf8').split('\n').filter((l) => re.test(l))
