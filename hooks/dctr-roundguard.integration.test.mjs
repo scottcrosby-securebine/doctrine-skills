@@ -40,9 +40,11 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-roundgua
 let durable
 process.on('exit', () => { for (const d of [tmp, durable]) if (d) fs.rmSync(d, { recursive: true, force: true }) })
 durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
+// A ':' in the temp dir would split PATH at the stub dirs put first on it, so the stubs might never run: refuse instead.
+if (tmp.includes(':')) throw new Error(`the temp dir ${tmp} holds a ':', which would split PATH`)
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
-fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > ${JSON.stringify(tripwire)}\nexit 0\n`)
+fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > '${tripwire.replaceAll("'", "'\\''")}'\nexit 0\n`)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const scratchTmp = path.join(tmp, 't'); fs.mkdirSync(scratchTmp)
 // Clause 2's fixtures, in two tables 3n checks every key of. C holds what the hook is handed: append(record, n) writes
@@ -297,7 +299,7 @@ const prove = (table, key) => {
   return TABLES[table][key]
 }
 // Whether a path lies under a dir.
-const inside = (p, d) => p === d || p.startsWith(d + '/')
+const inside = (p, d) => p === d || p.startsWith(d.endsWith('/') ? d : d + '/')
 
 test('3c: without the guard: D.rec names no gate-shaped path under a tmp dir', () => {
   assert.ok(!/(\/tmp|\/var\/tmpx)\/\S*\.(out|output)\b/.test(fs.readFileSync(prove('D', 'rec'), 'utf8')))
