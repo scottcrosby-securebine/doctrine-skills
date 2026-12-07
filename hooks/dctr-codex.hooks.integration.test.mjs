@@ -17,8 +17,9 @@
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
 // sit under Codex; a watcher is started detached through sh, as the UserPromptSubmit hook starts it, so it runs
-// orphaned and never under it, and so do the processes a watcher starts (the real cycle hook, where no stub stands in
-// for it, 1d17's among them) and the typer a hook launches detached (1e17's). Tests run in file order over one temp
+// orphaned and never under it, and so does the typer a hook launches detached (1e17's). What a watcher starts (the
+// real cycle hook, where no stub stands in for it, 1d17's among them) runs under the watcher, outside the suite's
+// codex ancestry. Tests run in file order over one temp
 // tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
 // when that setup did not complete, and 1a2 does the same when its own restore run does not write the restore file.
 // Each old clause's conjuncts are asserted one by one after the same runs. Every child this file waits on runs under a
@@ -54,8 +55,8 @@ if (path.basename(process.argv0) !== 'codex') {
 // The shim's bin goes first on PATH, which a ':' would split; checked before anything is made.
 if (os.tmpdir().includes(':')) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} holds a ':', which would split the shim's PATH entry`)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-codex-hooks-'))
-// Teardown signals the pids still listed (the watchers this file started and 1g's zombie parent) before removing the
-// tree, so none writes into it while it goes. A pid leaves the list once its process is seen gone.
+// Teardown signals the pids still listed (the watchers this file started, 1g's zombie parent, 1d13's helper and the
+// idle root) before removing the tree, so none writes into it while it goes. A pid leaves the list once its process is seen gone.
 const orphans = []
 const drop = (pid) => { const i = orphans.indexOf(pid); if (i >= 0) orphans.splice(i, 1) }
 // A child of this process: listed until its exit is seen.
@@ -125,8 +126,9 @@ if (args[0] === 'pane' && args[1] === 'get') {
     // UserPromptSubmit. A /clear that did not take leaves the prompt in the old session. Then the real prompt gate
     // judges the payload, and a blocked prompt runs no turn and writes no prompt (probe-ups U1, U2).
     if (st.cleared && !st.resumed) { st.resumed = true; if (st.onResume !== 'none') restore() }
+    // The payload names the session the prompt runs in and that session's transcript.
     const session = st.cleared ? st.newSession : st.session
-    const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' })
+    const g = require('child_process').spawnSync(process.execPath, [st.gateScript], { input: JSON.stringify({ ...st.ups, session_id: session, transcript_path: st.cleared ? st.newTranscript : st.oldTranscript, prompt: args[3] }), env: { ...process.env, HERDR_ENV: '1', TERM_PROGRAM: 'herdr', HC_TERMINAL_ID: '', HERDR_PANE_ID: args[2] }, encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' })
     if (g.error) throw g.error
     if (g.signal) throw new Error('the prompt gate was killed by ' + g.signal)
     let verdict = 'pass'
@@ -403,7 +405,12 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
     sh.on('close', (code, signal) => {
       const pid = Number(out.trim())
       if (pid) orphans.push(pid)
-      if (signal || code !== 0) { reject(new Error(`the shell starting a watcher for ${id} ${signal ? `was killed by ${signal}` : `exited ${code}`}`)); return }
+      if (signal || code !== 0) {
+        const failed = new Error(`the shell starting a watcher for ${id} ${signal ? `was killed by ${signal}` : `exited ${code}`}`)
+        // No poll will watch a pid printed before the failure, so it is killed once here and never signalled again.
+        if (pid) { drop(pid); try { process.kill(pid, 'SIGKILL') } catch (e) { if (e.code !== 'ESRCH') { reject(e); return } } }
+        reject(failed); return
+      }
       if (!pid) { reject(new Error(`a watcher for ${id} gave no pid`)); return }
       // A zombie is gone, and ps exits 1 with no output once the pid is reaped; any other ps failure throws.
       const gone = () => {
@@ -744,8 +751,8 @@ function typerCase(name, st = {}, env = {}) {
   const restorePath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.restored'), gatedPath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.gated')
   if (st.staleGated) write(gatedPath, JSON.stringify({ session_id: OLD, at: 1 }))
   const stagedGated = readJson(gatedPath)
-  shim(f, { session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT,
-    gateScript: path.join(here, 'dctr-promptgate.mjs'), ups: { ...F.UPS_RESUME_0160, cwd: f.proj, transcript_path: newT }, ...st })
+  shim(f, { session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT, oldTranscript: old,
+    gateScript: path.join(here, 'dctr-promptgate.mjs'), ups: { ...F.UPS_RESUME_0160, cwd: f.proj }, ...st })
   const args = { pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine: 6, host: 'codex' }
   const r = spawnSync('node', [path.join(here, 'dctr-typer.mjs'), JSON.stringify(args)], { env: { ...baseEnv, TMPDIR: caseTmp, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_TYPER_TIMES: TT, ...env }, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
   if (r.error) throw r.error

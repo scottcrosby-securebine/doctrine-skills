@@ -22,7 +22,10 @@
 //     read (undefined); 1n5 by it for PANE_0160_DRAFT_BLANKFIRST, a bare › with the draft below, and an interrupted
 //     resume above a bare › and a blank line; 1o by "codexUnderClaude: a Codex payload with CLAUDE_CODE_SESSION_ID is
 //     true", "codexUnderClaude: a Codex payload without it is false", "codexUnderClaude: a Codex payload with it
-//     empty is false" and "codexUnderClaude: a Claude Code payload with it is false";
+//     empty is false" and "codexUnderClaude: a Claude Code payload with it is false"; 1f6 by "codexObservations:
+//     API_ERROR then TUI_NEXT, herdr done, no work: {"backgroundRunning":false,"backgroundUnknown":null,
+//     "apiError":null,"idle":true}", whose procs differ from 1f6's in nothing apiError reads, since apiError is read
+//     from the rollout's turn state alone;
 //   - last, codexInstallPlan from dctr-codexinstall.mjs, called with the argument shape dctr-codex.mjs passes it.
 // No decision tested here reads the environment. Titles name the cases each test runs and the outcome it asserts for
 // them, nothing beyond those cases.
@@ -202,7 +205,8 @@ test('1f4 codexObservations on API_ERROR with herdr idle: apiError internal_serv
   assert.equal(obs(F.API_ERROR, 'idle').idle, false)
 })
 
-// Derived: TUI_TURN with its final answer and task_complete ending in the ready line, and TUI_TURN cut before its end.
+// Derived: TUI_TURN with its task_complete's last_agent_message ending in the ready line (its other lines unchanged),
+// and TUI_TURN cut before its end.
 const readyTurn = F.TUI_TURN.map((l) => l.replace('"last_agent_message":"alpha"', '"last_agent_message":"handed off\\nauto-cycle: ready"'))
 test('1f5 codexObservations idle: TUI_TURN with herdr done, idle or null true; with working or blocked false; readyTurn and TUI_TURN\'s first 12 lines false', () => {
   assert.equal(obs(F.TUI_TURN, 'done').idle, true)
@@ -212,10 +216,6 @@ test('1f5 codexObservations idle: TUI_TURN with herdr done, idle or null true; w
   assert.equal(obs(F.TUI_TURN, 'blocked').idle, false)
   assert.equal(obs(readyTurn).idle, false)
   assert.equal(obs(F.TUI_TURN.slice(0, 12)).idle, false)
-})
-
-test('1f6 codexObservations on API_ERROR then TUI_NEXT: apiError null', () => {
-  assert.equal(obs([F.API_ERROR, F.TUI_NEXT]).apiError, null)
 })
 
 const W = { poll: 10, idle: 100, max: 10000, stall: 120000 }
