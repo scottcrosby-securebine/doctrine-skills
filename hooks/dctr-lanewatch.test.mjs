@@ -11,7 +11,7 @@
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
 // inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, the mutant sweep's tests, and the direct tests of createWatcher's returned methods and of clearDeadLock, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, and the direct tests of createWatcher's returned methods and of clearDeadLock, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left.
 // Files go under a temp directory this file makes, sets as TMPDIR and removes, with CLAUDE_CONFIG_DIR under it too.
@@ -38,14 +38,16 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the table is empty'); return r }
 
-// The shim: one log line per call, `<ok|failed>\t<DCTR_CALLER>\t<argv...>`, tab-separated.
+// The shim: one log record per call, `<ok|failed>`, DCTR_CALLER, the argument count, then each argument, every field
+// ended by a NUL byte, which no argument can hold, so every argument's bytes and boundaries come back exactly.
+// A pane's reply file is named from the pane id's bytes in hex, so no two ids share one.
 const bin = path.join(tmp, 'bin')
 write(path.join(bin, 'herdr'), `#!/bin/sh
 d=$SHIM_DIR
-out() { { printf '%s\\t%s' "$st" "\${DCTR_CALLER-}"; for a in "$@"; do printf '\\t%s' "$a"; done; printf '\\n'; } >> "$d/shim.log"; }
+out() { printf '%s\\0' "$st" "\${DCTR_CALLER-}" "$#" "$@" >> "$d/shim.log"; }
 st=ok
 if [ "$1" = pane ] && [ "$2" = get ]; then
-  f="$d/panes/$(printf %s "$3" | tr -c 'A-Za-z0-9_-' '_').out"
+  f="$d/panes/$(printf %s "$3" | od -An -v -tx1 | tr -d ' \\n').out"
   if [ -f "$f" ]; then out "$@"; cat "$f"; exit 0; fi
   st=failed; out "$@"; printf '%s\\n' '{"error":{"code":"server_error"}}' >&2; exit 1
 fi
@@ -71,7 +73,7 @@ function renderPanes(dir, panes) {
   for (const [id, p] of Object.entries(panes)) {
     if (p.fail) continue
     const reply = p.empty ? {} : { result: { pane: { pane_id: id, agent_status: p.status || 'idle', ...(p.session !== null && p.session !== undefined ? { agent_session: { value: p.session } } : {}) } } }
-    fs.writeFileSync(path.join(pd, `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.out`), JSON.stringify(reply) + '\n')
+    fs.writeFileSync(path.join(pd, `${Buffer.from(id).toString('hex')}.out`), JSON.stringify(reply) + '\n')
   }
 }
 const kickoff = (h) => `# memory\n\n## Next Session Kickoff\n\nhandoff: ${h} | state: open\n`
@@ -102,9 +104,16 @@ function fixture(roles, { extraLog = [] } = {}) {
 }
 const setPanes = (fx, patch) => { const f = path.join(fx.dir, 'shim.json'), s = JSON.parse(fs.readFileSync(f, 'utf8')); for (const [k, v] of Object.entries(patch)) s.panes[k] = { ...s.panes[k], ...v }; fs.writeFileSync(f, JSON.stringify(s)); renderPanes(fx.dir, s.panes) }
 const TYPING = ['run', 'send-text', 'send-keys', 'prompt']
-const shimLog = (fx) => fs.readFileSync(path.join(fx.dir, 'shim.log'), 'utf8').split('\n').filter(Boolean).map((l) => {
-  const [st, caller, ...argv] = l.split('\t'); return { argv, caller, failed: st === 'failed', typed: TYPING.includes(argv[1]) }
-})
+const shimLog = (fx) => {
+  const f = fs.readFileSync(path.join(fx.dir, 'shim.log'), 'utf8').split('\0'), calls = []
+  assert.equal(f.pop(), '', 'the shim log ends mid-field')
+  for (let i = 0; i < f.length;) {
+    const [st, caller, count] = f.slice(i, i + 3), argv = f.slice(i + 3, i + 3 + Number(count))
+    assert.match(count, /^\d+$/); assert.equal(argv.length, Number(count), 'the shim log ends mid-record')
+    calls.push({ argv, caller, failed: st === 'failed', typed: TYPING.includes(argv[1]) }); i += 3 + argv.length
+  }
+  return calls
+}
 const fullEvents = (fx) => { try { return fs.readFileSync(path.join(fx.run, 'events.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } }
 const text = (l) => l.split(' ').slice(1).join(' ')
 const events = (fx) => fullEvents(fx).map(text)
@@ -492,7 +501,9 @@ test('clause 2ab: watch with a timer that stops it at its second wait: watch is 
   let loopPolls = 0
   const counting = { poll: () => { loopPolls += 1 } }
   process.env.SHIM_DIR = looped.dir
-  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw new Error('stop') }).catch((e) => { if (e?.message !== 'stop') throw e })
+  // Caught by identity, so any error the unit throws itself still fails the test as that error.
+  const STOP = {}
+  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw STOP }, () => true).catch((e) => { if (e !== STOP) throw e })
   assert.equal(typeof lanewatch.watch, 'function')
   assert.deepEqual(waits, [POLL_MS, POLL_MS])
   assert.equal(loopPolls, 2)
@@ -634,7 +645,7 @@ const paneRows = (out) => out.split('\n').map((p) => p.slice(p.lastIndexOf('\r')
 const STATUS_ROW = /^last poll (\S+) · (\d+) roles$/
 const LOUD = '>>> WAITING ON YOU: '
 
-test('clause 2bk: a Blocked record and a report, then a restart and a second report: both lines reach the pane byte for byte; the restarted watcher prints only the new report line', () => {
+test('clause 2bk: a Blocked record and a report, then a restart and a second report: both lines reach the pane byte for byte; the restarted watcher\'s only row but its up line and status rows is the new report line', () => {
   const ev = fixture({ a: { record: '- State: Blocked. waits on Q2\n' } })
   write(path.join(ev.run, 'inbox/r1.md'), 'done')
   const we = watcher(ev)
@@ -807,7 +818,8 @@ test('an unwoken line naming the orchestrator written without its newline: no no
 
 test('createWatcher over a fixture run: an object holding endRow and poll, both functions, and nothing else', () => {
   const w = watcher(fixture({ a: {} }))
-  assert.deepStrictEqual(Object.keys(w).sort().map((k) => [k, typeof w[k]]), [['endRow', 'function'], ['poll', 'function']])
+  // Reflect.ownKeys: symbol-keyed and non-enumerable own keys count too.
+  assert.deepStrictEqual(Reflect.ownKeys(w).map(String).sort().map((k) => [k, typeof w[k]]), [['endRow', 'function'], ['poll', 'function']])
 })
 const lockText = (pid) => `pid ${pid}\nns -\ntoken \n`
 test('clearDeadLock on a lock naming this live process: alive, the lock unchanged; naming an exited pid: removed, no lock; naming an exited pid behind a fresh .break gate: left, the lock unchanged', () => {
@@ -866,6 +878,19 @@ test('the shim\'s log, without the watcher: a pane run call is logged as typed a
   process.env.SHIM_DIR = fx.dir
   for (const args of [['pane', 'run', fx.pane.a, 'true'], ['pane', 'get', fx.pane.a]]) spawnSync(path.join(bin, 'herdr'), args, { timeout: 10000 })
   assert.deepEqual(shimLog(fx).map((e) => [e.argv, e.typed]), [[['pane', 'run', fx.pane.a, 'true'], true], [['pane', 'get', fx.pane.a], false]])
+})
+
+test('the shim, without the watcher: notification show a<TAB>b and notification show a b log as their own argv; pane get w1_p1 exits 1 while w1:p1 answers', () => {
+  const fx = fixture({ a: { pane: 'w1:p1' } })
+  process.env.SHIM_DIR = fx.dir
+  for (const args of [['notification', 'show', 'a\tb'], ['notification', 'show', 'a', 'b']]) spawnSync(path.join(bin, 'herdr'), args, { timeout: 10000 })
+  const near = spawnSync(path.join(bin, 'herdr'), ['pane', 'get', 'w1_p1'], { encoding: 'utf8', timeout: 10000 })
+  const named = spawnSync(path.join(bin, 'herdr'), ['pane', 'get', 'w1:p1'], { encoding: 'utf8', timeout: 10000 })
+  assert.deepEqual(shimLog(fx).map((e) => [e.argv, e.failed]), [[['notification', 'show', 'a\tb'], false], [['notification', 'show', 'a', 'b'], false], [['pane', 'get', 'w1_p1'], true], [['pane', 'get', 'w1:p1'], false]])
+  assert.equal(near.status, 1)
+  assert.match(near.stderr, /server_error/)
+  assert.equal(named.status, 0)
+  assert.equal(JSON.parse(named.stdout).result.pane.pane_id, 'w1:p1')
 })
 
 test('clause 3b: without the watcher: s1 and s2 past their deadlines, s3 none, s4 ahead; s1\'s handle 1 byte, s2\'s 9; the old ready line past the limit when written and the young one within it', () => {
