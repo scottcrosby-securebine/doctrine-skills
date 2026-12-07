@@ -274,7 +274,7 @@ test('clause 2af2: stop on a fresh lock whose pid has exited: exit 0 and the loc
   impAlive = sleeper.exitCode === null && sleeper.signalCode === null
   sleeper.kill('SIGKILL')
   const deadHolder = fixture({ a: {} })
-  write(path.join(deadHolder.run, 'lanewatch.lock'), lockText(spawnSync('true').pid))
+  write(path.join(deadHolder.run, 'lanewatch.lock'), lockText(spawnSync('true', { timeout: 10000 }).pid))
   const rDeadStop = await proc(['stop'], { DCTR_RUN: deadHolder.run, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: T, SHIM_DIR: deadHolder.dir })
   assert.equal(rDeadStop.code, 0, JSON.stringify(rDeadStop))
   assert.ok(!fs.existsSync(path.join(deadHolder.run, 'lanewatch.lock')), JSON.stringify(rDeadStop))
@@ -354,7 +354,7 @@ process.on('SIGTERM', () => setTimeout(() => { fs.rmSync(${JSON.stringify(slowLo
 const lockState = {}
 test('clause 2av: a dead holder\'s lock taken and released, then a second dead holder\'s lock: both taken, the second owned, no .break gate left', async () => {
   const dir = path.join(tmp, 'runlock'); fs.mkdirSync(dir)
-  const lk = path.join(dir, 'r.lock'), dead = () => String(spawnSync('true').pid)
+  const lk = path.join(dir, 'r.lock'), dead = () => String(spawnSync('true', { timeout: 10000 }).pid)
   Object.assign(lockState, { lk, dead })
   write(lk, lockText(dead())); const first = takeRunLock(lk); releaseRunLock(lk)
   write(lk, lockText(dead())); const second = takeRunLock(lk); const secondOwns = ownsRunLock(lk); releaseRunLock(lk)
@@ -448,7 +448,7 @@ test('clause 2ay: start whose own watcher never runs (no node on its PATH) while
 test('clause 2az: stop on a dead holder\'s lock behind a fresh .break gate: exit 1, says the lock is left, says nothing removed, and the lock stays', async () => {
   const gated = fixture({})
   const glock = path.join(gated.run, 'lanewatch.lock')
-  write(glock, lockText(spawnSync('true').pid)); fs.mkdirSync(`${glock}.break`)
+  write(glock, lockText(spawnSync('true', { timeout: 10000 }).pid)); fs.mkdirSync(`${glock}.break`)
   const rGated = await proc(['stop'], { DCTR_RUN: gated.run, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: T, SHIM_DIR: gated.dir })
   const d = JSON.stringify(rGated)
   assert.equal(rGated.code, 1, d)
@@ -476,7 +476,7 @@ test('start whose tab create reply names no pane: exit 1, one stderr line saying
 
 test('clearDeadLock on a live sleep\'s lock: alive, the lock unchanged; on a dead holder\'s lock: removed, no lock; on a dead holder\'s lock behind a fresh .break gate: left, the lock unchanged', () => {
   const dir = path.join(tmp, 'cleardead'); fs.mkdirSync(dir)
-  const lk = path.join(dir, 'r.lock'), sleeper = own(spawn('sleep', ['30'])), deadText = lockText(spawnSync('true').pid)
+  const lk = path.join(dir, 'r.lock'), sleeper = own(spawn('sleep', ['30'])), deadText = lockText(spawnSync('true', { timeout: 10000 }).pid)
   write(lk, lockText(sleeper.pid)); const live = lanewatch.clearDeadLock(lk); const liveText = readOr(lk)
   write(lk, deadText); const dead = lanewatch.clearDeadLock(lk); const deadGone = !fs.existsSync(lk)
   write(lk, deadText); fs.mkdirSync(`${lk}.break`); const gated = lanewatch.clearDeadLock(lk); const gatedText = readOr(lk)
@@ -567,7 +567,7 @@ test('clause 2ap: the run lock under every schedule of two and three contenders,
   const workerFile = path.join(tmp, 'contender.mjs')
   write(workerFile, CONTENDER)
   const live = [own(spawn('sleep', ['300'])), own(spawn('sleep', ['300'])), own(spawn('sleep', ['300']))]
-  const deadPid = String(spawnSync('true').pid)
+  const deadPid = String(spawnSync('true', { timeout: 10000 }).pid)
   const files = () => {
     const out = []
     const walk = (d) => { for (const f of fs.readdirSync(d).sort()) { const p = path.join(d, f), rel = path.relative(box, p).replace(/\.dead\.(\d+)\.\d+/, '.dead.$1'); const s = fs.statSync(p), old = Date.now() - s.mtimeMs > GATE_MS ? '@old' : ''; if (s.isDirectory()) { out.push(rel + '/' + old); walk(p) } else out.push(`${rel}${old}=${fs.readFileSync(p, 'utf8')}`) } }
@@ -856,6 +856,7 @@ test('clause 3i: without the watcher: a line written to stderr after a status ro
   const f = path.join(tmp, 'shared-fd.out'), fd = fs.openSync(f, 'w')
   spawnSync('/bin/sh', ['-c', "printf '\\rlast poll x · 1 roles'; printf 'dctr-lanewatch: it ends\\n' >&2"], { stdio: ['ignore', fd, fd], timeout: 20000 })
   fs.closeSync(fd)
-  const shared = paneRows(fs.readFileSync(f, 'utf8'))
+  // Unfiltered, as the old selftest read it: an empty first row must fail shared[0].
+  const shared = fs.readFileSync(f, 'utf8').split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1))
   assert.equal(shared[0], 'last poll x · 1 rolesdctr-lanewatch: it ends', JSON.stringify(shared))
 })

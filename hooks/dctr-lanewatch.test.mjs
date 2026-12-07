@@ -1,7 +1,8 @@
 // node:test fast suite for hooks/dctr-lanewatch.mjs, the lane watcher (E15 The lane watcher, Recovery), run in this
-// process: createWatcher's polls over fixture runs, watch's loop with an injected timer and lock check, and the three
-// constants. It starts no watcher, start or stop process; those, the run lock's own cases, and every proof that needs a
-// stub program are in hooks/dctr-lanewatch.integration.test.mjs. fixture() builds a run in a repository named
+// process: createWatcher's polls over fixture runs and the methods it returns, watch's loop with an injected timer and
+// lock check, clearDeadLock on locks naming a live, a dead and a gated dead holder, and the three constants. It starts
+// no watcher, start or stop process; those, the rest of the run lock's own cases, and every proof that needs a stub
+// program are in hooks/dctr-lanewatch.integration.test.mjs. fixture() builds a run in a repository named
 // fxrepo-<n> (marked by an empty .git directory), one worktree per role whose kickoff chain names its record, a lane.log
 // naming each role's pane, and the pane states a `herdr` PATH shim plays: a /bin/sh script that logs every call it gets
 // (its argv and DCTR_CALLER) and answers `pane get` from a reply file per pane, exits 1 with a server_error for a pane
@@ -10,7 +11,7 @@
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
 // inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, and the mutant sweep's tests, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// clause 2e's no-typing assertion rests on, the mutant sweep's tests, and the direct tests of createWatcher's returned methods and of clearDeadLock, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left.
 // Files go under a temp directory this file makes, sets as TMPDIR and removes, with CLAUDE_CONFIG_DIR under it too.
@@ -229,7 +230,7 @@ test('clause 2h2: a permission pause tagged [session S-other] in fp\'s record an
   assert.ok(!oev.some((e) => e.startsWith('pause fp ')), show(owners))
   assert.equal(oev.filter((e) => e.startsWith('pause op ') && /waiting for your permission approval/.test(e)).length, 1, show(owners))
 })
-test('clause 2h3: a pause tagged S-other on panes that fail, read {} or name no session, and uk\'s own idle pause while its once-read pane fails then recovers: one event, uk\'s idle pause, and the same one after recovery', () => {
+test('clause 2h3: a pause tagged S-other on panes that fail, read {} or name no session, and uk\'s own idle pause while its once-read pane fails then recovers: one pause event, uk\'s idle pause, and the same one after recovery', () => {
   const unk = fixture({ uf: { shim: { fail: true } }, ue: { shim: { empty: true } }, un: { session: null }, uk: { record: '- State: Open\n- auto-cycle: on cap 10 tier 60%\n' } })
   const wun = watcher(unk)
   polls(unk, wun)
@@ -497,7 +498,7 @@ test('clause 2ab: watch with a timer that stops it at its second wait: watch is 
   assert.equal(loopPolls, 2)
 })
 
-test('clause 2ai: restarts between polls over an exit, a Blocked pause, a stale and a past-tier bridge, a held ready line and a late seat, then the exit, pause and stale bridge cleared and back: six events, the same after a restart, two each for the exit, the pause and the unknown context', () => {
+test('clause 2ai: restarts between polls over an exit, a Blocked pause, a stale and a past-tier bridge, a held ready line and a late seat, then the exit, pause and stale bridge cleared and back: six events besides ry\'s stalled line, the same after a restart, two each for the exit, the pause and the unknown context', () => {
   const rs = fixture({ dead: { session: null }, pz: {}, sx: { record: ON }, cx: { record: ON }, ry: {}, wv: {} })
   fs.appendFileSync(rs.record.pz, '- State: Blocked. waits\n')
   for (const r of ['sx', 'cx']) transcript(rs, r, [asst(ago(60000), 'working', { input_tokens: 150000 })])
@@ -607,7 +608,7 @@ test('clause 2be: in that run a question answered and opened again in the same w
 // ---------------------------------------------------------------- held messages (E15-D254)
 
 let hm
-test('clause 2bg: pending X1.md for a working pane (a), a failing pane (c) and a pane with no session (n), b with none: none while a works; once idle one `held a X1.md` over two polls, none more after a restart, one more for X2.md', () => {
+test('clause 2bg: pending X1.md for a working pane (a), a failing pane (c) and a pane with no session (n), b with none: no held event while a works; once idle one `held a X1.md` over two polls, no more after a restart, one more for X2.md', () => {
   hm = fixture({ a: { shim: { status: 'working' } }, b: {}, c: { shim: { fail: true } }, n: { session: null } })
   const mark = (r, name) => write(path.join(hm.run, 'pending', r, name), '')
   for (const r of ['a', 'c', 'n']) mark(r, 'X1.md')
@@ -692,7 +693,7 @@ test('clause 2bm: watch over two roles for three polls, a report written at the 
   let waits = 0
   const marks = []
   const t0 = Date.now()
-  await lanewatch.watch(ws, async () => { marks.push(sf.out.length); if (++waits === 2) write(path.join(sf.run, 'inbox/r2.md'), 'done') }, () => waits < 3)
+  const resolved = await lanewatch.watch(ws, async () => { marks.push(sf.out.length); if (++waits === 2) write(path.join(sf.run, 'inbox/r2.md'), 'done') }, () => waits < 3)
   const t1 = Date.now(), out = sf.out
   const quietPoll = out.slice(marks[0], marks[1]), eventPoll = out.slice(marks[1])
   const tail = out.split(/\r|\n/).at(-1), m = STATUS_ROW.exec(tail), report = fullEvents(sf).find((l) => / report r2\.md$/.test(l))
@@ -707,6 +708,7 @@ test('clause 2bm: watch over two roles for three polls, a report written at the 
   assert.ok(eventPoll.startsWith('\n'), d)
   assert.equal(reportRow, report, d)
   assert.ok(!out.endsWith('\n'), d)
+  assert.deepStrictEqual(resolved, undefined, d)
 })
 
 // Each stall word wake-all writes, naming the orchestrator and naming a.
@@ -727,16 +729,17 @@ test('clause 2bl2: an unwoken, an unfinished and a skip line naming the orchestr
 test('clause 2ba3: watch whose lock check ends it after one poll, then endRow: one newline added after `\\rlast poll <t> · 1 roles`; watch ended before any poll, then endRow: nothing written', async () => {
   const er = fixture({ a: {} }), we = watcher(er)
   let asks = 0
-  await lanewatch.watch(we, async () => {}, () => ++asks <= 1)
+  const endedAfterOne = await lanewatch.watch(we, async () => {}, () => ++asks <= 1)
   const afterWatch = er.out
   we.endRow?.()
   const none = fixture({ a: {} }), wn = watcher(none)
-  await lanewatch.watch(wn, async () => {}, () => false)
+  const endedBefore = await lanewatch.watch(wn, async () => {}, () => false)
   wn.endRow?.()
   const d = JSON.stringify([afterWatch, er.out, none.out])
   assert.match(afterWatch, /\rlast poll \S+ · 1 roles$/, d)
   assert.equal(er.out, `${afterWatch}\n`, d)
   assert.equal(none.out, '', d)
+  assert.deepStrictEqual([endedAfterOne, endedBefore], [undefined, undefined], d)
 })
 
 // ---------------------------------------------------------------- the sweep's cases (e20-unit-lanewatch)
@@ -749,11 +752,13 @@ test('a session first read past its tier: nothing after one poll, one past-tier 
   const once = events(fresh)
   bridge('S-g', 300000, 2 * BRIDGE_EXPIRY_MS); polls(fresh, w)
   const afterStale = events(fresh).filter((e) => e.startsWith('context g '))
+  const fSecond = events(fresh).filter((e) => e.startsWith('context f '))
   bridge('S-g', 300000); polls(fresh, w)
   const freshOnce = events(fresh).filter((e) => e.startsWith('context g '))
   polls(fresh, w)
   assert.deepEqual(once, [], show(fresh))
   assert.deepEqual(afterStale, ['context g S-g unknown'], show(fresh))
+  assert.deepEqual(fSecond, ['context f S-f past tier 215000 at 300000'], show(fresh))
   assert.deepEqual(freshOnce, ['context g S-g unknown'], show(fresh))
   assert.deepEqual(events(fresh).filter((e) => e.startsWith('context f ')), ['context f S-f past tier 215000 at 300000'], show(fresh))
   assert.deepEqual(events(fresh).filter((e) => e.startsWith('context g ')), ['context g S-g unknown', 'context g S-g past tier 215000 at 300000'], show(fresh))
@@ -798,6 +803,25 @@ test('an unwoken line naming the orchestrator written without its newline: no no
   fs.appendFileSync(path.join(half.run, 'events.log'), '\n'); polls(half, w)
   assert.deepEqual(before, { notes: 0, text: line }, show(half))
   assert.equal(notes(half).length, 1, show(half))
+})
+
+test('createWatcher over a fixture run: an object holding endRow and poll, both functions, and nothing else', () => {
+  const w = watcher(fixture({ a: {} }))
+  assert.deepStrictEqual(Object.keys(w).sort().map((k) => [k, typeof w[k]]), [['endRow', 'function'], ['poll', 'function']])
+})
+const lockText = (pid) => `pid ${pid}\nns -\ntoken \n`
+test('clearDeadLock on a lock naming this live process: alive, the lock unchanged; naming an exited pid: removed, no lock; naming an exited pid behind a fresh .break gate: left, the lock unchanged', () => {
+  const lk = path.join(tmp, 'cleardead', 'r.lock'), liveText = lockText(process.pid), deadText = lockText(spawnSync('true', { timeout: 10000 }).pid)
+  write(lk, liveText); const live = lanewatch.clearDeadLock(lk); const liveLeft = fs.readFileSync(lk, 'utf8')
+  write(lk, deadText); const dead = lanewatch.clearDeadLock(lk); const deadGone = !fs.existsSync(lk)
+  write(lk, deadText); fs.mkdirSync(`${lk}.break`); const gated = lanewatch.clearDeadLock(lk); const gatedLeft = fs.readFileSync(lk, 'utf8')
+  const d = JSON.stringify([live, liveLeft, dead, deadGone, gated, gatedLeft])
+  assert.deepStrictEqual(live, 'alive', d)
+  assert.deepStrictEqual(liveLeft, liveText, d)
+  assert.deepStrictEqual(dead, 'removed', d)
+  assert.ok(deadGone, d)
+  assert.deepStrictEqual(gated, 'left', d)
+  assert.deepStrictEqual(gatedLeft, deadText, d)
 })
 
 // ---------------------------------------------------------------- clause 3: the fixtures carry it
