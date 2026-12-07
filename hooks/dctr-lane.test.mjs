@@ -51,6 +51,11 @@ test('the ROLES rows set DCTR_ROLE to orchestrator, a, merge, the empty string a
 // A repo whose project file names Records .doctrine/records, and one whose Records is none, under a temp dir.
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-lane-fast-')))
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
+// The outside-any-repo case needs no .git at or above the temp dir: a setup error, not a test failure, where one is.
+for (let d = tmp; ; d = path.dirname(d)) {
+  if (fs.existsSync(path.join(d, '.git'))) throw new Error(`${path.join(d, '.git')} is at or above the temp dir ${tmp}, so runRoot's outside-any-repo case cannot run there: set TMPDIR outside any git repo`)
+  if (path.dirname(d) === d) break
+}
 const project = (records) => `# Project: fixture\nState: Proposed\nCurrent epic: E1\nRecords: ${records}\n`
 for (const [dir, records] of [['repo', '.doctrine/records'], ['none', 'none']]) {
   fs.mkdirSync(path.join(tmp, dir, '.git'), { recursive: true })
@@ -72,8 +77,9 @@ test('runRoot() with no DCTR_RUN returns null as role a in that repo, as the orc
   assert.equal(withEnv({ DCTR_RUN: undefined, DCTR_ROLE: 'orchestrator' }, () => inDir(path.join(tmp, 'none/sub'), () => runRoot())), null)
   assert.equal(withEnv({ DCTR_RUN: undefined, DCTR_ROLE: 'orchestrator' }, () => inDir(tmp, () => runRoot())), null)
 })
-test('the runRoot fixture repos hold a .git directory and Records .doctrine/records and none, and the temp dir above them holds no .git, read without runRoot', () => {
+test('the runRoot fixture repos repo and none each hold a .git directory, their Records are .doctrine/records and none, and the temp dir above them holds no .git, read without runRoot', () => {
   assert.ok(fs.statSync(path.join(tmp, 'repo/.git')).isDirectory())
+  assert.ok(fs.statSync(path.join(tmp, 'none/.git')).isDirectory())
   assert.match(fs.readFileSync(path.join(tmp, 'repo/docs/PROJECT.md'), 'utf8'), /^Records: \.doctrine\/records$/m)
   assert.match(fs.readFileSync(path.join(tmp, 'none/docs/PROJECT.md'), 'utf8'), /^Records: none$/m)
   assert.ok(!fs.existsSync(path.join(tmp, '.git')))
@@ -81,7 +87,8 @@ test('the runRoot fixture repos hold a .git directory and Records .doctrine/reco
 
 // ---------------------------------------------------------------- lane.log: LANE_LINE and laneOf
 
-// Lines LANE_LINE.exec reads, each with the match it returns as an array, or null.
+// Lines LANE_LINE.exec reads, each with the groups of the match it returns, or null; the test adds the match's index 0,
+// its input and its undefined groups, so the whole match is compared.
 const LINES = {
   'a create line with fractional seconds': ['2026-11-08T01:00:00.123Z orchestrator create a p1 /r/.claude/worktrees/a sh \'/r/run/launch/a.sh\'',
     ['2026-11-08T01:00:00.123Z orchestrator create a p1 /r/.claude/worktrees/a sh \'/r/run/launch/a.sh\'', '2026-11-08T01:00:00.123Z', 'orchestrator', 'create', 'a p1 /r/.claude/worktrees/a sh \'/r/run/launch/a.sh\'']],
@@ -94,8 +101,8 @@ const LINES = {
   'a subcommand with no args': ['2026-11-08T01:00:00Z orchestrator archive', null],
   'an empty line': ['', null],
 }
-test('LANE_LINE.exec matches create with fractional seconds, reset, archive and remove lines into time, caller, subcommand and args, and nothing for a time with no Z, an unknown subcommand, two spaces, no args or an empty line', () => {
-  for (const [name, [line, want]] of rows(LINES)) { const m = LANE_LINE.exec(line); assert.deepStrictEqual(m && [...m], want, name) }
+test('LANE_LINE.exec matches create with fractional seconds, reset, archive and remove lines into time, caller, subcommand and args at index 0 of the line, and null for a time with no Z, an unknown subcommand, two spaces, no args or an empty line', () => {
+  for (const [name, [line, want]] of rows(LINES)) assert.deepStrictEqual(LANE_LINE.exec(line), want && Object.assign([...want], { index: 0, input: line, groups: undefined }), name)
 })
 test('the LINES rows hold four lines that match and five that do not, read as data without LANE_LINE', () => {
   assert.deepStrictEqual(rows(LINES).map(([, [, want]]) => want !== null), [true, true, true, true, false, false, false, false, false])
@@ -108,16 +115,22 @@ const LOG = ['2026-11-08T01:00:00Z orchestrator create a w1:p0 /r/.claude/worktr
   '2026-11-08T05:00:00Z orchestrator archive a',
   '2026-11-08T06:00:00Z orchestrator create b w1:p2 /r/.claude/worktrees/b cd /r/.claude/worktrees/b && claude --b'].join('\n')
 test('laneOf on a log with two create lines for a, then reset and archive, and one for b: a\'s latest create line with the launch line whole, b\'s own fields, null for c (E15-D187, L3)', () => {
-  assert.deepStrictEqual(laneOf(LOG, 'a'), { time: '2026-11-08T03:00:00Z', caller: 'orchestrator', role: 'a', pane: 'w1:p1', worktree: '/r/.claude/worktrees/a2', launch: 'cd /r/.claude/worktrees/a2 && claude' })
-  assert.deepStrictEqual(laneOf(LOG, 'b'), { time: '2026-11-08T06:00:00Z', caller: 'orchestrator', role: 'b', pane: 'w1:p2', worktree: '/r/.claude/worktrees/b', launch: 'cd /r/.claude/worktrees/b && claude --b' })
+  const wantA = { time: '2026-11-08T03:00:00Z', caller: 'orchestrator', role: 'a', pane: 'w1:p1', worktree: '/r/.claude/worktrees/a2', launch: 'cd /r/.claude/worktrees/a2 && claude' }
+  const wantB = { time: '2026-11-08T06:00:00Z', caller: 'orchestrator', role: 'b', pane: 'w1:p2', worktree: '/r/.claude/worktrees/b', launch: 'cd /r/.claude/worktrees/b && claude --b' }
+  assert.deepStrictEqual(laneOf(LOG, 'a'), wantA)
+  assert.equal(JSON.stringify(laneOf(LOG, 'a')), JSON.stringify(wantA))
+  assert.deepStrictEqual(laneOf(LOG, 'b'), wantB)
+  assert.equal(JSON.stringify(laneOf(LOG, 'b')), JSON.stringify(wantB))
   assert.equal(laneOf(LOG, 'c'), null)
 })
 test('laneOf on the empty text an absent lane.log reads as returns null for a', () => {
   assert.equal(laneOf('', 'a'), null)
 })
 test('laneOf on create\'s own line form, `<time> orchestrator create a p1 <worktree> sh \'<launch file>\'`, returns its pane, worktree and launch line; a create line with no launch line is no line', () => {
-  assert.deepStrictEqual(laneOf('2026-11-08T01:00:00.123Z orchestrator create a p1 /r/.claude/worktrees/a sh \'/r/run/launch/a.sh\'\n', 'a'),
-    { time: '2026-11-08T01:00:00.123Z', caller: 'orchestrator', role: 'a', pane: 'p1', worktree: '/r/.claude/worktrees/a', launch: 'sh \'/r/run/launch/a.sh\'' })
+  const want = { time: '2026-11-08T01:00:00.123Z', caller: 'orchestrator', role: 'a', pane: 'p1', worktree: '/r/.claude/worktrees/a', launch: 'sh \'/r/run/launch/a.sh\'' }
+  const got = laneOf('2026-11-08T01:00:00.123Z orchestrator create a p1 /r/.claude/worktrees/a sh \'/r/run/launch/a.sh\'\n', 'a')
+  assert.deepStrictEqual(got, want)
+  assert.equal(JSON.stringify(got), JSON.stringify(want))
   assert.equal(laneOf('2026-11-08T01:00:00Z orchestrator create a p1 /r/.claude/worktrees/a', 'a'), null)
 })
 
@@ -191,7 +204,7 @@ const ENVS = {
   'herdr nested inside herdr-core': [{ HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p3' }, 'herdr', 'w1:p3'],
   'no host': [{}, null, null],
 }
-test('termHost and herdrPane: herdr with its pane in a herdr TUI pane, with no pane id, under HERDR_ENV=1 alone and nested in herdr-core; herdr-core and no pane with leaked HERDR_*; null and null with no host', () => {
+test('termHost and herdrPane: herdr and the pane id in a herdr TUI pane, under HERDR_ENV=1 alone and nested in herdr-core; herdr and null in a herdr TUI pane with no pane id; herdr-core and null with leaked HERDR_*; null and null with no host', () => {
   for (const [name, [env, host, pane]] of rows(ENVS)) {
     assert.equal(termHost(env), host, name)
     assert.equal(herdrPane(env), pane, name)
@@ -238,7 +251,7 @@ test('launchCommand as create calls it, model "$(cat <run>/model/a)", under CLAU
 test('launchCommand for role merge in a worktree path holding a quote, with no CLAUDE_CONFIG_DIR: the path quoted, the config dir ~/.claude', () => {
   const run = '/r/.doctrine/records/orchestrate', wt = "/r/it's/.claude/worktrees/merge"
   const got = withEnv({ CLAUDE_CONFIG_DIR: undefined, PATH: '/bin', TMPDIR: '/t' }, () => launchCommand({ cwd: wt, role: 'merge', run, model: `"$(cat ${shq(path.join(run, 'model', 'merge'))})"`, flags: '' }))
-  assert.equal(got, `cd '/r/it'\\''s/.claude/worktrees/merge' && exec env DCTR_ROLE='merge' DCTR_CALLER='merge' DCTR_RUN='/r/.doctrine/records/orchestrate' CLAUDE_CONFIG_DIR='${path.join(os.homedir(), '.claude')}' PATH='/bin' TMPDIR='/t' claude --model "$(cat '/r/.doctrine/records/orchestrate/model/merge')" "$@"`)
+  assert.equal(got, `cd '/r/it'\\''s/.claude/worktrees/merge' && exec env DCTR_ROLE='merge' DCTR_CALLER='merge' DCTR_RUN='/r/.doctrine/records/orchestrate' CLAUDE_CONFIG_DIR=${shq(path.join(os.homedir(), '.claude'))} PATH='/bin' TMPDIR='/t' claude --model "$(cat '/r/.doctrine/records/orchestrate/model/merge')" "$@"`)
 })
 
 // ---------------------------------------------------------------- the undo's tab close
