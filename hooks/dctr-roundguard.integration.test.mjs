@@ -286,7 +286,10 @@ test('2h: across every run of 2a to 2q the tripwire herdr on PATH was called zer
 
 // The registry: each proof obtains its fixture through prove(), which records `<table>.<key>`; 3n enumerates every key
 // of C and D at run time and every BASH entry, and names each one no proof here obtained.
-const TABLES = { C, D, F, G, H }
+// F, G and H enter the registry as copies holding only their BASH entries, the keys this file proves; the fast file
+// proves the rest of them.
+const bashOnly = (t, tab) => Object.fromEntries(Object.entries(tab).filter(([k]) => BASH.includes(`${t}.${k}`)))
+const TABLES = { C, D, F: bashOnly('F', F), G: bashOnly('G', G), H: bashOnly('H', H) }
 const proved = new Set()
 const prove = (table, key) => {
   if (!Object.hasOwn(TABLES[table] ?? {}, key)) throw new Error(`no fixture ${table}.${key}`)
@@ -436,19 +439,10 @@ test('3s: without the guard: under the pipe preload a 200,000-byte write followe
   assert.equal(p.exitInCallback, 200000)
 })
 
-test('3n: every key of C and D, every BASH entry, and every key the registry holds that the fixtures module does not, was obtained by a proof above through prove()', () => {
-  // C, D, BASH entries and any key the registry adds that the fixtures module does not hold are this file's to prove;
-  // the other keys of F, G and H are the fast file's. The registry and the defined tables are both read, either one
-  // possibly emptied, and every unproved name is collected before the emptiness checks.
-  const defined = { C, D, F, G, H }
-  const names = new Set(BASH.filter((k) => !proved.has(k)))
-  for (const t of new Set([...Object.keys(TABLES), ...Object.keys(defined)])) {
-    for (const k of new Set([...Object.keys(TABLES[t] ?? {}), ...Object.keys(defined[t] ?? {})])) {
-      const id = `${t}.${k}`
-      const mine = t === 'C' || t === 'D' || BASH.includes(id) || !Object.hasOwn(defined[t] ?? {}, k)
-      if (mine && !proved.has(id)) names.add(id)
-    }
-  }
+test('3n: every key of the registry (C, D and the BASH entries of F, G and H) and every BASH entry was obtained by a proof above through prove()', () => {
+  // The whole registry, as the old 3n read it, beside C, D and BASH as defined, every unproved name collected before
+  // the emptiness checks.
+  const names = new Set([...unproved(TABLES, proved), ...unproved({ C, D }, proved), ...BASH.filter((k) => !proved.has(k))])
   assert.deepStrictEqual([...names], [])
   for (const [t, tab] of rows({ C, D })) list(Object.keys(tab), t)
   list(BASH)
