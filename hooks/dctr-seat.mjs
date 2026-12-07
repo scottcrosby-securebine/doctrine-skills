@@ -32,8 +32,8 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import {
   PREFIX, agentName, isSeatEvent, notSeatReason, placeSkipReason, nextIndex,
-  errorLabel, codexJobMatch, CODEX_ROLE, sweepAction, movedGateName,
-  hostOf, seatTranscriptPath, clearSweepSkip, clearSweepTargets, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-lib.mjs'
+  errorLabel, codexJobMatch, CODEX_ROLE, sweepAction, movedGateName } from './dctr-naming.mjs'
+import { hostOf, seatTranscriptPath, clearSweepSkip, clearSweepTargets, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
 import { SESSION_END_WAIT_MS, SWEEP_WAIT_MS, LOCK_TIMEOUT, gatesDir, withDirLock, stateDir, seatsDir, hookLog, liveSeats as readSeats, liveSeatsPartial, reserveMarker, writeMarker, withPlacementLock as placementLock, codexJobRecords, sessionsOfPane, sleepMs } from './dctr-state.mjs'
 import { hostFor } from './dctr-host.mjs'
 
