@@ -15,10 +15,10 @@
 //
 // Each shim answers every `pane get` past the READ_BOUND-th, and the Codex shim every `pane read` from then on, as a
 // failed read does: exit 1 with an error on stderr. Each shim also writes the stop file in the session's repo at that
-// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane past the bound
-// gets a failed read and the stop file, each of which pauses it. A typer still running when its child timeout fires,
-// whatever it is doing then, throws there before any assertion. READ_BOUND sits well above the most pane gets any case
-// makes.
+// read, since the wait on another claim reads no pane reading. The typer reads the stop file at the start of each
+// poll, so one still polling after the bound read stops on the poll after it. A typer still running when its child
+// timeout fires, whatever it is doing then, throws there before any assertion. READ_BOUND sits well above the most
+// pane gets any case makes.
 //
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
@@ -37,8 +37,9 @@
 // purpose throws too. A git call that fails throws. A file a test reads throws when it is missing, except the gated
 // marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the typer's hook.log,
 // which a typer that logged nothing never wrote and which then holds no failed call. A JSON file, a shim log, and a
-// transcript a test reads as entries throw when a non-empty line does not parse. Records are read as text, and the
-// transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
+// transcript a test reads as entries throw when a line of their text, trimmed at both ends, is not empty and does not
+// parse. Records are read as text, and the transcripts clause 3c4 holds damaged or half-written on purpose are read
+// as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
 // writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
 // each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and
@@ -329,7 +330,7 @@ const stale = typerCase('stale-restore', { onClear: 'stale' })
 const leftover = typerCase('leftover-restore', { onClear: 'none' }, { pre: (f) => write(restoreFile(f.pane), JSON.stringify({ session_id: 's-leftover', transcript_path: f.newTranscript })) })
 const silent = typerCase('no-first-turn', { reply: false })
 const runFails = typerCase('run-fails', { runFails: true })
-// Unfocused from the third read on, so a typer blind to the paused line would go on to send.
+// Unfocused from the fourth read on, so a typer blind to the paused line would go on to send.
 const pausedSince = typerCase('paused-since-claim', { focusedGets: 3 }, { pre: (f) => setShim(f, () => ({ appendAt: { n: 2, file: f.record, line: '- auto-cycle paused: question: which way?' } })) })
 // Launches the Stop hook never makes: [what, the field it lacks or mistypes, the argument from the good launch].
 const BAD_LAUNCHES = [

@@ -488,6 +488,12 @@ test('typerStep after the /clear with a restore file, each with the cycle flag: 
 // RB6-1: a user line cut off before its end, with no newline.
 const PART = '{"type":"user","message":{"content":"stop, I am taking over"'
 
+test('transcriptEntries with no host argument, as the old clause 1j3 called it: the same answer as host claude on each of its five texts', () => {
+  for (const t of ['{"type":"user"}\n\n{"type":"assistant"}\n', `{"type":"system"}\n${PART}`, `{"type":"system"}\n${PART}\n{"type":"assistant"}\n`, '{"type":"user"}', '']) {
+    assert.deepStrictEqual(transcriptEntries(t), transcriptEntries(t, 'claude'), JSON.stringify(t))
+  }
+})
+
 test('transcriptEntries on Claude Code (host claude, as the typer passes it): two lines and a blank are two entries, not partial; a system line then a cut line is one entry, partial; a cut line before a last line is null; one line with no newline is not partial; empty text is no entries (RB6-1)', () => {
   const two = transcriptEntries('{"type":"user"}\n\n{"type":"assistant"}\n', 'claude'), cut = transcriptEntries(`{"type":"system"}\n${PART}`, 'claude')
   const damaged = transcriptEntries(`{"type":"system"}\n${PART}\n{"type":"assistant"}\n`, 'claude'), one = transcriptEntries('{"type":"user"}', 'claude'), empty = transcriptEntries('', 'claude')
