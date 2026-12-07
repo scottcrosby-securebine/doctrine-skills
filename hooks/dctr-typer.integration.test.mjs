@@ -36,8 +36,9 @@
 // its log records the error beside its state, and a failed herdr call the typer logged that the shim did not fail on
 // purpose throws too. A git call that fails throws. A file a test reads throws when it is missing, except the gated
 // marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the typer's hook.log,
-// which a typer that logged nothing never wrote and which then holds no failed call. A JSON file a test reads is
-// parsed whole and throws when its text does not parse. A shim log, a rollout and a transcript a test reads as entries
+// which a typer that logged nothing never wrote and which then holds no failed call. A JSON file this file parses
+// itself is parsed whole and throws when its text does not parse; a claim read through paneClaimHeld, the typer's own
+// reader, counts one that does not parse as held. A shim log, a rollout and a transcript a test reads as entries
 // throw when a line of their text, trimmed at both ends, is not empty and does not parse. Records are read as text,
 // and the transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file

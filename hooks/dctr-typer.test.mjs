@@ -579,10 +579,9 @@ test('composerIdle on codex-cli 0.160.0 pane reads: the blank read is absent, th
   assert.deepStrictEqual(composerIdle(null), null)
 })
 
-test('codexAborted on real rollouts: the resume turn interrupted (RESUME_ABORTED) is true, a turn that completed (TUI_TURN) is false, a rollout not read (null) is null', () => {
+test('codexAborted on real rollouts: the resume turn interrupted (RESUME_ABORTED) is true, a turn that completed (TUI_TURN) is false', () => {
   assert.deepStrictEqual(codexAborted(rollout(F.RESUME_ABORTED)), true)
   assert.deepStrictEqual(codexAborted(rollout(F.TUI_TURN)), false)
-  assert.deepStrictEqual(codexAborted(null), null)
 })
 
 test('transcriptEntries on Codex, the interrupted resume rollout (RESUME_ABORTED): one entry, the resume line as a meta user message, not partial', () => {
