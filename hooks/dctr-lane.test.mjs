@@ -204,14 +204,15 @@ const ENVS = {
   'herdr nested inside herdr-core': [{ HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p3' }, 'herdr', 'w1:p3'],
   'no host': [{}, null, null],
 }
-test('termHost and herdrPane: herdr and w1:p3 in a herdr TUI pane (TERM_PROGRAM herdr, HERDR_ENV 1, HC_TERMINAL_ID empty), under TERM_PROGRAM tmux with HERDR_ENV 1, and nested in herdr-core (HC_TERMINAL_ID t17, TERM_PROGRAM herdr); herdr and null in a herdr TUI pane with no HERDR_PANE_ID; herdr-core and null under HC_TERMINAL_ID t17 and TERM_PROGRAM ghostty with leaked HERDR_ENV, HERDR_WORKSPACE_ID and HERDR_PANE_ID; null and null with none of these set', () => {
+test('termHost and herdrPane: herdr and w1:p3 for {TERM_PROGRAM herdr, HERDR_ENV 1, HERDR_WORKSPACE_ID w1, HERDR_PANE_ID w1:p3, HC_TERMINAL_ID empty}, {TERM_PROGRAM tmux, HERDR_ENV 1, HERDR_PANE_ID w1:p3} and {HC_TERMINAL_ID t17, TERM_PROGRAM herdr, HERDR_ENV 1, HERDR_PANE_ID w1:p3}; herdr and null for {TERM_PROGRAM herdr, HERDR_ENV 1, HERDR_WORKSPACE_ID w1}; herdr-core and null for {HC_TERMINAL_ID t17, TERM_PROGRAM ghostty, HERDR_ENV 1, HERDR_WORKSPACE_ID w1, HERDR_PANE_ID w1:p3}; null and null for {}', () => {
   for (const [name, [env, host, pane]] of rows(ENVS)) {
     assert.equal(termHost(env), host, name)
     assert.equal(herdrPane(env), pane, name)
   }
 })
-test('the ENVS rows hold four herdr, one herdr-core and one hostless environment, read as data without termHost', () => {
-  assert.deepStrictEqual(rows(ENVS).map(([, [env]]) => [Boolean(env.HC_TERMINAL_ID), env.HERDR_ENV ?? null]), [[false, '1'], [false, '1'], [false, '1'], [true, '1'], [true, '1'], [false, null]])
+test('the ENVS rows\' HC_TERMINAL_ID, TERM_PROGRAM and HERDR_ENV, read as data without termHost: empty, herdr, 1; unset, herdr, 1; unset, tmux, 1; t17, ghostty, 1; t17, herdr, 1; unset, unset, unset', () => {
+  assert.deepStrictEqual(rows(ENVS).map(([, [env]]) => [env.HC_TERMINAL_ID ?? null, env.TERM_PROGRAM ?? null, env.HERDR_ENV ?? null]),
+    [['', 'herdr', '1'], [null, 'herdr', '1'], [null, 'tmux', '1'], ['t17', 'ghostty', '1'], ['t17', 'herdr', '1'], [null, null, null]])
 })
 
 test('tabCreateArgs(w1, `${PREFIX} · a`, the worktree), as create calls it, is tab create in workspace w1 labelled dctr · a, unfocused, with the seat HISTFILE and the worktree as cwd', () => {
@@ -248,7 +249,7 @@ test('launchCommand as create calls it, model "$(cat <run>/model/a)", under CLAU
   assert.equal(got(''), `${head} "$@"`)
   assert.equal(got(BYPASS('/cfg/doctrine/modes/pane-w1_p3.mode')), `${head}${BYPASS('/cfg/doctrine/modes/pane-w1_p3.mode')} "$@"`)
 })
-test('launchCommand for role merge in a worktree path holding a quote, with no CLAUDE_CONFIG_DIR: the path quoted, the config dir ~/.claude', () => {
+test('launchCommand for role merge in a worktree path holding a quote, with no CLAUDE_CONFIG_DIR, PATH /bin and TMPDIR /t: the path quoted, the config dir ~/.claude', () => {
   const run = '/r/.doctrine/records/orchestrate', wt = "/r/it's/.claude/worktrees/merge"
   const got = withEnv({ CLAUDE_CONFIG_DIR: undefined, PATH: '/bin', TMPDIR: '/t' }, () => launchCommand({ cwd: wt, role: 'merge', run, model: `"$(cat ${shq(path.join(run, 'model', 'merge'))})"`, flags: '' }))
   assert.equal(got, `cd '/r/it'\\''s/.claude/worktrees/merge' && exec env DCTR_ROLE='merge' DCTR_CALLER='merge' DCTR_RUN='/r/.doctrine/records/orchestrate' CLAUDE_CONFIG_DIR=${shq(path.join(os.homedir(), '.claude'))} PATH='/bin' TMPDIR='/t' claude --model "$(cat '/r/.doctrine/records/orchestrate/model/merge')" "$@"`)
