@@ -21,7 +21,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { skipReason, paneToken, roundGuardDecision, roundGuardReason, followLinks } from './dctr-lib.mjs'
+import { skipReason, paneToken } from './dctr-naming.mjs'
+import { roundGuardDecision, roundGuardReason, followLinks } from './dctr-shell.mjs'
 import { stateDir } from './dctr-state.mjs'
 
 try {

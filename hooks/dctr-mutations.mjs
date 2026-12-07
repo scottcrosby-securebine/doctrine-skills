@@ -59,8 +59,8 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
   'dctr-doctor.fixtures.json', 'dctr-doctor.mjs',
   // The band's folder: the codex (install) suite changes a file inside it to prove the install reads every depth.
   'band/band.ts',
-  // The round guard (visibility-62) and its suite.
-  'dctr-roundguard.mjs', 'dctr-roundguard.selftest.mjs',
+  // The round guard (visibility-62) and the fixtures its tests share.
+  'dctr-roundguard.mjs', 'dctr-roundguard.fixtures.mjs',
   // The orchestrator's capacity command (KS-1) and the fixtures its tests share.
   'dctr-orchestrate.mjs', 'dctr-orchestrate.fixtures.mjs',
   // The orchestrator's write guard and its suite.
@@ -111,7 +111,8 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  6.8s, gate 7.4s, pane 16.6s, typer 22.2s, teardown 27.8s, codex.hooks 30.4s, cycle 50.1s. Doctor moved behind
  *  bridge, codex behind gauge, codex.hooks behind teardown, record ahead of seams and project ahead of notify.
  *  The round guard suite placed 2026-10-14, measured standalone on one host, three runs each: notify 0.61-0.71s,
- *  project 0.69-0.79s, roundguard 0.71-0.74s, restore 0.89-1.04s; it goes after notify and before restore.
+ *  project 0.69-0.79s, roundguard 0.71-0.74s, restore 0.89-1.04s; it went after notify and before restore, and left
+ *  SUITES when E20 replaced it with node --test files.
  *  The orchestrate suite placed 2026-11-08, measured standalone on one host, three runs each: history 0.12s, orchestrate
  *  0.59-0.61s; it goes after history and before project.
  *  The guard suite, measured standalone on one host, three runs: guard 2.28-2.32s; it goes after seat and before gauge.
@@ -121,7 +122,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-roundguard.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-notify.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-gauge.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs', 'dctr-send.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -3458,7 +3459,8 @@ const MUTATIONS = [
   { name: "E10-D28: the doctor's verdict does not name a signal it could not observe", file: "dctr-doctorverdict.mjs",
     clause: "clause 1 codex: the read right after /clear shows the empty composer: ... the summary names it (doctor)", test: "doctorSummary on handmade codex rows (L1 ok with a why, E1 drifted, C3 unobserved) and claude rows (H1 drifted) returns each host, its rows labelled ok, DRIFT and unobs with the why after a drifted or unobserved row only, the six areas not exercised, and the verdict naming codex E1 and claude H1 drifted and codex C3 not observed",
     from: "  const notSeen = unobserved.length ? `; not observed: ${unobserved.join(', ')}` : ''\n", to: "  const notSeen = ''\n" },
-  // The round guard (visibility-62, S3): one entry per guard, each pinned by dctr-roundguard.selftest.mjs.
+  // The round guard (visibility-62, S3): one entry per guard; the clause each cites was in the deleted
+  // dctr-roundguard.selftest.mjs, and each roundguard entry's test: names the test that replaced it.
   { name: 'the round guard no longer refuses a round line written without running dctr-token.mjs', file: 'dctr-shell.mjs',
     clause: 'clause 1a — a Bash append of a round line without dctr-token.mjs is refused', test: 'an echo of round 3 into the record is refused naming the publish and the token script when the call does not run dctr-token.mjs, and allowed when it ends && node dctr-token.mjs',
     from: '  else if (!runsToken(lex)) reasons.push(', to: '  else if (false) reasons.push(' },
@@ -3466,10 +3468,10 @@ const MUTATIONS = [
     clause: 'clause 1h — a record naming /tmp/x/gate.out is refused', test: 'a record naming /tmp/x/gate.out is refused with one reason, telling the orchestrator to append a correction, and one naming /home/u/r/gate.out or /tmp/agent.jsonl is allowed',
     from: '    if (!dir) continue', to: '    if (true) continue' },
   { name: 'the round guard latch never lets the identical retry through', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2b — the identical retry goes through',
+    clause: 'clause 2b — the identical retry goes through', test: "2b: in session s1 after 2a, the identical C.append of round 3 is allowed, C.append of round 4 is denied naming round 4, and the round 3 call in session s2 is denied",
     from: '  if (seen.includes(key)) process.exit(0)', to: '  if (false) process.exit(0)' },
   { name: "the round guard judges a subagent's call", file: 'dctr-roundguard.mjs',
-    clause: 'clause 2e — it stands down (no output, exit 0) outside herdr, in a contained session, for a subagent and for another tool',
+    clause: 'clause 2e — it stands down (no output, exit 0) outside herdr, in a contained session, for a subagent and for another tool', test: "2e: in session s4, C.append of round 3 into rec is allowed (no output, exit 0) with HERDR_ENV, HERDR_WORKSPACE_ID or HERDR_PANE_ID empty, with DCTR_VIEW_REQUEST_DIR set and with an agent_id, a Read of rec is allowed, and no s4 latch is written",
     from: '  if (payload.agent_id) process.exit(0)\n', to: '' },
   { name: 'the round guard reads a Write or Edit to any file as a record write, not only a .md', file: 'dctr-shell.mjs',
     clause: 'clause 1e — to .mjs or .ts it is not a round-line write', test: 'a round line written by Write or Edit to the record .md is refused naming its tool, and by Write to x.mjs or doc.md.mjs or Edit to x.ts is allowed with no round',
@@ -3477,16 +3479,16 @@ const MUTATIONS = [
   // Round 1 repairs (H1-H4, ruling V3BMECH): one entry per new guard, the shell-reading ones re-pointed in round 2 to
   // lexShell, which replaced the four helpers that each read the shell their own way.
   { name: 'the round guard judges a call outside herdr or in a contained session', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2e — it stands down (no output, exit 0) outside herdr, in a contained session, for a subagent and for another tool',
+    clause: 'clause 2e — it stands down (no output, exit 0) outside herdr, in a contained session, for a subagent and for another tool', test: "2e: in session s4, C.append of round 3 into rec is allowed (no output, exit 0) with HERDR_ENV, HERDR_WORKSPACE_ID or HERDR_PANE_ID empty, with DCTR_VIEW_REQUEST_DIR set and with an agent_id, a Read of rec is allowed, and no s4 latch is written",
     from: '  if (standDown) process.exit(0)', to: '  if (false) process.exit(0)' },
   { name: 'the round guard reads a round already on disk as a new one', file: 'dctr-shell.mjs',
     clause: 'clause 1f — a Write that re-writes rounds already on disk writes no new round', test: 'a Write of rounds 1 and 2 over a record holding both is allowed with no round, and over a record with no rounds is refused as round 2',
     from: '.filter((l) => !known.has(l))', to: '.filter(() => true)' },
   { name: 'the round guard refuses when its latch cannot be written', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2g — a latch that cannot be written, or cannot be read, allows the call (fail open)',
+    clause: 'clause 2g — a latch that cannot be written, or cannot be read, allows the call (fail open)', test: "2g: C.append of round 3 into rec is allowed with TMPDIR the file notDir (s6), with the latch badLatch holding C.latchGarbage (s7), and with no latch yet in the mode-0500 state dir roDir (s9; as root that run is not made)",
     from: 'JSON.stringify([...seen, key])) } catch { process.exit(0) }', to: 'JSON.stringify([...seen, key])) } catch { /* refuse anyway */ }' },
   { name: 'the round guard refuses when its latch cannot be read', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2g — a latch that cannot be written, or cannot be read, allows the call (fail open)',
+    clause: 'clause 2g — a latch that cannot be written, or cannot be read, allows the call (fail open)', test: "2g: C.append of round 3 into rec is allowed with TMPDIR the file notDir (s6), with the latch badLatch holding C.latchGarbage (s7), and with no latch yet in the mode-0500 state dir roDir (s9; as root that run is not made)",
     from: "catch (e) { if (e.code !== 'ENOENT') process.exit(0); seen = [] }", to: 'catch { seen = [] }' },
   { name: 'the round guard replaces $(...) in one pass, so a nested one survives', file: 'dctr-shell.mjs',
     clause: 'clause 1m — a nested $(... "$(pwd)")', test: 'a round 3 line whose revision is $(basename "$(pwd)") is read as round 3, refused without dctr-token.mjs and allowed with it',
@@ -3511,7 +3513,7 @@ const MUTATIONS = [
     clause: "clause 1l — a relative gate path resolves against the call's cwd", test: 'gatePaths resolves g/r.out against cwd, expands ~/ to home and a leading $TMPDIR/ or ${TMPDIR}/ to tmpdir, and drops $HOME/v.out, dir/$RUN/g.out, prefix/$TMPDIR/r.out and ${TMPDIR}.out',
     from: 'out.push({ written: w, abs: path.resolve(cwd, p) })', to: "out.push({ written: w, abs: path.resolve('/', p) })" },
   { name: 'the round guard judges a gate path without following its symlink', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2i — a relative gate path in the record that is a symlink into TMPDIR is resolved through it and denied',
+    clause: 'clause 2i — a relative gate path in the record that is a symlink into TMPDIR is resolved through it and denied', test: "2i: C.appendToken of round 3 into recLink (its gate .doctrine/records/gates/r1.out.result a symlink into TMPDIR) is denied naming that path; into recReal (a real file at r2.out.result, and a .jsonl under TMPDIR) it is allowed",
     from: '  const real = (p) => followLinks(path.resolve(p), { lstat: fs.lstatSync, readlink: fs.readlinkSync })', to: '  const real = (p) => path.resolve(p)' },
   // Round 2 repairs (F-A to F-D, rulings PATHEXT and ALARM2): the one shell lexer, the link resolver, the suffixes.
   { name: 'the round guard keeps a printf or echo -e escape inside the path it is glued to', file: 'dctr-shell.mjs',
@@ -3533,10 +3535,10 @@ const MUTATIONS = [
     clause: 'clause 1q — <<-EOF with a tab-indented terminator ends its body where the shell does', test: 'lexShell ends a heredoc body at its delimiter for each row of HEREDOCS: END-RECORD quoted and unquoted, "EOF", E\\OF, a two-line body, <<- with a tab-indented terminator, and not at the line EOF.extra',
     from: "          if ((h.dash ? line.replace(/^\\t+/, '') : line) === h.delim) break", to: '          if (line === h.delim) break' },
   { name: 'the round guard judges a tmp dir only as written, never by its real path', file: 'dctr-roundguard.mjs',
-    clause: "clause 2j — with TMPDIR a symlink, $TMPDIR/g.out resolves under the link's real target and is denied there",
+    clause: "clause 2j — with TMPDIR a symlink, $TMPDIR/g.out resolves under the link's real target and is denied there", test: "2j: with TMPDIR the symlink linkTmp, C.appendToken of round 3 into recEnv ($TMPDIR/g.out) is denied, resolving under the link's real target realTmp; into recEnvDur (a gate beside that target, under no tmp dir) it is allowed",
     from: "    tmpDirs: ['/tmp', os.tmpdir()].flatMap((d) => [d, real(d)]),", to: "    tmpDirs: ['/tmp', os.tmpdir()]," },
   { name: 'the round guard stops at a symlink whose target is gone', file: 'dctr-roundguard.mjs',
-    clause: 'clause 2k — a gate path that is a chain of symlinks ending in a wiped tmp dir is followed to its missing target and denied',
+    clause: 'clause 2k — a gate path that is a chain of symlinks ending in a wiped tmp dir is followed to its missing target and denied', test: "2k: from cwd durable/c, C.appendToken of round 3 into recDangle (gates/r1.out, a chain of links ending in a wiped TMPDIR dir) is denied, resolving to the missing target; into recDangleDur (gates/r2.out, a dangling link into a durable dir) it is allowed",
     from: '{ lstat: fs.lstatSync, readlink', to: '{ lstat: fs.statSync, readlink' },
   { name: 'the round guard reads only .out, .out.result and .output as gate-shaped, not any .result', file: 'dctr-shell.mjs',
     clause: 'clause 1r — any path ending .result is gate-shaped', test: 'gatePaths keeps /d/a.out, /d/b.output, /d/x.result with its stem /d/x and /d/c.log.result with /d/c.log, and drops .jsonl, .log, .out.bak, checkout and an http:// URL',
@@ -3783,7 +3785,7 @@ const MUTATIONS = [
     clause: "clause 2zd \u2014 a judgement that prints a truncated deny, an allow or other text refuses a write it would allow", test: "2zd: a refused Write of a path over 64 KB prints the whole deny, which parses, plain and with pipes written as on macOS, the same bytes, and logs one line holding the path as given; a judgement that prints a truncated deny, an allow or other text refuses a write it would allow (E15-D24, GS-1(a), GT1)",
     from: "relayable(out) ? end(out)", to: "true ? end(out)" },
   { name: "the round guard's deny is written and the process exits at once, so a deny past the pipe's buffer reaches the host cut short (GT1)", file: 'dctr-roundguard.mjs',
-    clause: "dctr-roundguard.selftest.mjs clause 2o \u2014 a refusal whose reason is over 64 KB prints the whole deny",
+    clause: "dctr-roundguard.selftest.mjs clause 2o \u2014 a refusal whose reason is over 64 KB prints the whole deny", test: "2o: with CLAUDE_PLUGIN_ROOT longRoot, C.append of round 3 into rec prints the whole deny, over 64 KB, which parses and names node <longRoot>/hooks/dctr-token.mjs, plainly and with its pipe written as on macOS",
     from: "roundGuardReason(d) } }), () => process.exit(0))", to: "roundGuardReason(d) } }))\n  process.exit(0)" },
   { name: "a refusal at the bound logs nothing though the judgement handed on its line (GT2)", file: 'dctr-guard.mjs',
     clause: "clause 2zc \u2014 a stat of the run and the kickoff read, each stalled 20 s, one line each", test: "2zc: of the runs stalled 20 s, the stat of the run and the kickoff read each append one guard.log line naming its file, and the stalled append none (E15-D24, GT2)",
