@@ -1,10 +1,10 @@
 // node:test port of the clauses of the deleted hooks/dctr-codex.hooks.selftest.mjs that no landed test carries whole:
-// restore on the SessionStart sources it must ignore (its clause 1a2), the auto-cycle hook on Codex events (1c to 1c10,
-// 2a, and 1f's PermissionRequest and Stop runs), the watcher end to end (1d to 1d20, 3d20), the typer on Codex (1e to
-// 1e21), the process listing (1g or 1g-ps, 1g2, 1g3), and the fixture proofs that rest on them (3a, 3b, 3c's typer
-// half, 3e, 3f, 3g or 3g-ps, 3g2, 3g3, 3h, 3i, 3j, and 3k, which the old file did not have). Its clauses 1a and 1f's
-// SessionStart run are carried by hooks/dctr-restore.integration.test.mjs, and 1b to 1b10, 2b, 3c's gauge half, 3d and
-// 1f's PostToolUse run by hooks/dctr-gauge.integration.test.mjs. The hook payloads, the captured rollout lines and the
+// restore on a SessionStart clear and on the sources it must ignore (its clauses 1a and 1a2), the auto-cycle hook on
+// Codex events (1c to 1c10, 2a, and 1f's PermissionRequest, Stop and SessionStart runs), the watcher end to end (1d
+// to 1d20, 3d20), the typer on Codex (1e to 1e21), the process listing (1g or 1g-ps, 1g2, 1g3), and the fixture proofs
+// that rest on them (3a, 3b, 3c's typer half, 3e, 3f, 3g or 3g-ps, 3g2, 3g3, 3h, 3i, 3j, and 3k, which the old file
+// did not have). Its clauses 1b to 1b10, 2b, 3c's gauge half, 3d and 1f's PostToolUse run are carried by
+// hooks/dctr-gauge.integration.test.mjs. The hook payloads, the captured rollout lines and the
 // pane texts come from dctr-codex.fixtures.mjs (Codex 0.156.1, or 0.160.0 where the constant says so) with their
 // session id, transcript_path and cwd pointed at a fixture tree (the typer cases' prompt gate payload included), the
 // red-team marker's file pointed there too, and beyond those only the fields a case passes in its own call set over the
@@ -16,12 +16,14 @@
 // CLAUDE_PROJECT_DIR naming an empty decoy, and with the caller's GIT_* variables dropped. The hooks read the session's
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
-// sit under Codex; a watcher is started detached through sh, as the UserPromptSubmit hook starts it, so it runs
-// orphaned and never under it, and so does the typer a hook launches detached (1e17's). What a watcher starts (the
+// sit under Codex; a watcher is started in the background by an sh spawned detached, so it runs in that shell's new
+// session and process group, not the suite's, and is reparented when the shell exits at once, never under the suite,
+// as the watcher the UserPromptSubmit hook spawns detached runs (that one leads a session of its own); the typer a
+// hook launches detached (1e17's) runs outside the suite the same way. What a watcher starts (the
 // real cycle hook, where no stub stands in for it, 1d17's among them) runs under the watcher, outside the suite's
 // codex ancestry. Tests run in file order over one temp
 // tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
-// when that setup did not complete, and 1a2 does the same when its own restore run does not write the restore file.
+// when that setup did not complete, and 1a2 does the same when 1a's restore file does not name r-new.
 // Each old clause's conjuncts are asserted one by one after the same runs. Every child this file waits on runs under a
 // timeout with SIGKILL, and one that times out, dies on a signal or fails to spawn throws (the prompt gate's inside the
 // herdr shim, which then exits non-zero), except these: the ps reads that find 1g's zombie and 3f's read of a work
@@ -213,14 +215,32 @@ fs.writeFileSync(stub, `import fs from 'node:fs'\nfs.appendFileSync(process.env.
 const warnedLatch = (id) => write(path.join(stateDir(id), 'gauge.json'), JSON.stringify({ session_id: id, warned: true, warnedAt: Date.now() - 60000 }))
 const READY = 'Handoff written.\nauto-cycle: ready'
 
-// ---------------------------------------------------------------- clause 1a2: restore on the other SessionStart sources
+// ---------------------------------------------------------------- clauses 1a and 1a2: restore on Codex SessionStart sources
+
+let rs, rsT
+test('1a: restore, a SessionStart clear for r-new in pane wX:p1 with CLAUDE_PROJECT_DIR naming the decoy: exit 0, SessionStart additionalContext under 2,000 characters naming the record, e10-fixture and doctrine:doctrine-code, the restore file naming r-new and its rollout, herdr called zero times', () => {
+  rs = project('restore')
+  rsT = rollout(rs, 'r-new', [])
+  const rs1 = hook('dctr-restore.mjs', rs, as(F.SS_CLEAR, rs, 'r-new', rsT))
+  const rsFile = readJson(restoreFile('wX:p1'))
+  done.add('1a')
+  const ctx = rs1.j?.hookSpecificOutput?.additionalContext
+  assert.equal(typeof ctx, 'string', rs1.out)
+  assert.equal(rs1.code, 0, `${rs1.out} ${rs1.err}`)
+  assert.equal(rs1.j?.hookSpecificOutput?.hookEventName, 'SessionStart', rs1.out)
+  assert.ok(ctx.includes(rs.record), ctx)
+  assert.ok(ctx.includes('e10-fixture'), ctx)
+  assert.ok(ctx.includes('doctrine:doctrine-code'), ctx)
+  assert.ok(ctx.length < 2000, String(ctx.length))
+  assert.equal(rsFile?.session_id, 'r-new', JSON.stringify(rsFile))
+  assert.equal(rsFile?.transcript_path, rsT)
+  assert.equal(calls(rs).length, 0, JSON.stringify(calls(rs)))
+})
 
 // The old clause ran after 1a, in 1a's project, pane and rollout, with 1a's restore file standing; 1a's run is its setup.
-test('1a2: restore, after a SessionStart clear for r-new wrote the restore file in pane wX:p1, SessionStart compact (r-c), startup (r-s) and a clear carrying agent_id a1 (r-a), with the same rollout: each exits 0 printing nothing, and herdr is called zero times', () => {
-  const rs = project('restore')
-  const rsT = rollout(rs, 'r-new', [])
-  const rs1 = hook('dctr-restore.mjs', rs, as(F.SS_CLEAR, rs, 'r-new', rsT))
-  if (rs1.code !== 0 || readJson(restoreFile('wX:p1'))?.session_id !== 'r-new') throw new Error(`setup: the clear for r-new wrote no restore file naming it: code ${rs1.code} ${rs1.err}`)
+test('1a2: restore, after 1a\'s SessionStart clear for r-new wrote the restore file in pane wX:p1, SessionStart compact (r-c), startup (r-s) and a clear carrying agent_id a1 (r-a), with the same rollout: each exits 0 printing nothing, and herdr is called zero times', () => {
+  need('1a')
+  if (readJson(restoreFile('wX:p1'))?.session_id !== 'r-new') throw new Error('setup: 1a\'s clear for r-new left no restore file naming it')
   const quiet = [as(F.SS_COMPACT, rs, 'r-c', rsT), as(F.SS_STARTUP, rs, 'r-s', rsT), as(F.SS_CLEAR, rs, 'r-a', rsT, { agent_id: 'a1', agent_type: 'worker' })].map((p) => hook('dctr-restore.mjs', rs, p))
   for (const [i, r] of quiet.entries()) {
     assert.equal(r.code, 0, `${i} ${r.err}`)
@@ -238,7 +258,7 @@ test('1c: perm, a PermissionRequest for k1: exit 0, the paused line waiting for 
   const r = hook('dctr-cycle.mjs', pr, as(F.PERMISSION, pr, 'k1', prT))
   assert.equal(r.code, 0, r.err)
   assert.ok(recLines(pr, /^- auto-cycle paused: /)[0]?.endsWith(' [session k1]'), JSON.stringify(recLines(pr, /paused/)))
-  assert.deepEqual(untag(recLines(pr, /^- auto-cycle paused: /)), ['- auto-cycle paused: waiting for your permission approval'])
+  assert.equal(JSON.stringify(untag(recLines(pr, /^- auto-cycle paused: /))), JSON.stringify(['- auto-cycle paused: waiting for your permission approval']))
   // 1c1 reads this paused line, so the setup counts as done only once it is asserted.
   done.add('1c')
   assert.ok(calls(pr).some((c) => c[0] === 'notification' && c.includes('--body') && body(c).startsWith('waiting for your permission approval')), JSON.stringify(calls(pr)))
@@ -264,7 +284,7 @@ test('1c2: perm-off, auto-cycle off, a PermissionRequest for k2: nothing on stdo
 test('1c3: stopfail, the StopFailure internal_server_error the watcher hands on for e1: the one paused line Codex API error: internal_server_error', () => {
   const f = project('stopfail')
   const r = hook('dctr-cycle.mjs', f, as(F.STOP_MAIN, f, 'e1', rollout(f, 'e1', F.API_ERROR), { hook_event_name: 'StopFailure', error: 'internal_server_error', dctr_watch: true }))
-  assert.deepEqual(untag(recLines(f, /^- auto-cycle paused: /)), ['- auto-cycle paused: Codex API error: internal_server_error'], `${r.out} ${r.err}`)
+  assert.equal(JSON.stringify(untag(recLines(f, /^- auto-cycle paused: /))), JSON.stringify(['- auto-cycle paused: Codex API error: internal_server_error']), `${r.out} ${r.err}`)
 })
 
 // The Stop's background half (E8-D7 through the table): every other precondition true, a background terminal running.
@@ -363,7 +383,7 @@ test('1c5: r12, a Stop for z1 whose pane herdr says runs someone-else: the one p
   warnedLatch('z1')
   shim(f, { session: 'someone-else' })
   hook('dctr-cycle.mjs', f, as(F.STOP_BG, f, 'z1', rollout(f, 'z1', [F.BG_RUNNING, F.BG_DONE]), { last_assistant_message: 'auto-cycle: ready' }), { DCTR_TYPER_SCRIPT: stub, STUB_LOG: path.join(f.dir, 't.log') })
-  assert.deepEqual(recLines(f, /paused/), ['- auto-cycle paused: could not cycle: this pane now runs a different Codex session'])
+  assert.equal(JSON.stringify(recLines(f, /paused/)), JSON.stringify(['- auto-cycle paused: could not cycle: this pane now runs a different Codex session']))
 })
 
 test('1c6: ups, a UserPromptSubmit for w1 while auto-cycle is on starts the watcher with session w1, its rollout, from its length, pane wX:p1, UPS_MAIN\'s turn and this process as Codex; a Claude Code transcript (w2) and an off record (w3) start none', async () => {
@@ -390,14 +410,14 @@ test('1c6: ups, a UserPromptSubmit for w1 while auto-cycle is on starts the watc
 // ---------------------------------------------------------------- clause 1d: the watcher end to end
 
 const WT = JSON.stringify({ poll: 20, idle: 150, max: 5000 })
-// Started as the UserPromptSubmit hook starts it, detached from a process that exits at once, so it runs orphaned and
-// never under the suite's Codex (probe P-PROC). Resolves once the watcher has exited; throws when no pid is read or it
-// is still running after 90 s.
+// Backgrounded by an sh spawned detached, which exits at once, so the watcher runs in that shell's new session,
+// orphaned and never under the suite's Codex (probe P-PROC), as the UserPromptSubmit hook's detached spawn leaves it.
+// Resolves once the watcher has exited; throws when no pid is read or it is still running after 90 s.
 function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: process.pid, start: null }, pane = 'wX:p1') {
   return new Promise((resolve, reject) => {
     const args = JSON.stringify({ session: id, transcript, cwd: f.proj, project: f.proj, pane, from, turn, codex })
     const sh = spawn('sh', ['-c', 'node "$0" "$1" </dev/null >/dev/null 2>&1 & echo $!', path.join(here, 'dctr-watch.mjs'), args],
-      { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_WATCH_TIMES: WT, ...env }, stdio: ['ignore', 'pipe', 'ignore'], ...LIMIT })
+      { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_WATCH_TIMES: WT, ...env }, stdio: ['ignore', 'pipe', 'ignore'], detached: true, ...LIMIT })
     let out = ''
     sh.stdout.on('data', (d) => { out += d })
     sh.on('error', reject)
@@ -412,9 +432,14 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
         reject(failed); return
       }
       if (!pid) { reject(new Error(`a watcher for ${id} gave no pid`)); return }
-      // A zombie is gone, and ps exits 1 with no output once the pid is reaped; any other ps failure throws.
+      // A zombie is gone, and ps exits 1 with no output on either stream once the pid is reaped; any other ps outcome throws.
       const gone = () => {
-        try { return execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT }).trim()[0] === 'Z' } catch (e) { if (e.status === 1) return true; throw e }
+        const p = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT })
+        if (p.error) throw p.error
+        if (p.signal) throw new Error(`ps reading the watcher for ${id} (pid ${pid}) was killed by ${p.signal}`)
+        if (p.status === 0) return p.stdout.trim()[0] === 'Z'
+        if (p.status === 1 && p.stdout === '' && p.stderr === '') return true
+        throw new Error(`ps reading the watcher for ${id} (pid ${pid}) exited ${p.status} with stderr ${JSON.stringify(p.stderr.trim())} and stdout ${JSON.stringify(p.stdout.trim())}`)
       }
       const end = Date.now() + 90000
       const t = setInterval(() => {
@@ -430,7 +455,7 @@ test('1d: watch-err, a turn a provider 500 ended with no Stop: the one paused li
   const f = project('watch-err')
   const t = rollout(f, 'x1', [F.TUI_TURN, F.API_ERROR])
   await watcher(f, 'x1', t, Buffer.byteLength(jl(F.TUI_TURN)))
-  assert.deepEqual(untag(recLines(f, /^- auto-cycle paused: /)), ['- auto-cycle paused: Codex API error: internal_server_error'])
+  assert.equal(JSON.stringify(untag(recLines(f, /^- auto-cycle paused: /))), JSON.stringify(['- auto-cycle paused: Codex API error: internal_server_error']))
   assert.ok(calls(f).some((c) => c[0] === 'notification' && body(c).startsWith('Codex API error: internal_server_error')), JSON.stringify(calls(f)))
 })
 
@@ -440,7 +465,7 @@ test('1d2: watch-idle, a turn ended on the prose answer alpha, herdr reading don
   shim(f, { session: 'y1', status: 'done' })
   hook('dctr-cycle.mjs', f, as(F.STOP_MAIN, f, 'y1', t, { last_assistant_message: 'alpha' }))
   await watcher(f, 'y1', t, Buffer.byteLength(jl(F.TUI_TURN.slice(0, 2))))
-  assert.deepEqual(untag(recLines(f, /^- auto-cycle paused: /)), ['- auto-cycle paused: session idle, waiting for you'])
+  assert.equal(JSON.stringify(untag(recLines(f, /^- auto-cycle paused: /))), JSON.stringify(['- auto-cycle paused: session idle, waiting for you']))
 })
 
 // A session whose Stop reaches the live-work step (warned, its latch, herdr naming it): the real Stop runs first, as
@@ -589,7 +614,7 @@ test('1d12: watch-unknown, a held Stop whose Codex process (pid 999999999) is go
   const later = readJson(stopHeldFile('v7'))
   const UNKNOWN_LINE = '- auto-cycle paused: could not tell whether background work is still running: the Codex process is gone'
   assert.equal(wasHeld?.held, true, JSON.stringify(wasHeld))
-  assert.deepEqual(paused, [UNKNOWN_LINE])
+  assert.equal(JSON.stringify(paused), JSON.stringify([UNKNOWN_LINE]))
   assert.ok(calls(f).some((c) => c[0] === 'notification' && body(c) === `${UNKNOWN_LINE.slice('- auto-cycle paused: '.length)}. check the pane for work still running, then /clear and type resume by hand`), JSON.stringify(notes(f)))
   assert.equal(later?.turn, 'a-later-turn', JSON.stringify(later))
   assert.equal(later.held, false)
@@ -628,7 +653,7 @@ test('1d17: watch-stall, an unfinished turn whose rollout has not grown for the 
   const t = rollout(f, 's1', [F.PRIOR_TURN_0160, F.STALLED_TURN])
   await watcher(f, 's1', t, stallFrom, { DCTR_WATCH_TIMES: STALL_WT })
   const n = notes(f)
-  assert.deepEqual(untag(recLines(f, /^- auto-cycle paused: /)), [STALL_LINE])
+  assert.equal(JSON.stringify(untag(recLines(f, /^- auto-cycle paused: /))), JSON.stringify([STALL_LINE]))
   assert.equal(n.length, 1, JSON.stringify(n))
   assert.ok(body(n[0]).startsWith(STALL_LINE.slice('- auto-cycle paused: '.length)), JSON.stringify(n))
 })
@@ -638,7 +663,7 @@ test('1d18: watch-stall-contained, the same stalled turn with DCTR_VIEW_REQUEST_
   shim(f, { session: 's2', status: 'working' })
   const t = rollout(f, 's2', [F.PRIOR_TURN_0160, F.STALLED_TURN])
   await watcher(f, 's2', t, stallFrom, { DCTR_WATCH_TIMES: STALL_WT, DCTR_VIEW_REQUEST_DIR: path.join(tmp, 'views') }, null, undefined, null)
-  assert.deepEqual(untag(recLines(f, /^- auto-cycle paused: /)), [STALL_LINE])
+  assert.equal(JSON.stringify(untag(recLines(f, /^- auto-cycle paused: /))), JSON.stringify([STALL_LINE]))
   assert.equal(calls(f).length, 0, JSON.stringify(calls(f)))
 })
 
@@ -775,9 +800,9 @@ test('1e: typer normal, a /clear that took: a pane read before the /clear, /clea
   const iClear = tNormal.calls.findIndex((c) => c[1] === 'run' && c[3] === '/clear'), iResume = tNormal.calls.findIndex((c) => c[1] === 'run' && c[3] === CODEX_RESUME_LINE)
   assert.equal(tNormal.sends, '1,1', td(tNormal))
   assert.equal(tNormal.otherSends.length, 0)
-  assert.deepEqual(tNormal.cycled, ['- auto-cycle: cycle 1 tree h0'])
+  assert.equal(JSON.stringify(tNormal.cycled), JSON.stringify(['- auto-cycle: cycle 1 tree h0']))
   assert.equal(tNormal.paused.length, 0)
-  assert.deepEqual(tNormal.gate, [{ session: 'new-1', verdict: 'pass', code: 0 }])
+  assert.equal(JSON.stringify(tNormal.gate), '[{"session":"new-1","verdict":"pass","code":0}]')
   assert.equal(tNormal.turn, true)
   assert.equal(tNormal.gated, null)
   assert.ok(tNormal.calls.slice(0, iClear).some((c) => c[1] === 'read'))
@@ -787,26 +812,26 @@ test('1e: typer normal, a /clear that took: a pane read before the /clear, /clea
 test('1e2: typer notake, a /clear that did not take: sends 1,1, the gate blocking in OLD, no turn, a gated marker for OLD, no cycle line, paused R18 naming OLD, nothing else sent', () => {
   const c = typerCase('notake', { clearTakes: false })
   assert.equal(c.sends, '1,1', td(c))
-  assert.deepEqual(c.gate, [{ session: OLD, verdict: 'block', code: 0 }])
+  assert.equal(JSON.stringify(c.gate), `[{"session":"${OLD}","verdict":"block","code":0}]`)
   assert.equal(c.turn, false)
   assert.equal(c.gated?.session_id, OLD)
   assert.equal(c.cycled.length, 0)
-  assert.deepEqual(c.paused, [`- auto-cycle paused: /clear did not take: session ${OLD} still running`])
+  assert.equal(JSON.stringify(c.paused), JSON.stringify([`- auto-cycle paused: /clear did not take: session ${OLD} still running`]))
   assert.equal(c.otherSends.length, 0)
 })
 
 test('1e3: typer norestore, the resume sent in the new chat with no restore file written: sends 1,1, the gate blocking in new-1, paused cleared, but the new session did not start doctrine, one cycle line', () => {
   const c = typerCase('norestore', { onResume: 'none' })
   assert.equal(c.sends, '1,1', td(c))
-  assert.deepEqual(c.gate, [{ session: 'new-1', verdict: 'block', code: 0 }])
-  assert.deepEqual(c.paused, ['- auto-cycle paused: cleared, but the new session did not start doctrine'])
+  assert.equal(JSON.stringify(c.gate), '[{"session":"new-1","verdict":"block","code":0}]')
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(['- auto-cycle paused: cleared, but the new session did not start doctrine']))
   assert.equal(c.cycled.length, 1)
 })
 
 test('1e4: typer readfail, the pane read failing before the /clear: sends 0,0, paused could not type into the pane: herdr could not read the pane', () => {
   const c = typerCase('readfail', { readFails: true })
   assert.equal(c.sends, '0,0', td(c))
-  assert.deepEqual(c.paused, ['- auto-cycle paused: could not type into the pane: herdr could not read the pane'])
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(['- auto-cycle paused: could not type into the pane: herdr could not read the pane']))
 })
 
 test('1e5: typer focus, the pane focused for the first 3 gets: sends 1,1 after more than 3 gets, no pause', () => {
@@ -832,7 +857,7 @@ test('1e15: typer stale-gated, a gated marker for OLD left from an earlier cycle
 test('1e7: typer draft, a draft in the new chat\'s composer after the /clear: sends 1,0, paused R16, nothing else sent', () => {
   const c = typerCase('draft', { after: F.PANE_0160_DRAFT })
   assert.equal(c.sends, '1,0', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
   assert.equal(c.otherSends.length, 0)
 })
 
@@ -840,7 +865,7 @@ test('1e8: typer started, the user submitted hello there in the new chat before 
   const SUBMITTED = F.PANE_0160_CLEARED.replace('› Ask Codex to do anything', '› hello there\n\n• Hi.\n\n› Ask Codex to do anything')
   const c = typerCase('started', { after: SUBMITTED, userStarts: true })
   assert.equal(c.sends, '1,0', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
 })
 
 test('1e16: typer start-at-clear, SessionStart fired at the /clear: sends 1,1, no pause, one cycle line, the gate passing in new-1, a turn', () => {
@@ -848,7 +873,7 @@ test('1e16: typer start-at-clear, SessionStart fired at the /clear: sends 1,1, n
   assert.equal(c.sends, '1,1', td(c))
   assert.equal(c.paused.length, 0)
   assert.equal(c.cycled.length, 1)
-  assert.deepEqual(c.gate, [{ session: 'new-1', verdict: 'pass', code: 0 }])
+  assert.equal(JSON.stringify(c.gate), '[{"session":"new-1","verdict":"pass","code":0}]')
   assert.equal(c.turn, true)
 })
 
@@ -873,7 +898,7 @@ test('1e19: typer blank-then-composer, five blank reads after the /clear, then t
 test('1e20: typer blank-stays, the pane blank past the session bound after the /clear: sends 1,0, paused the pane showed no composer within 30 s, nothing else sent, more than 3 reads', () => {
   const c = typerCase('blank-stays', { blankStays: F.PANE_0160_BLANK })
   assert.equal(c.sends, '1,0', td(c))
-  assert.deepEqual(c.paused, ['- auto-cycle paused: could not type into the pane: the pane showed no composer within 30 s'])
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(['- auto-cycle paused: could not type into the pane: the pane showed no composer within 30 s']))
   assert.equal(c.otherSends.length, 0)
   assert.ok(c.calls.filter((x) => x[1] === 'read').length > 3)
 })
@@ -898,7 +923,7 @@ const RETRY_DRAFT = F.PANE_0160_CLEARED.replace('› Ask Codex to do anything', 
 test('1e10: typer interrupted, the resume turn interrupted before its first answer with a draft left: sends 1,1, paused R16, nothing else sent, one cycle line', () => {
   const c = typerCase('interrupted', { onResume: 'abort', abortLines: F.RESUME_ABORTED, afterResume: RETRY_DRAFT })
   assert.equal(c.sends, '1,1', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
   assert.equal(c.otherSends.length, 0)
   assert.equal(c.cycled.length, 1)
 })
@@ -906,21 +931,21 @@ test('1e10: typer interrupted, the resume turn interrupted before its first answ
 test('1e11: typer retry-draft, no first turn within the wait and a draft in the composer: sends 1,1, paused R16, nothing else sent', () => {
   const c = typerCase('retry-draft', { onResume: 'silent', afterResume: RETRY_DRAFT })
   assert.equal(c.sends, '1,1', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
   assert.equal(c.otherSends.length, 0)
 })
 
 test('1e13: typer interrupted-empty, the resume turn interrupted with the composer left empty: sends 1,1, paused R16, nothing else sent', () => {
   const c = typerCase('interrupted-empty', { onResume: 'abort', abortLines: F.RESUME_ABORTED, afterResume: RETRY_DRAFT.replace('› my own draft', '› Ask Codex to do anything') })
   assert.equal(c.sends, '1,1', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
   assert.equal(c.otherSends.length, 0)
 })
 
 test('1e12: typer clear-draft, a draft in the composer before the /clear: sends 0,0, paused R16, nothing else sent', () => {
   const c = typerCase('clear-draft', { before: DRAFT_BEFORE, after: DRAFT_BEFORE })
   assert.equal(c.sends, '0,0', td(c))
-  assert.deepEqual(c.paused, R16)
+  assert.equal(JSON.stringify(c.paused), JSON.stringify(R16))
   assert.equal(c.otherSends.length, 0)
 })
 
@@ -948,7 +973,7 @@ test('1e17: blocked, a Stop for k1 on the ready line launching the real typer, t
   assert.equal(mid.length, 0, JSON.stringify(mid))
   assert.equal(bk2.code, 0, bk2.err)
   assert.equal(runs.length, 0, JSON.stringify(runs))
-  assert.deepEqual(recLines(bk, /^- auto-cycle paused: /), ['- auto-cycle paused: could not cycle: another Stop hook kept the session running'])
+  assert.equal(JSON.stringify(recLines(bk, /^- auto-cycle paused: /)), JSON.stringify(['- auto-cycle paused: could not cycle: another Stop hook kept the session running']))
   assert.match(log, /auto-cycle typer: abort: a paused line was written since the claim/)
 })
 
@@ -1076,7 +1101,7 @@ test('1g2: psProcs over the three captured-shape listings: the pids, sessions, s
   try { psProcs(PS_PLAIN + '\n   19    10 S    garbled HOME=/secret', PS_ENV, PS_AFTER) } catch (e) { psThrew = e.message }
   const ppBg = codexBackground({ procs: Object.values(pp).filter((p) => [10, 16, 17, 18, 20, 21, 23, 25].includes(p.pid)) }, { pid: 10, start: pp[10].start }, { inherited: 'outer', session: 'work' })
   const ppBg26 = codexBackground({ procs: Object.values(pp).filter((p) => [10, 26].includes(p.pid)) }, { pid: 10, start: pp[10].start }, { inherited: null, session: '01a0e956-923c' })
-  assert.deepEqual(Object.keys(pp), ['10', '11', '12', '14', '15', '16', '17', '18', '20', '21', '23', '25', '26'])
+  assert.equal(JSON.stringify(Object.keys(pp)), JSON.stringify(['10', '11', '12', '14', '15', '16', '17', '18', '20', '21', '23', '25', '26']))
   assert.equal(pp[10].session, '01a0e956-923c')
   assert.equal(pp[10].argv0, '/Users/u/.local/bin/codex')
   assert.equal(pp[10].ppid, 1)
@@ -1107,7 +1132,7 @@ test('1g2: psProcs over the three captured-shape listings: the pids, sessions, s
   assert.equal(pp[26].session, 'work')
   assert.equal(ppBg26.running, true)
   assert.equal(ppBg26.unknown, null)
-  assert.deepEqual(ppBg26.pids, [26])
+  assert.equal(JSON.stringify(ppBg26.pids), JSON.stringify([26]))
 })
 
 const row = (t, pid) => t.split('\n').find((l) => new RegExp(`^ +${pid} `).test(l))
@@ -1183,8 +1208,8 @@ test('2a: quiet, an ordinary Codex turn with no warned line: the Stop exits 0 pr
 })
 
 // N1: a Codex process started from a Claude Code shell inherits CLAUDE_CODE_SESSION_ID and the Claude session's pane.
-// The PostToolUse and SessionStart runs of the old clause are in the gauge and restore integration files.
-test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1 each exit 0 printing nothing; the record unchanged, no typer log, no herdr call', () => {
+// The PostToolUse run of the old clause is in the gauge integration file.
+test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1 and a SessionStart clear for u3 on u1\'s rollout each exit 0 printing nothing; the record unchanged, no typer log, no herdr call', () => {
   const up99 = F.TUI_NEXT.map((l) => l.replace('"last_token_usage":{"input_tokens":17501', '"last_token_usage":{"input_tokens":99000').replace('2026-09-28T18:53:17.141Z', '2026-09-28T18:53:59.000Z'))
   const uc = project('under-claude', { on: '- auto-cycle: on cap 10 tier 90000', lines: ['- auto-cycle: warned u1 10000'] })
   warnedLatch('u1')
@@ -1195,6 +1220,7 @@ test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a re
   const runs = [
     hook('dctr-cycle.mjs', uc, as(F.PERMISSION, uc, 'u1', ucT), ucEnv),
     hook('dctr-cycle.mjs', uc, as(F.STOP_MAIN, uc, 'u1', ucT, { last_assistant_message: READY }), ucEnv),
+    hook('dctr-restore.mjs', uc, as(F.SS_CLEAR, uc, 'u3', ucT), ucEnv),
   ]
   for (const r of runs) { assert.equal(r.code, 0, r.err); assert.equal(r.out, '') }
   assert.equal(fs.readFileSync(uc.record, 'utf8'), before)
@@ -1278,7 +1304,7 @@ test('3f: without the hooks, B5 run 1 reports cell 6 running once and CELL_DONE 
   assert.equal(b5Lines.filter((l, i) => l !== F.CELL_RUNNING[i]).length, 1)
   assert.equal(J(b5Lines.at(-1)).payload.last_agent_message, READY)
   assert.equal(path.basename(process.argv0), 'codex')
-  assert.ok(workEnv.split('\0').includes('CODEX_SESSION_ID=work'), workEnv)
+  assert.ok(workEnv.split('\0').includes('CODEX_SESSION_ID=work'), 'no CODEX_SESSION_ID=work entry in the work process environment')
 })
 
 test('3e: without the hooks, the captured red-team marker is a gate with no pane, detached, labelled red-team, naming a red-team.out transcript', () => {

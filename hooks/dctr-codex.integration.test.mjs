@@ -32,9 +32,11 @@
 // error rather than failing an assertion, except the hook scripts the 2d test starts from the copy, which, as in the
 // old clause, run under a 10 s bound and count a timeout or a failed spawn as not started. Files go under a temp
 // directory this file makes and removes. Each install runs with HOME set to a scratch directory, so the real ~/.codex
-// is never the home. A temp directory holding network_access or max_concurrent_threads_per_session is refused before
-// anything is made, since the checks that count lines or messages naming a setting would also count the trust keys and
-// messages that name a path under it. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
+// is never the home. The tree is made under the temp directory's real path, and every
+// path a check counts lies in that tree; a real path holding network_access or max_concurrent_threads_per_session is
+// refused before anything is made, since the checks that count lines or messages naming a setting would also count
+// the trust keys and messages that name a path under it. A temp directory reached through a link so named, whose real
+// path holds neither, runs. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
 // escaped as the installer escapes it, so a temp directory holding ' or " passes (one holding \ fails 2d and 2k5:
 // started from the copy there, the hooks and bin/dctr exit 1 with ERR_INVALID_MODULE_SPECIFIER). Titles name the cases each test
 // runs and the outcome it asserts.
@@ -50,9 +52,10 @@ import { spawnSync } from 'node:child_process'
 import { trustedHash, codexInstallPlan, CODEX_HOOKS } from './dctr-codexinstall.mjs'
 
 const cli = path.join(import.meta.dirname, 'dctr-codex.mjs')
-for (const t of [os.tmpdir(), fs.realpathSync(os.tmpdir())]) for (const w of ['network_access', 'max_concurrent_threads_per_session'])
-  if (t.includes(w)) throw new Error(`the temp directory ${JSON.stringify(t)} holds ${w}, which the checks counting lines that name that setting would also count`)
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-codex-int-')))
+const realTmp = fs.realpathSync(os.tmpdir())
+for (const w of ['network_access', 'max_concurrent_threads_per_session'])
+  if (realTmp.includes(w)) throw new Error(`the temp directory's real path ${JSON.stringify(realTmp)} holds ${w}, which the checks counting lines that name that setting would also count`)
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(realTmp, 'dctr-codex-int-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const LIMIT = { timeout: 60000, killSignal: 'SIGKILL' }
 // spawnSync under LIMIT; a timeout or a failed spawn throws, so it is never read as an assertion's failure.
@@ -294,7 +297,7 @@ test('2e: after the first install hooks.json holds exactly the CODEX_HOOKS entri
   const wantEntries = CODEX_HOOKS.map(([ev, script, timeout, matcher]) => `${ev}|${matcher || ''}|node ${q(`${hd}/${script}`)}|${timeout}`)
   const haveEntries = Object.entries(parsed1.hooks).flatMap(([ev, gs]) => gs.filter((g) => g.hooks.some((h) => namesDir(h.command, hd)))
     .map((g) => `${ev}|${g.matcher || ''}|${g.hooks[0].command}|${g.hooks[0].timeout}`))
-  assert.deepStrictEqual(haveEntries.sort(), [...wantEntries].sort())
+  assert.equal(JSON.stringify(haveEntries.sort()), JSON.stringify([...wantEntries].sort()))
 })
 
 test("2f: after the first install herdr's SessionStart group text is in hooks.json and its group is SessionStart[0]", () => {
@@ -639,26 +642,34 @@ test('1h: install on the compact and on the mixed-layout hooks.json each exit 1 
   }
 })
 
-// E10H-R2-B3. An earlier install's Interrupt entry (the one N2 dropped), running dctr-cycle.mjs from this home's hook
-// dir, at index 0, a user's Interrupt handler after it at index 1, each trusted, the user's as a dotted key under [hooks.state] (valid TOML Codex reads). Removing the
-// doctrine entry moves the user's handler to index 0, and a dotted trust key would stay behind at index 1, so the
-// install refuses the file before writing either one.
-const dottedHome = fs.mkdtempSync(path.join(tmp, 'dotted-'))
-const oldInterrupt = { hooks: [{ type: 'command', command: `node ${q(`${hookDirFor(dottedHome)}/dctr-cycle.mjs`)}`, timeout: 3 }] }
+// E10H-R2-B3. An earlier install's Interrupt entry (the one N2 dropped), running dctr-cycle.mjs from a hook dir, at
+// index 0, a user's Interrupt handler after it at index 1, each trusted, the user's as a dotted key under [hooks.state]
+// (valid TOML Codex reads). Removing the doctrine entry moves the user's handler to index 0, and a dotted trust key would
+// stay behind at index 1, so the install refuses the file before writing either one. Two fixtures: the doctrine entry
+// naming this home's own hook dir, and, as the old clause had it, naming the Scott-shaped home's hook dir (hd), where
+// both Interrupt groups are foreign to the home installed into.
 const userInterrupt = { hooks: [{ type: 'command', command: 'echo user-interrupt', timeout: 2 }] }
-const dottedHooks = JSON.stringify({ hooks: { Interrupt: [oldInterrupt, userInterrupt] } }, null, 2) + '\n'
-const dottedConfig = (h) => `[hooks.state.${tk(`${h}/hooks.json:interrupt:0:0`)}]\ntrusted_hash = "${trustedHash('Interrupt', oldInterrupt)}"\n\n` +
-  `[hooks.state]\n${tk(`${h}/hooks.json:interrupt:1:0`)}.trusted_hash = "${trustedHash('Interrupt', userInterrupt)}"\n`
-test('1k: install on a config.toml with a dotted trust key under [hooks.state] exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
-  put(path.join(dottedHome, 'hooks.json'), dottedHooks)
-  put(path.join(dottedHome, 'config.toml'), dottedConfig(dottedHome))
-  const dottedRun = run(['install', '--codex-home', dottedHome])
-  assert.equal(dottedRun.status, 1, dottedRun.stderr)
-  assert.match(dottedRun.stderr, /line 5 writes a hook trust entry as a dotted key/)
-  assert.equal(fs.readFileSync(path.join(dottedHome, 'hooks.json'), 'utf8'), dottedHooks)
-  assert.equal(fs.readFileSync(path.join(dottedHome, 'config.toml'), 'utf8'), dottedConfig(dottedHome))
-  assert.ok(!fs.existsSync(hookDirFor(dottedHome)))
-  assert.throws(() => planFor(dottedHome, dottedHooks, `[hooks]\nstate.${tk(`${dottedHome}/hooks.json:interrupt:1:0`)}.trusted_hash = "sha256:00"\n`), { message: /dotted key or an inline table/ })
+const dotted = (prefix, cycleDir) => {
+  const home = fs.mkdtempSync(path.join(tmp, prefix))
+  const oldInterrupt = { hooks: [{ type: 'command', command: `node ${q(`${cycleDir(home)}/dctr-cycle.mjs`)}`, timeout: 3 }] }
+  const hooks = JSON.stringify({ hooks: { Interrupt: [oldInterrupt, userInterrupt] } }, null, 2) + '\n'
+  const config = `[hooks.state.${tk(`${home}/hooks.json:interrupt:0:0`)}]\ntrusted_hash = "${trustedHash('Interrupt', oldInterrupt)}"\n\n` +
+    `[hooks.state]\n${tk(`${home}/hooks.json:interrupt:1:0`)}.trusted_hash = "${trustedHash('Interrupt', userInterrupt)}"\n`
+  return { home, hooks, config }
+}
+const DOTTED = { 'its own hook dir': dotted('dotted-', hookDirFor), "the Scott-shaped home's hook dir": dotted('dotted-scott-', () => hd) }
+test('1k: install on a config.toml with a dotted trust key under [hooks.state], the earlier Interrupt entry naming the home\'s own hook dir and, as the old clause had it, the Scott-shaped home\'s: each exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
+  for (const [name, d] of Object.entries(DOTTED)) {
+    put(path.join(d.home, 'hooks.json'), d.hooks)
+    put(path.join(d.home, 'config.toml'), d.config)
+    const dottedRun = run(['install', '--codex-home', d.home])
+    assert.equal(dottedRun.status, 1, `${name} ${dottedRun.stderr}`)
+    assert.match(dottedRun.stderr, /line 5 writes a hook trust entry as a dotted key/, name)
+    assert.equal(fs.readFileSync(path.join(d.home, 'hooks.json'), 'utf8'), d.hooks, name)
+    assert.equal(fs.readFileSync(path.join(d.home, 'config.toml'), 'utf8'), d.config, name)
+    assert.ok(!fs.existsSync(hookDirFor(d.home)), name)
+    assert.throws(() => planFor(d.home, d.hooks, `[hooks]\nstate.${tk(`${d.home}/hooks.json:interrupt:1:0`)}.trusted_hash = "sha256:00"\n`), { message: /dotted key or an inline table/ }, name)
+  }
 })
 
 // E10H-B6. A 0600 config.toml, installed under umask 0002, and a config.toml that is a symlink into a dotfiles
@@ -775,14 +786,16 @@ test("3i: F4 has no [agents] table, F7 at 8 reads 8, and F7 with the user's limi
   assert.equal(otherParsed.doc?.agents?.max_depth, 2)
 })
 
-test("3h: the dotted-key fixture parses and trusts both Interrupt handlers, and with the doctrine entry dropped and keys unmoved the user's handler is not trusted", () => {
-  const dottedPath = path.join(dottedHome, 'hooks.json')
-  const dottedBefore = trustRows(dottedHooks, dottedConfig(dottedHome), dottedPath)
-  const dottedMoved = trustRows(JSON.stringify({ hooks: { Interrupt: [userInterrupt] } }), dottedConfig(dottedHome), dottedPath)
-  assert.ok(tomlOk(dottedConfig(dottedHome)).ok)
-  assert.equal(dottedBefore.length, 2)
-  assertTrusted(dottedBefore, 'dottedBefore')
-  assert.ok(!allTrusted(dottedMoved), JSON.stringify(dottedMoved))
+test("3h: each dotted-key fixture 1k reads, the earlier entry naming the home's own hook dir and the Scott-shaped home's, parses and trusts both Interrupt handlers, and with the doctrine entry dropped and keys unmoved the user's handler is not trusted", () => {
+  for (const [name, d] of Object.entries(DOTTED)) {
+    const dottedPath = path.join(d.home, 'hooks.json')
+    const dottedBefore = trustRows(d.hooks, d.config, dottedPath)
+    const dottedMoved = trustRows(JSON.stringify({ hooks: { Interrupt: [userInterrupt] } }), d.config, dottedPath)
+    assert.ok(tomlOk(d.config).ok, name)
+    assert.equal(dottedBefore.length, 2, name)
+    assertTrusted(dottedBefore, `dottedBefore ${name}`)
+    assert.ok(!allTrusted(dottedMoved), `${name} ${JSON.stringify(dottedMoved)}`)
+  }
 })
 
 // ---------------------------------------------------------------- beyond the old selftest

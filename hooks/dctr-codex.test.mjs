@@ -195,7 +195,7 @@ const inhBg = (c, own) => codexBackground(inherit(c), codexAncestor(inherit(c), 
 test('1f8 codexBackground, inherited outer and session ISID, on the BYPASS listings with the hook, codex-code-mode-host and Codex set to outer: IDLE and TTY_GONE not running, TTY the pids carrying ISID; inherited equal to ISID on TTY unedited two pids; the edit leaves three processes on outer', () => {
   assert.equal(inhBg(F.PROC_BYPASS.IDLE, { inherited: 'outer', session: ISID }).running, false)
   assert.equal(inhBg(F.PROC_BYPASS.TTY_GONE, { inherited: 'outer', session: ISID }).running, false)
-  assert.deepEqual(inhBg(F.PROC_BYPASS.TTY, { inherited: 'outer', session: ISID }).pids, F.PROC_BYPASS.TTY.listing.procs.filter((p) => p.session === ISID).map((p) => p.pid))
+  assert.equal(JSON.stringify(inhBg(F.PROC_BYPASS.TTY, { inherited: 'outer', session: ISID }).pids), JSON.stringify(F.PROC_BYPASS.TTY.listing.procs.filter((p) => p.session === ISID).map((p) => p.pid)))
   assert.equal(codexBackground(F.PROC_BYPASS.TTY.listing, codexAncestor(F.PROC_BYPASS.TTY.listing, F.PROC_BYPASS.TTY.self), { inherited: ISID, session: ISID }).pids.length, 2)
   assert.equal(inherit(F.PROC_BYPASS.TTY).procs.filter((p) => p.session === 'outer').length, 3)
 })
