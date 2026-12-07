@@ -204,7 +204,7 @@ const ENVS = {
   'herdr nested inside herdr-core': [{ HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p3' }, 'herdr', 'w1:p3'],
   'no host': [{}, null, null],
 }
-test('termHost and herdrPane: herdr and the pane id in a herdr TUI pane, under HERDR_ENV=1 alone and nested in herdr-core; herdr and null in a herdr TUI pane with no pane id; herdr-core and null with leaked HERDR_*; null and null with no host', () => {
+test('termHost and herdrPane: herdr and w1:p3 in a herdr TUI pane (TERM_PROGRAM herdr, HERDR_ENV 1, HC_TERMINAL_ID empty), under TERM_PROGRAM tmux with HERDR_ENV 1, and nested in herdr-core (HC_TERMINAL_ID t17, TERM_PROGRAM herdr); herdr and null in a herdr TUI pane with no HERDR_PANE_ID; herdr-core and null under HC_TERMINAL_ID t17 and TERM_PROGRAM ghostty with leaked HERDR_ENV, HERDR_WORKSPACE_ID and HERDR_PANE_ID; null and null with none of these set', () => {
   for (const [name, [env, host, pane]] of rows(ENVS)) {
     assert.equal(termHost(env), host, name)
     assert.equal(herdrPane(env), pane, name)
