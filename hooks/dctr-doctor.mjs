@@ -32,7 +32,7 @@
 // --control drops the prompt gate's trust line from the scratch Codex config, a run in which T1 and G1 must drift;
 // a doctor that reports them clean there cannot see. --save writes the observations, account identifiers redacted
 // (doctorRedact), to observations.json in the scratch dir, keeps that one file when the rest is removed, and prints
-// its path; dctr-doctor.selftest.mjs reads such a file as its captures.
+// its path; dctr-doctor.fixtures.json is such a file, which dctr-doctor.test.mjs reads as its captures.
 //
 // Host-internal details it depends on, beside documented hook contracts: Codex's trust-line key and hash
 // (trustedHash), the Codex composer's text (composerIdle), the rollout and transcript layouts the readers parse, the

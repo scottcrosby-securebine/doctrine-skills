@@ -7,7 +7,7 @@
 // { host: "codex" }, {} and null; every LAUNCH, PAYLOAD, GATE, READERS and SCREEN
 // tamper has a proof, read without the unit, that the tampered capture carries the facts named and the capture as
 // taken does not. That fixtures file is the only file read: no process, no herdr, no tmp dir. The identifiers the
-// redaction and scan tests plant are built at run time, so this file carries none of them (dctr-doctor.selftest.mjs
+// redaction and scan tests plant are built at run time, so this file carries none of them (dctr-doctor.test.mjs
 // scans hooks/ for them). Not covered here: dctr-doctor.mjs itself (the drive, --save, the cleanup on interrupt) and
 // the scan of the files under hooks/ and skills/, which reads files. Every module-scope table, emptied, trips a test.
 import { test } from 'node:test'
