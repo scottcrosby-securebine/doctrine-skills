@@ -1,7 +1,8 @@
 // node:test suite driving hooks/dctr-typer.mjs, the auto-cycle typer, as dctr-cycle.mjs launches it: `node
 // hooks/dctr-typer.mjs <one JSON argument>`, one process per case in its own project, session and pane, with a `herdr`
 // PATH shim that logs every call and plays a scripted pane: its session, status and focus, what /clear does (a restore
-// file written, none, or a stale one) and whether the new session replies to the resume line. The shim never reaches a
+// file written, none, or a stale one) and whether the new session replies to the resume line (never into a new
+// transcript whose folder does not exist). The shim never reaches a
 // herdr server. Every typer case runs at the fixture timings T, a 20 ms poll, except the long claim case, which runs at
 // CLAIM_TIMES, and the times-not-json case, whose DCTR_TYPER_TIMES does not parse, so it runs at TYPER_TIMES. Then the
 // prompt gate, hooks/dctr-promptgate.mjs, spawned as hooks.json registers it (the payload on stdin, HERDR_PANE_ID and
@@ -14,8 +15,10 @@
 //
 // Each shim answers every `pane get` past the READ_BOUND-th, and the Codex shim every `pane read` from then on, as a
 // failed read does: exit 1 with an error on stderr. Each shim also writes the stop file in the session's repo at that
-// read, since the wait on another claim reads no pane reading. So a typer that would poll forever pauses and exits by
-// itself, on either host, and a test reads what it wrote. READ_BOUND sits well above the most pane gets any case makes.
+// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane each poll pauses
+// and exits by itself, on either host, inside its child timeout. A typer that loops without reading the pane (a record
+// no longer active, a pause since the claim) never reaches the bound, and its child timeout throws before any assertion.
+// READ_BOUND sits well above the most pane gets any case makes.
 //
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
@@ -24,7 +27,8 @@
 // clauses 3a5, 3a6, 3b, 3c3, 3d, 3d2 and 3x, and the herdr-old test, read what a shim did or wrote during a run. The bad-launch fixture test,
 // those for clauses 3w4, 3w5, 3w6 and 3e, and the Codex clause 3i and 3j tests read module constants and files this
 // file writes as it loads, and run nothing. Each typer child runs under a 60 s spawnSync timeout, the long claim case
-// under 300 s and the times-not-json case under 120 s, each long enough for READ_BOUND polls at its own poll; each gate
+// under 300 s and the times-not-json case under 200 s, each long enough for READ_BOUND polls at its own poll with a
+// poll's time again for the shim's spawns; each gate
 // child runs under 20 s, the gate the Codex shim spawns under 10 s, and each git call under 30 s.
 //
 // The typer and the prompt gate exit 0 on every path they own, so a typer or gate child, the gate the Codex shim runs
@@ -34,10 +38,11 @@
 // purpose throws too. A git call that fails throws. A file a test reads throws when it is missing or does not parse,
 // except the gated marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the
 // typer's hook.log, which a typer that logged nothing never wrote and which then holds no failed call.
-// Every child runs in an environment this file builds, never the caller's: PATH (this file's shim first, then this
-// node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and each child's own
-// variables; git also gets no global or system config, no hooks and no excludes file. Files go under a temp directory
-// this file makes, sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names each case
+// Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
+// writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
+// each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and
+// XDG_CONFIG_HOME, no TMPDIR, an author and committer, no global or system config, no hooks and no excludes file.
+// Files go under a temp directory this file makes, sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names each case
 // by what its fixture holds and the outcome the test asserts for it, nothing beyond those inputs.
 
 import { test, after } from 'node:test'
@@ -139,7 +144,8 @@ if (args[0] === 'pane' && args[1] === 'run') {
     st.clearedAt = Date.now(); save()
     if (st.onClear === 'write' || st.onClear === 'stale') fs.writeFileSync(st.restoreFile, JSON.stringify({ session_id: st.onClear === 'stale' ? st.session : st.newSession, transcript_path: st.newTranscript }))
     if (st.appendOnClear) fs.appendFileSync(st.appendOnClear.file, st.appendOnClear.line + '\\n')
-  } else if (st.reply) {
+  } else if (st.reply && fs.existsSync(require('path').dirname(st.newTranscript))) {
+    // A new transcript whose folder does not exist gets no reply, a scripted path: the send is logged above either way.
     // What Claude Code writes when a slash command with arguments is typed (read from host transcripts): the command
     // entry, the skill's loaded text as a meta entry, then the reply.
     const [name, ...rest] = String(args[3]).split(' ')
@@ -159,7 +165,8 @@ const jl = (...es) => es.map((e) => JSON.stringify(e) + '\n').join('')
 const env = baseEnv(bin)
 
 // Pane gets each shim answers before it answers as a failed read: well above the most any case makes, and low enough
-// that a typer stuck polling reaches it, on Codex too at two shim spawns a poll, inside its child timeout.
+// that a typer stuck polling at T that reads the pane each poll reaches it, on Codex too at two shim spawns a poll,
+// inside its child timeout.
 const READ_BOUND = 100
 const CHILD_MS = 60000
 
@@ -336,8 +343,8 @@ const BAD_LAUNCHES = [
   ['an argument that is not JSON', null, () => '{"pane": '],
 ]
 const badLaunches = once(() => rows(BAD_LAUNCHES).map(([what, field, launch], i) => ({ what, field, launch, c: typerCase(`bad-launch-${i}`, {}, { launch })() })))
-// Polls at TYPER_TIMES' 1 s, so its timeout leaves room for READ_BOUND of them.
-const badTimes = typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' }, timeout: (READ_BOUND + 20) * TYPER_TIMES.poll })
+// Polls at TYPER_TIMES' 1 s, so its timeout leaves room for READ_BOUND of them, each with a poll's time again for the shim.
+const badTimes = typerCase('times-not-json', {}, { extraEnv: { DCTR_TYPER_TIMES: '{"poll": ' }, timeout: 2 * READ_BOUND * TYPER_TIMES.poll })
 const laneBusy = typerCase('foreign-idle-then-working', { status: 'working' }, { pre: (f) => fs.appendFileSync(f.record, '- auto-cycle paused: session idle, waiting for you [session s-lane]\n') })
 // A restore file at the /clear, herdr naming the old session at every read.
 const herdrOld = typerCase('restore-herdr-old', { newSessionAfterGets: 1e9 })
@@ -1242,7 +1249,9 @@ function runCodex(f, env = {}) {
   const runs = calls.filter((c) => c[1] === 'run')
   const gate = shim.gate || []
   const gated = jsonOrAbsent(f.gatedPath)
-  const turn = fs.readFileSync(f.newT, 'utf8').includes('"Resuming."')
+  // The new rollout parsed line by line, a line that does not parse throwing: a turn is the shim's assistant "Resuming.".
+  const turn = fs.readFileSync(f.newT, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .some((e) => e.payload?.type === 'message' && e.payload.role === 'assistant' && e.payload.content?.some((x) => x.text === 'Resuming.'))
   return { ...f, code: r.status, calls, sends: `${runs.filter((c) => c[3] === '/clear').length},${runs.filter((c) => c[3] === CODEX_RESUME_LINE).length}`,
     paused: recLines(f, /^- auto-cycle paused: /), cycled: recLines(f, /^- auto-cycle: cycle /), otherSends: runs.filter((c) => c[3] !== '/clear' && c[3] !== CODEX_RESUME_LINE),
     gate, gated, turn }
