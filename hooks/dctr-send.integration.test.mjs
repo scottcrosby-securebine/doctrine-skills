@@ -1,6 +1,6 @@
 // node:test suite driving hooks/dctr-send.mjs, the sender (E15 Messages), end to end as the process its callers run:
-// send, report, wake and wake-all on fixture runs. fixture() builds an orchestrator repo whose project file names the
-// Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
+// send, report, wake and wake-all on fixture runs. fixture() builds an orchestrator checkout, marked by an empty .git
+// directory and not a git repository, whose project file names the Records path, a lane worktree (a git repository) whose kickoff chain names its record, a lane.log, and a `herdr`
 // PATH shim that logs each call (among its fields argv and DCTR_CALLER, and on a pane read of a fixture that sets
 // listDir the claims it can see) as it answers it, except a typing call
 // other than /exit and the --resume line made under a reply delay (runDelayMs), which it logs before the delay; a call killed before its line is written
@@ -894,7 +894,7 @@ test('clause 2y3: a marker the typing shim writes after this send listed its mar
 
 const L = (i) => `2026-11-09T04:00:0${i}.000Z`
 const WAKE_ENV = { DCTR_WAKEALL_RETRY_MS: '100', DCTR_WAKEALL_WINDOW_MS: '600' }
-/** A run with one session per role: `a` is fixture()'s git lane at PANE, `orchestrator` its own checkout at w0:p0, any
+/** A run with one session per role: `a` is fixture()'s git lane at PANE, `orchestrator` its own checkout (the .git marker directory) at w0:p0, any
  *  other role a lane directory of its own at w2:p<n>, each with a kickoff chain to an Open record. `limits` and `events`
  *  are written as given; <run>/tmpdir names the fixture's TMPDIR. */
 function wakeFx(roles, { limits = [], events = [], shim = {} } = {}) {
