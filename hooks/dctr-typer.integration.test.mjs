@@ -15,10 +15,10 @@
 //
 // Each shim answers every `pane get` past the READ_BOUND-th, and the Codex shim every `pane read` from then on, as a
 // failed read does: exit 1 with an error on stderr. Each shim also writes the stop file in the session's repo at that
-// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane pauses and exits
-// by itself once it reaches the bound. A typer that has not reached it when its child timeout fires, whether it loops
-// without reading the pane (a record no longer active, a pause since the claim) or reads it too slowly, throws there
-// before any assertion. READ_BOUND sits well above the most pane gets any case makes.
+// read, since the wait on another claim reads no pane reading. So a typer that keeps reading the pane past the bound
+// gets a failed read and the stop file, each of which pauses it. A typer still running when its child timeout fires,
+// whatever it is doing then, throws there before any assertion. READ_BOUND sits well above the most pane gets any case
+// makes.
 //
 // A case is built (its fixture written) once and run (the typer spawned) once, the first time a test asks for either;
 // later tests read that build or run, and a build or run that threw throws the same error to every test that asks. The
@@ -37,8 +37,8 @@
 // purpose throws too. A git call that fails throws. A file a test reads throws when it is missing, except the gated
 // marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the typer's hook.log,
 // which a typer that logged nothing never wrote and which then holds no failed call. A JSON file, a shim log, and a
-// transcript a test reads as entries throw when a line does not parse. Records are read as text,
-// and the transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
+// transcript a test reads as entries throw when a non-empty line does not parse. Records are read as text, and the
+// transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
 // writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
 // each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and
@@ -978,9 +978,9 @@ test('fixture: the stop-file-off and stop-file-exited projects hold the stop fil
 
 // clause 3c3
 test('fixture: the takeover transcript holds /clear\'s entries, then a user prompt and a reply; the clear-only one\'s non-meta user entries are /clear\'s command and the resume command; the unreadable one does not exist', () => {
-  const t = entriesAfter(takeover().newTranscript, 0)
+  const t = fs.readFileSync(takeover().newTranscript, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   assert.equal(t.slice(0, 5).map((e) => e.type).join(','), 'user,user,system,user,assistant', JSON.stringify(t))
-  const users = entriesAfter(clearOnly().newTranscript, 0).filter((e) => e.type === 'user' && !e.isMeta).map((e) => e.message.content)
+  const users = fs.readFileSync(clearOnly().newTranscript, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'user' && !e.isMeta).map((e) => e.message.content)
   assert.equal(users.length, 2, JSON.stringify(users))
   assert.ok(users[0].startsWith('<command-name>/clear</command-name>'), JSON.stringify(users))
   assert.equal(users[1], '<command-message>doctrine:doctrine-resume</command-message>\n<command-name>/doctrine:doctrine-resume</command-name>\n<command-args>(typed by doctrine auto-cycle, not a ruling)</command-args>')
@@ -1048,6 +1048,7 @@ test('fixture: the late-session shim answered the old session on exactly three r
   const clearIdx = firstClear(c)
   assert.equal(c.calls.filter((x, i) => i > clearIdx && x.session === c.session).length, 3, 'shim fixtures wrong')
   assert.equal(fs.readFileSync(silent().newTranscript, 'utf8'), '', 'shim fixtures wrong')
+  assert.ok(fs.readFileSync(normal().newTranscript, 'utf8').includes('"assistant"'), 'shim fixtures wrong')
   assert.ok(entriesAfter(normal().newTranscript, 0).some((e) => e.type === 'assistant'), 'shim fixtures wrong')
 })
 
