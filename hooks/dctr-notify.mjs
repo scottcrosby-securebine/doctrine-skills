@@ -9,7 +9,7 @@
 // orchestrator knows to say it in its turn instead. Malformed arguments exit 2.
 
 import { spawnSync } from 'node:child_process'
-import { skipReason } from './dctr-lib.mjs'
+import { skipReason } from './dctr-naming.mjs'
 
 const [phase, ...words] = process.argv.slice(2)
 const reason = words.join(' ')
