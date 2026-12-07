@@ -39,8 +39,9 @@
 // which a typer that logged nothing never wrote and which then holds no failed call. A JSON file this file parses
 // itself is parsed whole and throws when its text does not parse; a claim read through paneClaimHeld, the typer's own
 // reader, counts one that does not parse as held. A shim log, a rollout and a transcript a test reads as entries
-// throw when a line of their text, trimmed at both ends, is not empty and does not parse. Records are read as text,
-// and the transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
+// throw when a line of the part they parse, trimmed at both ends, is not empty and does not parse; a transcript read
+// past the Stop's length parses only what follows it. Records are read as text, and the transcripts clause 3c4 holds
+// damaged or half-written on purpose are read as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
 // writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
 // each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and
@@ -1055,7 +1056,7 @@ test('fixture: the late-session shim answered the old session on exactly three r
 })
 
 // clause 3x
-test('fixture: each claim case\'s claim was held before the run and removed on the read after the held polls (fourth for the held and torn ones, twenty-sixth for the long one), no claim is left, the torn body does not parse, and 25 polls of 400 ms outlast eight times the longest other CLAIM_TIMES timing', () => {
+test('fixture: each claim case\'s claim was held before the run and removed on the read after the held polls (fourth for the held and torn ones, twenty-sixth for the long one), the sender\'s claim is gone and no live claim holds the pane, the torn body does not parse, and 25 polls of 400 ms outlast eight times the longest other CLAIM_TIMES timing', () => {
   for (const [c, n] of [[claimed(), 4], [torn(), 4]]) {
     assert.equal(c.heldBefore, true, c.session)
     assert.equal(c.calls.filter((x) => x.args[1] === 'get').findIndex((x) => x.removed), n - 1, c.session)
