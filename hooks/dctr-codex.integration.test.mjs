@@ -1,6 +1,8 @@
 // node:test suite for the Codex install (E10-D1 to E10-D6), porting dctr-codex.selftest.mjs clause by clause in its
 // order: its clause 2 (known-good inputs), then clause 1 (what must trip), then clause 3 (the fixtures carry what the
-// other two rest on, proved without the install). It pins trustedHash against hashes Codex 0.156.1 itself wrote, and
+// other two rest on, proved without the install), then tests the old file did not have, whose titles carry no clause
+// id: extra and non-directory arguments, an unreadable hooks.json, a new config.toml's mode, a re-run's hooks.json
+// inode, the paths in the messages, and a write failing part way. It pins trustedHash against hashes Codex 0.156.1 itself wrote, and
 // codexInstallPlan (both from dctr-codexinstall.mjs) and the `dctr-codex.mjs install` command, spawned, against fixture
 // Codex homes. Trust lines and TOML are checked by an independent instrument: the probe's Python port of Codex's hash
 // and Python's tomllib, so this file needs python3 3.11 or later on PATH, and node.
@@ -769,4 +771,82 @@ test("3h: the dotted-key fixture parses and trusts both Interrupt handlers, and 
   assert.equal(dottedBefore.length, 2)
   assertTrusted(dottedBefore, 'dottedBefore')
   assert.ok(!allTrusted(dottedMoved), JSON.stringify(dottedMoved))
+})
+
+// ---------------------------------------------------------------- beyond the old selftest
+
+// A fresh home holding the Scott-shaped hooks.json and config.toml.
+const scottHome = (prefix) => {
+  const h = fs.mkdtempSync(path.join(tmp, prefix))
+  put(path.join(h, 'hooks.json'), scottHooks(h))
+  put(path.join(h, 'config.toml'), scottConfig(h))
+  return h
+}
+
+test('install --codex-home <dir> extra: exits 2 printing the usage line, and writes nothing into <dir>', () => {
+  const h = scottHome('extra-')
+  const r = run(['install', '--codex-home', h, 'extra'])
+  assert.equal(r.status, 2, r.stderr)
+  assert.equal(r.stderr, 'usage: node dctr-codex.mjs install [--codex-home DIR]\n')
+  assert.equal(fs.readFileSync(path.join(h, 'config.toml'), 'utf8'), scottConfig(h))
+  assert.ok(!fs.existsSync(hookDirFor(h)))
+})
+
+test('install --codex-home <a regular file>: exits 1 saying the CODEX_HOME is not a directory, and the file is unchanged', () => {
+  const f = put(path.join(tmp, 'home-is-a-file'), 'plain\n')
+  const r = run(['install', '--codex-home', f])
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.stderr, /CODEX_HOME .* is not a directory/)
+  assert.equal(fs.readFileSync(f, 'utf8'), 'plain\n')
+})
+
+test('install on a home whose hooks.json is mode 000: exits 1 refused naming hooks.json, config.toml byte-identical, no hooks copied', (t) => {
+  if (process.getuid?.() === 0) { t.skip('root reads a mode 000 file'); return }
+  const h = scottHome('unreadable-')
+  fs.chmodSync(path.join(h, 'hooks.json'), 0o000)
+  let r
+  try { r = run(['install', '--codex-home', h]) } finally { fs.chmodSync(path.join(h, 'hooks.json'), 0o600) }
+  assert.equal(r.status, 1, r.stderr)
+  assert.ok(r.stderr.startsWith(`dctr-codex install refused: ${path.join(h, 'hooks.json')}: `), r.stderr)
+  assert.equal(fs.readFileSync(path.join(h, 'config.toml'), 'utf8'), scottConfig(h))
+  assert.ok(!fs.existsSync(hookDirFor(h)))
+})
+
+// The umask is set with process.umask in this process, which the spawned install inherits.
+test('install on an empty home under umask 022: exits 0 and the new config.toml is mode 0600', () => {
+  const h = fs.mkdtempSync(path.join(tmp, 'fresh-'))
+  const oldMask = process.umask(0o022)
+  let r
+  try { r = run(['install', '--codex-home', h]) } finally { process.umask(oldMask) }
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal((fs.statSync(path.join(h, 'config.toml')).mode & 0o777).toString(8), '600')
+})
+
+test('a re-run on a home the install just made current: exits 0 and hooks.json keeps its inode', () => {
+  const h = scottHome('inode-')
+  const r1 = run(['install', '--codex-home', h])
+  const ino = fs.statSync(path.join(h, 'hooks.json')).ino
+  const r2 = run(['install', '--codex-home', h])
+  assert.equal(r1.status, 0, r1.stderr)
+  assert.equal(r2.status, 0, r2.stderr)
+  assert.equal(fs.statSync(path.join(h, 'hooks.json')).ino, ino)
+})
+
+test('install on the Scott-shaped home: stdout has lines starting <home>/hooks.json: and <home>/config.toml:, and none starting with a bare hooks.json or config.toml', () => {
+  const h = scottHome('msgs-')
+  const r = run(['install', '--codex-home', h])
+  const lines = r.stdout.split('\n')
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(lines.some((l) => l.startsWith(`${path.join(h, 'hooks.json')}: `)), r.stdout)
+  assert.ok(lines.some((l) => l.startsWith(`${path.join(h, 'config.toml')}: `)), r.stdout)
+  assert.deepStrictEqual(lines.filter((l) => /^(hooks\.json|config\.toml)/.test(l)), [])
+})
+
+test('install on a home whose doctrine/bin is a regular file: the hooks copy lands, then it exits 1 saying it failed part way', () => {
+  const h = scottHome('partway-')
+  put(path.join(h, 'doctrine', 'bin'), 'not a directory\n')
+  const r = run(['install', '--codex-home', h])
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.stderr, /^dctr-codex install failed part way: /)
+  assert.ok(fs.existsSync(path.join(hookDirFor(h), 'dctr-cycle.mjs')))
 })
