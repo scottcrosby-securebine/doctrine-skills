@@ -64,7 +64,9 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import {
   PREFIX, GATE_ROLE, agentName, tabLabel, placeSkipReason, nextIndex, stopAction, shq, SELF_PANE,
-  seatPlacement, splitTarget, staleSideSeats, gateRunCommand, exitLine, elapsedLabel, ELAPSED_MS, shellSessionId, gateWaits, codexShell } from './dctr-lib.mjs'
+  seatPlacement, splitTarget, staleSideSeats, gateRunCommand, exitLine } from './dctr-naming.mjs'
+import { elapsedLabel, ELAPSED_MS } from './dctr-pool.mjs'
+import { shellSessionId, gateWaits, codexShell } from './dctr-codexhost.mjs'
 import { seatsDir, hookLog, liveSeats, withPlacementLock, sideOccupants, reserveMarker, writeMarker, movedGatePath, withDirLock, dropGoneGates, movedGateNames, sideColumnReason, indexPaneSession, writeDetachedGate } from './dctr-state.mjs'
 import { hostFor, gateAnswer, dropHandoff } from './dctr-host.mjs'
 
