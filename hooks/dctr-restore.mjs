@@ -18,7 +18,9 @@
 // in the modules dctr-lib.mjs re-exports and dctr-record.mjs; this file holds only the reads around them.
 
 import fs from 'node:fs'
-import { restoreSkip, followKickoff, restoreContext, hostOf, codexUnderClaude, UNDER_CLAUDE_WHY, herdrPane } from './dctr-lib.mjs'
+import { restoreSkip, followKickoff, restoreContext } from './dctr-kickoff.mjs'
+import { hostOf, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
+import { herdrPane } from './dctr-naming.mjs'
 import { hookLog, standDown, restoreFile, writeMarker, writeSessionStart } from './dctr-state.mjs'
 
 let sessionId = null

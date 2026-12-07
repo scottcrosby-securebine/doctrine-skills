@@ -45,7 +45,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
   'dctr-seat.mjs', 'dctr-seat.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-gate.mjs',
   'dctr-project.mjs', 'dctr-token.mjs', 'hooks.json',
   // dctr-record.mjs is read by dctr-project.mjs too (parseRecord), so without it every project suite dies on load.
-  'dctr-record.mjs', 'dctr-restore.mjs', 'dctr-restore.selftest.mjs',
+  'dctr-record.mjs', 'dctr-restore.mjs',
   'dctr-gauge.mjs', 'dctr-bridge.mjs',
   'dctr-cycle.mjs', 'dctr-cycle.selftest.mjs', 'dctr-typer.mjs', 'dctr-typer.selftest.mjs',
   'dctr-seat.codex.selftest.mjs',
@@ -121,7 +121,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-restore.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-seat.selftest.mjs', 'dctr-lanewatch.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-seat.codex.selftest.mjs', 'dctr-typer.selftest.mjs', 'dctr-seat.teardown.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -2246,11 +2246,11 @@ const MUTATIONS = [
     from: "e.sub === 'paused' && e.line > keyLine && !foreignEvent(e, sessions))",
     to: "e.sub === 'paused' && e.line > Infinity && !foreignEvent(e, sessions))" },
   { name: "the restore hook writes a restore file with no pane (B5)", file: "dctr-restore.mjs",
-    clause: "clause 2f",
+    clause: "clause 2f", test: "2a to 2d: an Open record in-repo and in a sibling repo with the project dir from cwd, and a Blocked one in each with it from CLAUDE_PROJECT_DIR (cwd /nowhere), no pane: exit 0 and one SessionStart object whose facts name e8-fixture, the record path, the quoted last state line, wrapper doctrine:doctrine-code and the handoff, under RESTORE_MAX; no restore file after them",
     from: "  if (herdrPane(process.env)) {",
     to: "  if (true) {" },
   { name: "the restore file carries no session id (B5, F1)", file: "dctr-restore.mjs",
-    clause: "clause 2f",
+    clause: "clause 2f", test: "2f: after 2a to 2e, the Open in-repo record cleared again with no pane injects and no restore file exists; in herdr TUI pane w7:p3 with session sess-new and transcript /new.jsonl it injects and writes pane-w7_p3.restored holding exactly that session id and transcript path; the Exited record in pane w7:p4 prints nothing and writes no restore file (B5)",
     from: "{ session_id: sessionId, transcript_path:",
     to: "{ transcript_path:" },
   { name: "the gauge ignores the stop file (U4)", file: "dctr-gauge.mjs",
@@ -2402,7 +2402,7 @@ const MUTATIONS = [
     from: "(sessionStartFile(recordPath), 'utf8')); return Number.isInteger(n) ? n : 0 } catch { return 0 }",
     to: "(sessionStartFile(recordPath), 'utf8')); return 0 } catch { return 0 }" },
   { name: "the restore hook records no session start (RB3-2)", file: "dctr-restore.mjs",
-    clause: "clause 2g",
+    clause: "clause 2g", test: "2g: after 2a to 2h, the Open in-repo record's session start is its line count, 6, and the Exited record, stood down in 2f's pane w7:p4, has none (RB3-2)",
     from: "  try { writeSessionStart(recordPath) } catch",
     to: "  try { } catch" },
   { name: "the Stop hook tests a claim under a key the typer does not take (RB3-1)", file: "dctr-cycle.mjs",
@@ -2859,7 +2859,7 @@ const MUTATIONS = [
     clause: 'clause 1h — notifyDecision StopFailure on Codex names Codex', test: "notifyDecision: a StopFailure with error overloaded on Codex, after a Codex Stop: \"Codex API error: overloaded\"",
     from: "pauseReason('R9', f.error || 'unknown', f.host)", to: "pauseReason('R9', f.error || 'unknown')" },
   { name: 'the restore hook on Codex reads an inherited CLAUDE_PROJECT_DIR instead of its own cwd', file: 'dctr-restore.mjs',
-    clause: 'clause 1a — restore on a Codex SessionStart clear: read from the payload\'s cwd and not an inherited CLAUDE_PROJECT_DIR',
+    clause: 'clause 1a — restore on a Codex SessionStart clear: read from the payload\'s cwd and not an inherited CLAUDE_PROJECT_DIR', test: "codex 1a: the captured Codex SessionStart clear for session r-new, with CLAUDE_PROJECT_DIR naming an empty decoy, injects the facts of the record its cwd reaches, under RESTORE_MAX, and writes pane-wX_p1.restored holding r-new and its rollout path; herdr never called",
     from: "(hostOf(payload) === 'codex' ? null : process.env.CLAUDE_PROJECT_DIR) || payload.cwd", to: "process.env.CLAUDE_PROJECT_DIR || payload.cwd" },
   { name: 'the gauge on Codex reads an inherited CLAUDE_PROJECT_DIR instead of its own cwd', file: 'dctr-gauge.mjs',
     clause: 'clause 1b — gauge on Codex warns once with the rollout\'s reading', test: "codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below the tier; the next PostToolUse warns as PostToolUse additionalContext with 95000 tokens of a 258400-token window; after up99 the record's warned lines are the one line - auto-cycle: warned g1 90000; the latch after up95 holds first reading 17503 and lastUuid 2026-09-28T18:53:17.141Z, up95's token_count",
@@ -3056,7 +3056,7 @@ const MUTATIONS = [
     clause: 'clause 1hc2 — herdrPane is null in herdr-core',
     from: "export const herdrPane = (env) => (termHost(env) === 'herdr' && env.HERDR_PANE_ID) || null", to: 'export const herdrPane = (env) => env.HERDR_PANE_ID || null' },
   { name: 'the restore hook writes a restore file for the pane id a herdr-core terminal leaked', file: 'dctr-restore.mjs',
-    clause: 'clause 2h — in herdr-core no restore file is written for the leaked pane id',
+    clause: 'clause 2h — in herdr-core no restore file is written for the leaked pane id', test: "2h: after 2f, in herdr-core with the leaked HERDR_* variables (pane id w2Z:p1) the Open in-repo record injects the facts and no restore file is written for the leaked pane id: the only restore file is 2f's pane-w7_p3.restored",
     from: '  if (herdrPane(process.env)) {\n    try {\n      writeMarker(restoreFile(herdrPane(process.env)),',
     to: '  if (process.env.HERDR_PANE_ID) {\n    try {\n      writeMarker(restoreFile(process.env.HERDR_PANE_ID),' },
   { name: 'the pause notification splits its text into a title and a --body', file: 'dctr-notify.mjs',
@@ -3118,7 +3118,7 @@ const MUTATIONS = [
     clause: "clause 1f — a Codex process under a Claude Code session: PostToolUse stands down", test: "codex 1f: under-claude, CLAUDE_CODE_SESSION_ID set and DCTR_TYPER_SCRIPT a stub, a PostToolUse for u2 on TUI_TURN plus up99: exit 0, nothing on stdout, the record unchanged, no typer log, no latch for u2, no herdr call",
     from: "  if (codexUnderClaude(process.env, host)) stand_down(UNDER_CLAUDE_WHY)\n", to: "" },
   { name: "N1: the restore hook acts for a Codex process under a Claude Code session", file: "dctr-restore.mjs",
-    clause: "clause 1f — a Codex process under a Claude Code session: SessionStart clear stands down",
+    clause: "clause 1f — a Codex process under a Claude Code session: SessionStart clear stands down", test: "codex 1f: the captured Codex SessionStart clear for session u3 with CLAUDE_CODE_SESSION_ID set (a Codex process under a Claude Code session) exits 0 with nothing on stdout, names UNDER_CLAUDE_WHY on stderr, writes no restore file and no session start, and leaves the record unchanged; herdr never called (N1)",
     from: "  if (codexUnderClaude(process.env, hostOf(payload))) stand_down(UNDER_CLAUDE_WHY)\n", to: "" },
   { name: "N1: the seat hook places a pane for a Codex process under a Claude Code session", file: "dctr-seat.mjs",
     clause: "clause 1af — a Codex SubagentStart from a process under a Claude Code session places nothing",
