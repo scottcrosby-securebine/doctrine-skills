@@ -31,7 +31,7 @@
 // test. The tests share fixtures and run in file order: some clause 3 tests read the fixture, and where they say so
 // the shim log, that an earlier clause 2 test left, and others build a fixture of their own.
 
-// A herdr-core terminal running the suite would hand every child its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
+// A herdr-core terminal running the suite would hand every child that inherits this process's environment its HC_TERMINAL_ID, and termHost would read herdr-core where a test means a herdr TUI pane or no host.
 delete process.env.HC_TERMINAL_ID
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -236,7 +236,7 @@ const slow = fixture({ status: 'working', laneRecord: '- State: Open\n- auto-cyc
 handed(slow, { latch: ['S'], warnedAt: H - 60000, handoffAt: H, session: 'S', transcript: clean })
 // Each wake reads the pane working on its first three reads, and on its second read something changes: the pane reports
 // another session, an R16 paused line follows the warning, or the transcript starts a turn. The controls change nothing,
-// and the handed-off control reads working twice more after each line it types.
+// and the handed-off control reads working twice more after its /clear and after its resume line, and not after its nudge.
 const NOW = Date.now()
 const DURING = [
   ['nothing changes', () => [], THREE],
@@ -604,7 +604,8 @@ const chain = (fx, f, tag = '') => {
 const retarget = (fx) => { fs.rmSync(path.join(fx.b, 'f.md')); fs.symlinkSync(`../${path.basename(fx.c)}/f2.md`, path.join(fx.b, 'f.md')) }
 const gitMode = (call, mode) => (fx) => write(path.join(fx.gitBin, 'mode.json'), JSON.stringify({ args: call.split(' '), mode }))
 // Each git call handoffLanded makes, keyed by the arguments that name it, with the arguments a fixture proof runs the
-// shim with to reach that call on the lane's handoff; handoffLanded's own call also carries its -c settings and an absolute path.
+// shim with to reach that call on the lane's handoff; handoffLanded's own calls name the file by its absolute path where
+// they name one, and its status call also carries three -c settings.
 const GITCALLS = {
   'rev-parse --show-toplevel': ['rev-parse', '--show-toplevel'], 'check-ignore -q': ['check-ignore', '-q', 'docs/handoffs/h.md'],
   'ls-files --error-unmatch': ['ls-files', '--error-unmatch', '--', 'docs/handoffs/h.md'], 'log -1 --format=%ct': ['log', '-1', '--format=%ct', '--', 'docs/handoffs/h.md'],
@@ -623,8 +624,9 @@ const lyingMonitor = (fx, f) => {
   fx.monitorProof = [g(fx.lane, 'status', '--porcelain') === '', g(fx.lane, 'hash-object', '--', rel) !== g(fx.lane, 'rev-parse', `HEAD:${rel}`),
     g(fx.lane, 'ls-files', '-f', '--', rel) === `h ${rel}\n`, g(copy, '-c', 'core.fsmonitor=false', 'status', '--porcelain') === ` M ${rel}\n`]
 }
-// The committed handoff ends in a note, the index refreshed under the given repository config, then the note rewritten
-// to text of the same size with the mtime set back to the same value, so only ctime and the sub-second stat fields move.
+// The committed handoff ends in a note, the index refreshed under the given repository config, then, with edit (the
+// default), the note rewritten to text of the same size with the mtime set back to the same value, so only ctime and the
+// sub-second stat fields move; without edit its content stays as committed.
 const sameStat = (fx, config, edit = true) => {
   fs.appendFileSync(fx.handoff, 'note: AAAA\n'); git(fx.lane, 'commit', '-qam', 'note'); fs.utimesSync(fx.handoff, H / 1000, H / 1000)
   for (const [k, v] of config) git(fx.lane, 'config', k, v)
@@ -1144,8 +1146,8 @@ test('clause 2x16: a wake-all whose lock stops naming it during its first pane r
   assert.match(fs.readFileSync(path.join(stolen.run, 'wake-all.lock'), 'utf8'), /taken/)
 })
 
-// WB42: the lock is re-read before every typing call, not only the first: lost after a /clear that took, no resume line
-// or nudge follows. Its twin, the lock kept, types all three.
+// WB42: the lock is re-read before every typing call, not only the first: lost on the typing call `on` names (the
+// /clear by default, or 2x17b's resume line), no later line follows. Its twin, the lock kept, types all three.
 const handedWake = (onType, on = '/clear') => {
   const fx = wakeFx({ a: {} }, { limits: [`${L(1)} a account 2026-11-09T12:00:00Z`] })
   write(fx.record, '- State: Open\n- auto-cycle: warned S-a 20%\n')
