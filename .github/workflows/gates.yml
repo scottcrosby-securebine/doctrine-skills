@@ -237,10 +237,10 @@ jobs:
         # called zero times. Needs only node.
         run: node hooks/dctr-restore.selftest.mjs
 
-      - name: context gauge tamper test
-        # Drives hooks/dctr-gauge.mjs end to end with a tripwire herdr on PATH: one warning per session id, a
-        # seat batch skipped, unknown readings never low, every tier error named, herdr called zero times.
-        run: node hooks/dctr-gauge.selftest.mjs
+      - name: context gauge tests
+        # The context gauge: hooks/dctr-gauge.test.mjs, which spawns nothing, and
+        # hooks/dctr-gauge.integration.test.mjs, which spawns hooks/dctr-gauge.mjs with a tripwire herdr on PATH.
+        run: node --test hooks/dctr-gauge.test.mjs hooks/dctr-gauge.integration.test.mjs
 
       - name: statusline bridge tests
         # node --test over hooks/dctr-bridge.mjs: bridgeFile, readBridge, bridgeRecord and installStatusLine at their own
