@@ -12,10 +12,13 @@
 // process's environment first, so neither the host's own herdr session nor a git hook's GIT_DIR or GIT_INDEX_FILE
 // decides a case; each child gets the ones its case sets, and dctr-lane.mjs and the git() fixture helper get GIT_ENV's.
 // The resolved system temp dir must match /^[A-Za-z0-9._\/-]+$/ (ASCII letters, digits, . _ / -), else the file stops
-// at load before making anything: paths are put in shell and JS quotes unescaped, create refuses whitespace, and under
-// this rule a log read as text holds the same characters as its bytes, so logs are compared as text. A child that does
-// not exit on its own throws, apart from the one call that sets its own timeout. Titles state what their assertions
-// check on their own inputs, and name the facts of those inputs that decide the answer.
+// at load before making anything: paths are put in shell and JS quotes unescaped and create refuses whitespace.
+// lane.log and the herdr log are compared as bytes. A fixture child (git, a shim, sh) that does not exit on its own
+// throws, as does a dctr-lane.mjs call that does not, apart from the one call that sets its own timeout; two spawns
+// stay raw: the socket fixture's node child, whose status its fixture proof judges, and the exit handler's chmod. A
+// read of what the tool made or left (git in a worktree it removed, a missing file) gives a value for an assertion,
+// never a throw. Titles state what their assertions check on their own inputs, and name the facts of those inputs that
+// decide the answer.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -71,7 +74,8 @@ const SHORT_PATH = [cbin, bin, ...SYS_PATH].join(':')
 // 1,024 bytes is refused, as herdr refuses it. HERDR_SHIM_MODE changes one answer per fixture, and HERDR_SHIM_CLOSE
 // makes tab close fail (`fail`) or answer tab_not_found (`gone`); HERDR_SHIM_NOTAB answers tab create with no tab id;
 // HERDR_SHIM_FAILRUN names a line whose pane run types it into the pane and then exits 1; HERDR_SHIM_ONCLOSE, a JSON
-// argv, is run on each tab close before it answers, so a fixture can break the undo's next step. Every call is logged
+// argv, is run on each tab close before it answers, so a fixture can break the undo's next step; where that child does
+// not exit 0 the shim logs oncloseFailed and exits 2, which onCloseRan turns into a thrown fixture fault. Every call is logged
 // with what it answered, a typed line with the pane's session and its restore file's session when it was typed, and
 // whether lane.log and the watched files existed at that moment.
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/usr/bin/env node
@@ -86,7 +90,14 @@ const restoreOf = (id) => JSON.parse(process.env.HERDR_SHIM_RESTORE || '{}')[id]
 const restored = (id) => { try { return JSON.parse(fs.readFileSync(restoreOf(id), 'utf8')).session_id } catch { return null } }
 const clearTo = (id, p) => { const f = restoreOf(id); if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ session_id: 's2', transcript_path: null })) } p.session = 's2' }
 const watch = JSON.parse(process.env.HERDR_SHIM_WATCH || '[]').map((f) => fs.existsSync(f))
-if (args[0] === 'tab' && args[1] === 'close' && process.env.HERDR_SHIM_ONCLOSE) { const [c, ...a] = JSON.parse(process.env.HERDR_SHIM_ONCLOSE); require('child_process').spawnSync(c, a, { stdio: 'ignore' }) }
+if (args[0] === 'tab' && args[1] === 'close' && process.env.HERDR_SHIM_ONCLOSE) {
+  const [c, ...a] = JSON.parse(process.env.HERDR_SHIM_ONCLOSE), oc = require('child_process').spawnSync(c, a, { stdio: 'ignore' })
+  if (oc.status !== 0) { // a fixture fault, logged so the case throws, not a herdr answer
+    fs.appendFileSync(path.join(dir, 'log.jsonl'), JSON.stringify({ args, oncloseFailed: true, failed: true, watch: [] }) + '\\n')
+    process.stderr.write('herdr shim: HERDR_SHIM_ONCLOSE ' + JSON.stringify([c, ...a]) + ' did not exit 0: ' + (oc.error ? oc.error.message : oc.signal || oc.status) + '\\n')
+    process.exit(2)
+  }
+}
 if (args[0] === 'tab' && args[1] === 'create') {
   if (mode === 'tab-fail') { code = 1; err = 'transport down' }
   else { const id = 'p' + (++st.n); st.panes[id] = { typed: 0, busy: 0, session: null, late: 0 }; if (restoreOf(id)) fs.rmSync(restoreOf(id), { force: true }); made = { tab: 't' + st.n, pane: id }; out = JSON.stringify({ result: { ...(process.env.HERDR_SHIM_NOTAB ? {} : { tab: { tab_id: made.tab } }), root_pane: { pane_id: id } } }) }
@@ -135,15 +146,23 @@ exec node -e 'require("fs").appendFileSync(process.argv[1], JSON.stringify({ arg
 fs.chmodSync(path.join(cbin, 'claude'), 0o755)
 
 const GIT_ENV = { GIT_CEILING_DIRECTORIES: tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
+// A cwd the tool removed, or never made, is a result an assertion judges, not a fixture fault: no git runs there.
 const git = (cwd, ...a) => {
+  if (!fs.existsSync(cwd)) return { code: null, out: '', err: `no directory ${cwd}` }
   const r = spawnOk('git', a, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
   return { code: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() }
 }
+/** chmod `p` where it exists; a path the tool did not make is left for an assertion to judge. */
+const chmodIf = (p, mode) => { if (p && fs.lstatSync(p, { throwIfNoEntry: false })) fs.chmodSync(p, mode) }
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const read = (file) => { try { return fs.readFileSync(file, 'utf8') } catch { return null } }
 const sha = (file) => { try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') } catch { return null } }
 const exists = (f) => fs.existsSync(f)
 const append = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, text) }
+/** `file`'s bytes, or null where it cannot be read as a file: logs are compared by these. */
+const bytesOf = (file) => { try { return fs.readFileSync(file) } catch { return null } }
+/** Whether two bytesOf results are both absent or hold the same bytes. */
+const sameBytes = (a, b) => (a === null || b === null ? a === b : a.equals(b))
 const readBuf = (file) => { try { return fs.readFileSync(file) } catch { return Buffer.alloc(0) } }
 
 const handoffText = (record, phase = 'a') => [`phase: \`${phase}\`, state: Open`, ...(record === null ? [] : [`record: \`${record}\``]), 'wrapper: doctrine-code', '', '# First handoff', 'Do the lane.', ''].join('\n')
@@ -235,16 +254,16 @@ const lane = (f, args, { cwd = f.repo, env = {}, unset = [], timeout } = {}) => 
   for (const k of ['DCTR_VIEW_REQUEST_DIR', 'HERDR_PANE_ID', 'CLAUDE_PROJECT_DIR', 'DCTR_CALLER', ...unset]) if (!(k in env) || unset.includes(k)) delete e[k]
   // lane.log's bytes, or null where it cannot be read as a file, before and after the call: a refused or failed call
   // compares them whole, since a line count skips a blank line.
-  const runLog = path.join(e.DCTR_RUN, 'lane.log'), logBefore = read(runLog)
+  const runLog = path.join(e.DCTR_RUN, 'lane.log'), logBefore = bytesOf(runLog)
   const r = spawnSync('node', [LANE, ...args], { cwd, env: e, encoding: 'utf8', maxBuffer: Infinity, timeout })
   // Only a call that set its own timeout may come back killed by it, as { code: null, signal }; anything else throws.
   const timedOut = timeout !== undefined && r.error?.code === 'ETIMEDOUT'
   if (!timedOut && (r.error || r.signal || r.status === null)) throw new Error(`dctr-lane.mjs ${JSON.stringify(args)} did not exit: ${r.error?.message ?? `signal ${r.signal}`}`)
   SAID.push(r.stderr || '')
-  return { code: r.status, signal: r.signal, out: r.stdout || '', err: r.stderr || '', env: e, logBefore, logAfter: read(runLog) }
+  return { code: r.status, signal: r.signal, out: r.stdout || '', err: r.stderr || '', env: e, logBefore, logAfter: bytesOf(runLog) }
 }
 /** Asserts the call left lane.log's bytes as they were before it. */
-const assertLogKept = (r) => assert.equal(r.logAfter, r.logBefore, 'lane.log changed')
+const assertLogKept = (r) => assert.deepStrictEqual(r.logAfter, r.logBefore, 'lane.log changed')
 /** `text`'s lines, a blank one included; only the '' after a final newline is dropped. Null or '' gives none. */
 const rawLines = (text) => { const l = (text || '').split('\n'); if (l.at(-1) === '') l.pop(); return l }
 // A blank or broken herdr log line throws, never reads as no call.
@@ -260,11 +279,13 @@ const commitIn = (dir, file, text, msg) => { write(path.join(dir, file), text); 
 const assertMadeNothing = (f, role, r) => {
   assert.notEqual(r.code, 0)
   assert.equal(r.err.trim().split('\n').length, 1, said(r))
+  assert.match(r.err, /^[^\n]*\n$/)
   assert.ok(r.err.startsWith('dctr-lane: refused, '), said(r))
   assertLogKept(r)
   assert.ok(!exists(f.wt(role)), f.wt(role))
   assert.equal(shimLog(f).length, 0)
   assert.equal(laneLines(f).length, 0)
+  assert.equal(laneLines(f).filter(Boolean).length, 0)
   assert.ok(!branches(f.repo).some((b) => b.startsWith(`${role} `)), JSON.stringify(branches(f.repo)))
 }
 /** A failure message from `f`: what it returns, or that it threw, so a message never replaces the assertion it explains. */
@@ -337,6 +358,7 @@ await test('create on fixture A makes at least one herdr call, lane.log does not
   assert.ok(logA.every((e) => e.watch.length === 0 || e.watch.every(Boolean)), why())
   assert.ok(logA.every((e) => e.laneLog === false), why())
   assert.equal(laneLines(A).length, 1)
+  assert.equal(laneLines(A).filter(Boolean).length, 1)
 })
 const lineA = laneLines(A)[0] || ''
 await test('the create line is `<time> <caller> create <role> <pane> <worktree> <launch line>`, and laneOf reads the pane and worktree back (L2, L3)', () => {
@@ -409,20 +431,22 @@ await test('at create\'s first herdr call the copied handoff, the record and the
 {
   const FLAG = ['--permission-mode', 'bypassPermissions']
   // The words the fragment adds to a command, evaluated by sh as a launch file is, for a mode file holding `text`.
-  const words = (text, name = 'mode') => {
+  const stdoutFor = (text, name = 'mode') => {
     const file = path.join(tmp, `lf-${crypto.randomUUID()}`, name)
     if (text !== null) write(file, text)
-    const r = spawnOk('sh', ['-c', `printf '%s\\n' x${launchFlags(file)}`], { encoding: 'utf8', cwd: tmp })
-    return r.stdout.split('\n').filter(Boolean).slice(1)
+    return spawnOk('sh', ['-c', `printf '%s\\n' x${launchFlags(file)}`], { encoding: 'utf8', cwd: tmp }).stdout
   }
+  const words = (text, name) => stdoutFor(text, name).split('\n').filter(Boolean).slice(1)
   const texts = ['bypassPermissions', 'bypassPermissions\n', 'default\n', 'acceptEdits\n', 'plan\n', '', ' bypassPermissions\n', 'bypassPermissions\nbypassPermissions\n',
     'BypassPermissions\n', 'bypassPermissions; touch injected\n', '$(touch injected)\n', '--permission-mode bypassPermissions\n', null]
   const got = texts.map((t) => words(t))
   const quoted = words('bypassPermissions\n', "it's a mode")
+  const raws = texts.map((t) => stdoutFor(t))
   await test('launchFlags, evaluated by sh: the two words for a mode file reading bypassPermissions with or without its newline, none for default, acceptEdits, plan, an empty, padded, doubled, differently cased or extended text, or no file; a path holding a quote still reads; nothing in the file runs; null gives the empty string', () => {
     const why = () => detail(() => JSON.stringify([got, quoted]))
     assert.equal(JSON.stringify(got), JSON.stringify([FLAG, FLAG, ...Array(11).fill([])]))
     assert.equal(JSON.stringify(quoted), JSON.stringify(FLAG))
+    assert.deepStrictEqual(raws, [...Array(2).fill('x\n--permission-mode\nbypassPermissions\n'), ...Array(11).fill('x\n')])
     assert.ok(!exists(path.join(tmp, 'injected')), why())
     assert.equal(launchFlags(null), '')
     assert.ok(launchFlags('/m').startsWith(' '), why())
@@ -479,7 +503,7 @@ await test('at create\'s first herdr call the copied handoff, the record and the
     assert.equal(JSON.stringify(a3), JSON.stringify(['--model', 'claude-opus-5-5']))
     assert.equal(ru.code, 0)
     assert.equal(JSON.stringify(a4), JSON.stringify(['--model', 'claude-opus-5-5']))
-    assert.ok(!(read(path.join(u.run, 'launch/a.sh')) || '').includes('permission'), why())
+    assert.ok(!(read(path.join(u.run, 'launch/a.sh')) || '').includes('--permission-mode'), why())
   })
   await test('without the command: no mode file exists for pane orch-pm3 under the config dir that does not exist, and the launch line\'s claude shim logs the argv it is handed', () => {
     assert.equal(modeAt(gPane, gCfg), null)
@@ -574,6 +598,7 @@ await test('at create\'s first herdr call the copied handoff, the record and the
     await test(`create ${what} exits 0 with its create line, types /clear and RESUME_LINE once each, and when RESUME_LINE is typed the restore file names s2, the session herdr reports, not the launch session s1 (E15-D252)`, () => {
       assert.equal(r.code, 0)
       assert.equal(laneLines(f).length, 1)
+      assert.equal(laneLines(f).filter(Boolean).length, 1)
       assert.equal(clears(f).length, 1)
       assert.equal(res.length, 1)
       assert.equal(res[0].at?.restore, 's2')
@@ -656,6 +681,7 @@ await test('at create\'s first herdr call the copied handoff, the record and the
   await test('reset appends `<time> <caller> reset <role> <revision>` to lane.log, and laneOf still reads the create line', () => {
     const why = () => detail(() => JSON.stringify(lines))
     assert.equal(lines.length, 2)
+    assert.equal(lines.filter(Boolean).length, 2)
     assert.ok(LANE_LINE.test(lines[1]), why())
     assert.equal(lines[1].split(' ').slice(1).join(' '), `orchestrator reset a ${R.base}`)
     assert.equal(laneOf(lines.join('\n'), 'a')?.worktree, w)
@@ -765,6 +791,7 @@ const arLines = laneLines(AR.f)
 await test('archive and remove each append their own line to lane.log', () => {
   const why = () => detail(() => JSON.stringify(arLines))
   assert.equal(arLines.length, 3)
+  assert.equal(arLines.filter(Boolean).length, 3)
   assert.ok(arLines.slice(1).every((l) => LANE_LINE.test(l)), why())
   assert.ok(arLines[1].endsWith(' orchestrator archive a'), why())
   assert.ok(arLines[2].endsWith(' orchestrator remove a'), why())
@@ -816,17 +843,17 @@ for (const [n, env, unset, why] of [['1a', {}, ['DCTR_ROLE'], 'no DCTR_ROLE'], [
   const refused = [], completed = []
   for (const args of [['reset', 'a', f.base], ['archive', 'a'], ['remove', 'a']]) {
     for (const [env, unset] of [[{ DCTR_ROLE: 'a' }, []], [{}, ['DCTR_ROLE']]]) {
-      const ls = git(f.repo, 'worktree', 'list', '--porcelain').out, lines = laneLines(f).length, calls = shimLog(f).length, logBytes = read(f.laneLog), herdrBytes = read(path.join(f.shim, 'log.jsonl'))
+      const ls = git(f.repo, 'worktree', 'list', '--porcelain').out, lines = laneLines(f).length, calls = shimLog(f).length, logBytes = bytesOf(f.laneLog), herdrBytes = bytesOf(path.join(f.shim, 'log.jsonl'))
       const r = lane(f, args, { env, unset })
-      refused.push({ args: args.join(' '), role: env.DCTR_ROLE ?? 'unset', code: r.code, held: { worktrees: git(f.repo, 'worktree', 'list', '--porcelain').out === ls, laneLog: laneLines(f).length === lines, herdr: shimLog(f).length === calls, laneLogBytes: read(f.laneLog) === logBytes, herdrLogBytes: read(path.join(f.shim, 'log.jsonl')) === herdrBytes } })
+      refused.push({ args: args.join(' '), role: env.DCTR_ROLE ?? 'unset', code: r.code, held: { worktrees: git(f.repo, 'worktree', 'list', '--porcelain').out === ls, laneLog: laneLines(f).length === lines, herdr: shimLog(f).length === calls, laneLogBytes: sameBytes(bytesOf(f.laneLog), logBytes), herdrLogBytes: sameBytes(bytesOf(path.join(f.shim, 'log.jsonl')), herdrBytes) } })
     }
     const r = lane(f, args, { env: { DCTR_CALLER: 'orchestrator' } })
     completed.push({ args: args.join(' '), code: r.code })
   }
   for (const [env, unset] of [[{ DCTR_ROLE: 'a' }, []], [{}, ['DCTR_ROLE']]]) {
-    const ls = git(f.repo, 'worktree', 'list', '--porcelain').out, calls = shimLog(f).length, logBytes = read(f.laneLog), herdrBytes = read(path.join(f.shim, 'log.jsonl'))
+    const ls = git(f.repo, 'worktree', 'list', '--porcelain').out, calls = shimLog(f).length, logBytes = bytesOf(f.laneLog), herdrBytes = bytesOf(path.join(f.shim, 'log.jsonl'))
     const r = create(f, 'b', { env, unset })
-    refused.push({ args: 'create b', role: env.DCTR_ROLE ?? 'unset', code: r.code, held: { worktrees: git(f.repo, 'worktree', 'list', '--porcelain').out === ls, noWorktreeB: !exists(f.wt('b')), laneLog: laneLines(f).length === 4, herdr: shimLog(f).length === calls, laneLogBytes: read(f.laneLog) === logBytes, herdrLogBytes: read(path.join(f.shim, 'log.jsonl')) === herdrBytes } })
+    refused.push({ args: 'create b', role: env.DCTR_ROLE ?? 'unset', code: r.code, held: { worktrees: git(f.repo, 'worktree', 'list', '--porcelain').out === ls, noWorktreeB: !exists(f.wt('b')), laneLog: laneLines(f).length === 4, herdr: shimLog(f).length === calls, laneLogBytes: sameBytes(bytesOf(f.laneLog), logBytes), herdrLogBytes: sameBytes(bytesOf(path.join(f.shim, 'log.jsonl')), herdrBytes) } })
   }
   const t1 = new Date().toISOString()
   await test('reset, archive and remove of lane a and create of lane b each refuse as role a and with no role, exiting non-zero with the worktree list unchanged, lane.log and the herdr log unchanged byte for byte, and no worktree b; the orchestrator\'s create of a and its reset, archive and remove of a each exit 0 (E15-D201)', () => {
@@ -843,6 +870,7 @@ for (const [n, env, unset, why] of [['1a', {}, ['DCTR_ROLE'], 'no DCTR_ROLE'], [
   await test('create, reset, archive and remove for lane a with DCTR_CALLER=orchestrator append exactly four lines in that order, each a UTC time ending Z between a time read before the first call and one read after the last, orchestrator, its subcommand and a; the create line\'s next fields are the pane the shim made and the worktree, and the rest is the launch line (E15-D186, E15-D126)', () => {
     const why = () => detail(() => JSON.stringify({ t0, t1, lines }))
     assert.equal(lines.length, 4)
+    assert.equal(lines.filter(Boolean).length, 4)
     assert.ok(fields.every((m, k) => m && m[1] >= t0 && m[1] <= t1 && m[2] === 'orchestrator' && m[3] === ['create', 'reset', 'archive', 'remove'][k] && m[4].split(' ')[0] === 'a'), why())
     assert.equal(lines[0].split(' ')[4], pane)
     assert.equal(lines[0].split(' ')[5], f.wt('a'))
@@ -889,11 +917,13 @@ for (const [n, rec, why, says] of [['1f', null, 'names no record', 'names no rec
       const why = () => detail(() => `exit ${r.code} ${said(r)}`)
       assert.notEqual(r.code, 0)
       assert.equal(r.err.trim().split('\n').length, 1)
+      assert.match(r.err, /^[^\n]*\n$/)
       assert.ok(r.err.startsWith('dctr-lane: refused, '), why())
       assert.ok(r.err.includes(says), why())
       assert.ok(!exists(path.join(f.repo, '.claude')), why())
       assert.equal(shimLog(f).length, 0)
       assert.equal(laneLines(f).length, 0)
+      assert.equal(laneLines(f).filter(Boolean).length, 0)
     })
   }
   const r = create(f, 'a', { unset: ['HERDR_WORKSPACE_ID'] })
@@ -913,6 +943,7 @@ for (const [n, rec, why, says] of [['1f', null, 'names no record', 'names no rec
     assert.equal(git(f.repo, 'worktree', 'list', '--porcelain').out, lsBefore)
     assert.equal(shimLog(f).length, logBefore)
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
   })
 }
 
@@ -929,6 +960,7 @@ for (const [n, rec, why, says] of [['1f', null, 'names no record', 'names no rec
     assert.equal(git(one.repo, 'worktree', 'list', '--porcelain').out, before)
     assert.equal(shimLog(one).length, 0)
     assert.equal(laneLines(one).length, 0)
+    assert.equal(laneLines(one).filter(Boolean).length, 0)
     assertLogKept(r)
   })
   const comp = fixture({ branch: 'orch', handoffs: { merge: '.doctrine/records/merge.md' } })
@@ -943,6 +975,7 @@ for (const [n, rec, why, says] of [['1f', null, 'names no record', 'names no rec
     assert.equal(git(code, 'worktree', 'list', '--porcelain').out, before2)
     assert.equal(shimLog(comp).length, 0)
     assert.equal(laneLines(comp).length, 0)
+    assert.equal(laneLines(comp).filter(Boolean).length, 0)
   })
 }
 
@@ -956,6 +989,7 @@ const madeTabs = (f) => shimLog(f).filter((e) => e.made).map((e) => e.made.tab)
 const assertUndone = (f, role, r, tabs, cause = '') => {
   assert.equal(r.code, 1)
   assert.equal(r.err.trim().split('\n').length, 1, said(r))
+  assert.match(r.err, /^[^\n]*\n$/)
   assert.ok(new RegExp(`create failed, .*${cause.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}.*; undid what it made`).test(r.err), said(r))
   assert.ok(/create failed, [^;]+; undid/.test(r.err), said(r))
   assert.ok((r.out + r.err).includes(f.wt(role)), said(r))
@@ -964,6 +998,7 @@ const assertUndone = (f, role, r, tabs, cause = '') => {
   assert.ok(!exists(path.join(f.run, 'launch', `${role}.sh`)), 'the launch file is still there')
   assert.equal(JSON.stringify(tabCloses(f)), JSON.stringify(tabs))
   assert.equal(laneLines(f).length, 0)
+  assert.equal(laneLines(f).filter(Boolean).length, 0)
   assertLogKept(r)
 }
 /** The items of the failure line's `made ..., left in place` list, or none. */
@@ -982,17 +1017,19 @@ const assertLeftExactly = (f, role, r, keys) => {
   }
   assert.equal(r.code, 1)
   assert.equal(r.err.trim().split('\n').length, 1, said(r))
+  assert.match(r.err, /^[^\n]*\n$/)
   assert.equal(laneLines(f).length, 0)
+  assert.equal(laneLines(f).filter(Boolean).length, 0)
   assertLogKept(r)
   assert.equal(JSON.stringify(leftNamed(r).sort()), JSON.stringify(keys.map((k) => things[k][0]).sort()))
   for (const [k, [, there]] of Object.entries(things)) assert.equal(there, keys.includes(k), `${k} there: ${there}`)
 }
-const assertOneLine = (r) => { assert.equal(r.code, 1); assert.equal(r.err.trim().split('\n').length, 1, said(r)); assertLogKept(r) }
+const assertOneLine = (r) => { assert.equal(r.code, 1); assert.equal(r.err.trim().split('\n').length, 1, said(r)); assert.match(r.err, /^[^\n]*\n$/); assertLogKept(r) }
 /** Whether `s` holds `a` and, after it, `b`: literal text, so a path in either is matched whatever characters it holds. */
 const inOrder = (s, a, b) => s.includes(a) && s.indexOf(b, s.indexOf(a) + a.length) >= 0
 const FOR_LAUNCH = 'did not read ready for the launch line'
 for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fails every read', FOR_LAUNCH], ['1o', 'get-empty', 0, 'pane get answers nothing', FOR_LAUNCH],
-  ['1p', 'agent-before', 0, 'the new pane already reads an agent session', FOR_LAUNCH], ['1q', 'stuck-after', 1, 'the pane never reads ready after the launch line', 'did not read ready after the launch line'],
+  ['1p', 'agent-before', 0, 'the new pane already reads agent_status idle with agent session old', FOR_LAUNCH], ['1q', 'stuck-after', 1, 'the pane never reads ready after the launch line', 'did not read ready after the launch line'],
   ['1bd', 'session-before', 0, 'the new pane reads agent_status unknown and already holds an agent session', FOR_LAUNCH],
   ['1be', 'idle-before', 0, 'the new pane holds no agent session and reads idle, not unknown', FOR_LAUNCH],
   ['1bw', 'no-restore', 2, 'the pane never writes its restore file or holds a new session after /clear (E15-D252, E15-D266)', 'did not read ready after /clear']]) {
@@ -1022,6 +1059,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
   await test('a create whose tab create fails after the worktree is made appends no line to lane.log (E15-D203)', () => {
     const why = () => detail(() => JSON.stringify(read(f.laneLog)))
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assert.ok(!exists(f.laneLog), why())
   })
   await test('it removes the worktree, which git worktree list no longer lists, and branch a, sending no tab close, in one line naming tab create\'s error (E15-D266)', () => {
@@ -1058,6 +1096,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
     assert.equal(madeTabs(f).length, 1)
     assert.equal(JSON.stringify(tabCloses(f)), JSON.stringify(madeTabs(f)))
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assertLogKept(r)
   })
 }
@@ -1077,6 +1116,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
     assert.ok(exists(path.join(f.run, 'launch', 'a.sh')), why())
     assert.equal(tabCloses(f).length, 1)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assertLeftExactly(f, 'a', r, ['wt', 'branch', 'pane', 'launch'])
   })
   const g = fixture()
@@ -1127,7 +1167,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
     assert.equal(r.code, 1)
     assert.ok(Boolean(pane), why())
     assert.ok([pane, f.wt('a'), script, 'left in place'].every((s) => r.err.includes(s)), why())
-    assert.ok(!r.err.includes('undid'), why())
+    assert.ok(!r.err.includes('; undid what it made'), why())
     assert.equal(resumes, 1)
     assert.equal(tabCloses(f).length, 0)
     assert.ok(exists(f.wt('a')), why())
@@ -1152,7 +1192,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
     assert.equal(r.code, 1)
     assert.ok(Boolean(pane), why())
     assert.ok([pane, f.wt('a'), script, 'left in place'].every((s) => r.err.includes(s)), why())
-    assert.ok(!r.err.includes('undid'), why())
+    assert.ok(!r.err.includes('; undid what it made'), why())
     assert.equal(sends.length, 3)
     assert.equal(sends[2].args[3], RESUME_LINE)
     assert.ok(sends[2].failed, why())
@@ -1161,6 +1201,7 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
     assert.ok(branches(f.repo).some((b) => b.startsWith('a ')), why())
     assert.ok(exists(script), why())
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assert.ok(!exists(f.laneLog), why())
     assertLeftExactly(f, 'a', r, ['wt', 'branch', 'pane', 'launch'])
     assertLogKept(r)
@@ -1182,10 +1223,13 @@ for (const [n, mode, typed, why, cause] of [['1n', 'get-fail', 0, 'pane get fail
 const lockWt = (f, role) => ['git', '-C', f.repo, 'worktree', 'lock', f.wt(role)]
 const lockRef = (f, role) => ['touch', path.join(f.repo, '.git/refs/heads', `${role}.lock`)]
 const roLaunch = (f) => ['chmod', '555', path.join(f.run, 'launch')]
+/** Throws, as a fixture fault, when the shim logged that its HERDR_SHIM_ONCLOSE child failed. */
+const onCloseRan = (f) => { if (shimLog(f).some((e) => e.oncloseFailed)) throw new Error(`the HERDR_SHIM_ONCLOSE injection failed in ${f.shim}`) }
 const undoStops = (role, onclose) => {
   const f = fixture({ branch: role === 'merge' ? 'orch' : 'main', handoffs: { [role]: `.doctrine/records/${role}.md` } })
   const r = lane(f, ['create', role, f.repo, role === 'merge' ? 'main' : f.base, handoffOf(f, role)],
     { env: { HERDR_SHIM_MODE: 'no-restore', HERDR_SHIM_ONCLOSE: JSON.stringify(onclose(f, role)), PATH: SHORT_PATH } })
+  onCloseRan(f)
   return { f, r }
 }
 for (const [n, role, onclose, cause, keys, what] of [
@@ -1199,6 +1243,8 @@ for (const [n, role, onclose, cause, keys, what] of [
     const why = () => detail(() => `exit ${r.code} ${said(r)}; named ${JSON.stringify(leftNamed(r))}`)
     assert.ok(r.err.includes(cause), why())
     assert.equal(tabCloses(f).length, 1)
+    assert.equal(madeTabs(f).length, 1)
+    assert.deepStrictEqual(tabCloses(f), madeTabs(f))
     assertLeftExactly(f, role, r, keys)
   })
   if (exists(path.join(f.run, 'launch'))) fs.chmodSync(path.join(f.run, 'launch'), 0o755)
@@ -1208,10 +1254,10 @@ const resumeFailed = (f) => shimLog(f).some((e) => e.args[1] === 'run' && e.args
 for (const [n, env, keys, what, says, cause] of [
   ['1cf3', { HERDR_SHIM_MODE: 'no-restore', HERDR_SHIM_CLOSE: 'fail' }, ['wt', 'pane', 'launch'], 'the undo\'s tab close fails', 'could not be closed', (f, r) => r.err.includes('could not be closed')],
   ['1cf4', { HERDR_SHIM_MODE: 'no-restore', HERDR_SHIM_NOTAB: '1' }, ['wt', 'pane', 'launch'], 'tab create answered a pane and no tab id', 'no tab id', (f, r) => r.err.includes('no tab id')],
-  ['1cf5', { HERDR_SHIM_FAILRUN: RESUME_LINE }, ['wt', 'pane', 'launch'], 'the send of RESUME_LINE fails, as the herdr log records', 'create failed, herdr: timed out waiting for the reply; ', (f, r) => resumeFailed(f) && r.err.includes('create failed, herdr: timed out waiting for the reply; ') && !r.err.includes('undid')]]) {
+  ['1cf5', { HERDR_SHIM_FAILRUN: RESUME_LINE }, ['wt', 'pane', 'launch'], 'the send of RESUME_LINE fails, as the herdr log records', 'create failed, herdr: timed out waiting for the reply; ', (f, r) => resumeFailed(f) && r.err.includes('create failed, herdr: timed out waiting for the reply; ') && !r.err.includes('; undid what it made')]]) {
   const f = fixture({ branch: 'orch', handoffs: { merge: '.doctrine/records/merge.md' } })
   const r = lane(f, ['create', 'merge', f.repo, 'main', handoffOf(f, 'merge')], { env: { ...env, PATH: SHORT_PATH } })
-  await test(`when ${what}, create merge's one line holds ${JSON.stringify(says)}${n === '1cf5' ? ' and not undid' : ''} and names the worktree, the pane and the launch file as left in place, and no branch`, () => {
+  await test(`when ${what}, create merge's one line holds ${JSON.stringify(says)}${n === '1cf5' ? ' and not "; undid what it made"' : ''} and names the worktree, the pane and the launch file as left in place, and no branch`, () => {
     const why = () => detail(() => `exit ${r.code} ${said(r)}; named ${JSON.stringify(leftNamed(r))}`)
     assert.ok(r.err.includes(says), why())
     assert.ok(cause(f, r), why())
@@ -1235,6 +1281,7 @@ for (const [n, env, what, cause] of [
 {
   const f = fixture()
   const r = create(f, 'a', { env: { HERDR_SHIM_MODE: 'no-restore', HERDR_SHIM_CLOSE: 'gone', HERDR_SHIM_ONCLOSE: JSON.stringify(lockWt(f, 'a')), PATH: SHORT_PATH } })
+  onCloseRan(f)
   const pane = shimLog(f).find((e) => e.made)?.made.pane, script = path.join(f.run, 'launch', 'a.sh')
   const want = [`the worktree ${f.wt('a')}`, 'the branch a', `the launch file ${script}`]
   await test('when the undo\'s tab close answers tab_not_found and the worktree then cannot be removed, create names the worktree, branch a and the launch file as left in place and not the pane', () => {
@@ -1249,6 +1296,7 @@ for (const [n, env, what, cause] of [
     assert.ok(exists(script), why())
     assert.equal(tabCloses(f).length, 1)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
   })
 }
 // Without the command: each injection, run by the shim's tab close, makes the step it targets fail, and the step
@@ -1306,7 +1354,7 @@ const listed = (f, role) => git(f.repo, 'worktree', 'list', '--porcelain').out.i
   await test('a create whose git worktree add exits 1 after making the worktree and branch a exits 1 with one create failed line naming the add, removes the worktree and branch a, calls herdr zero times and writes no lane.log line', () => {
     const why = () => detail(() => `exit ${r.code} ${said(r)}; branches ${JSON.stringify(branches(f.repo))}`)
     assertUndone(f, 'a', r, [], 'git worktree add failed')
-    assert.ok(!r.err.includes('refused'), why())
+    assert.ok(!r.err.includes('dctr-lane: refused, '), why())
     assert.equal(shimLog(f).length, 0)
     assert.ok(!listed(f, 'a'), why())
   })
@@ -1332,6 +1380,7 @@ const listed = (f, role) => git(f.repo, 'worktree', 'list', '--porcelain').out.i
     assert.equal(git(f.repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/main').out, tip)
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
   })
   fs.rmSync(h)
   const again = lane(f, ['create', 'merge', f.repo, 'main', handoffOf(f, 'merge')])
@@ -1369,6 +1418,7 @@ for (const [n, role, keys, what] of [['1ci', 'a', ['wt', 'branch'], 'the worktre
     assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')), why())
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
   })
 }
 {
@@ -1385,6 +1435,7 @@ for (const [n, role, keys, what] of [['1ci', 'a', ['wt', 'branch'], 'the worktre
     assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')), why())
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
   })
   const again = create(f)
   await test('with the directory writable again, the same create succeeds and writes its create line', () => {
@@ -1397,7 +1448,7 @@ for (const [n, role, keys, what] of [['1ci', 'a', ['wt', 'branch'], 'the worktre
 // reads both as absent, so only the read before the add meets them, and create refuses there, making nothing.
 for (const [n, what, block, unblock] of [
   ['1cm', 'its .claude directory has no search permission', (f) => { fs.mkdirSync(path.join(f.repo, '.claude')); fs.chmodSync(path.join(f.repo, '.claude'), 0o000) }, (f) => fs.chmodSync(path.join(f.repo, '.claude'), 0o755)],
-  ['1cn', 'its .claude/worktrees is a regular file', (f) => write(path.join(f.repo, '.claude/worktrees'), 'a file\n'), (f) => fs.rmSync(path.join(f.repo, '.claude/worktrees'))]]) {
+  ['1cn', 'its .claude/worktrees is a regular file', (f) => write(path.join(f.repo, '.claude/worktrees'), 'a file\n'), (f) => fs.rmSync(path.join(f.repo, '.claude/worktrees'), { force: true })]]) {
   const f = fixture()
   block(f)
   const r = create(f)
@@ -1410,6 +1461,7 @@ for (const [n, what, block, unblock] of [
     assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')), why())
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
   })
   const again = create(f)
   await test(`after the refusal where ${what}, with that undone, the same create succeeds and writes its create line`, () => {
@@ -1444,6 +1496,7 @@ const createMerge = (f, env = {}) => lane(f, ['create', 'merge', f.repo, 'main',
     assertMergeKept(m)
     assert.equal(shimLog(m.f).length, 0)
     assert.equal(laneLines(m.f).length, 0)
+    assert.equal(laneLines(m.f).filter(Boolean).length, 0)
   })
   fs.rmSync(h)
   const again = createMerge(m.f)
@@ -1468,6 +1521,7 @@ const createMerge = (f, env = {}) => lane(f, ['create', 'merge', f.repo, 'main',
     assert.equal(JSON.stringify(tabCloses(m.f)), JSON.stringify(madeTabs(m.f)))
     assertMergeKept(m)
     assert.equal(laneLines(m.f).length, 0)
+    assert.equal(laneLines(m.f).filter(Boolean).length, 0)
   })
   const again = createMerge(m.f)
   await test('with /clear taking, create merge in that repo succeeds and the branch merge stays at its commit', () => {
@@ -1503,12 +1557,13 @@ for (const [n, what, setup, env] of [
     assert.ok(Boolean(pane), why())
     assert.equal(resumes, 1)
     assert.ok(!r.err.includes('the branch merge'), why())
-    assert.ok(!r.err.includes('undid'), why())
+    assert.ok(!r.err.includes('; undid what it made'), why())
     assert.equal(JSON.stringify(leftNamed(r).sort()), JSON.stringify(want.sort()))
     assert.ok(exists(m.f.wt('merge')), why())
     assert.ok(exists(script), why())
     assert.equal(tabCloses(m.f).length, 0)
     assert.equal(laneLines(m.f).length, 0)
+    assert.equal(laneLines(m.f).filter(Boolean).length, 0)
     assertMergeKept(m)
   })
 }
@@ -1586,14 +1641,16 @@ for (const [n, what, setup, env] of [
     // the timeout ends a run whose wait ignores ready, which would otherwise poll for the five-minute default
     const r = create(f, 'a', { env: { HERDR_SHIM_MODE: 'no-restore', PATH: SHORT_PATH, DCTR_LANE_TIMES: JSON.stringify(times) }, timeout: 60000 })
     const log = shimLog(f), at = log.findIndex((e) => e.args[1] === 'run' && e.args[3] === '/clear')
-    return { code: r.code, signal: r.signal, gets: log.slice(at + 1).filter((e) => e.args[1] === 'get').length, said: r.err.trim().slice(0, 200) }
+    return { code: r.code, signal: r.signal, clearAt: at, gets: log.slice(at + 1).filter((e) => e.args[1] === 'get').length, said: r.err.trim().slice(0, 200) }
   }
   const a = reads({ poll: 40, ready: 400 }), b = reads({ poll: 150, ready: 600 })
   await test('DCTR_LANE_TIMES sets poll and ready: under HERDR_SHIM_MODE no-restore, whose pane never reads ready after /clear, create reads it 11 times after /clear at poll 40 ready 400 and 5 times at poll 150 ready 600, exiting 1 with stderr holding within 400ms and within 600ms (E15-D266)', () => {
     const why = () => detail(() => JSON.stringify({ a, b }))
+    assert.ok(a.clearAt >= 0, why())
     assert.equal(a.gets, 11)
     assert.equal(a.code, 1)
     assert.ok(a.said.includes('within 400ms'), why())
+    assert.ok(b.clearAt >= 0, why())
     assert.equal(b.gets, 5)
     assert.equal(b.code, 1)
     assert.ok(b.said.includes('within 600ms'), why())
@@ -1644,6 +1701,7 @@ for (const [n, what, setup, env] of [
     assert.equal(read(path.join(w, 'src.txt')), 'source\nuncommitted\n')
     assert.equal(JSON.stringify(branches(f.repo)), JSON.stringify(before))
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
     assertLogKept(r)
   })
   const none = lane(f, ['reset', 'b', f.base])
@@ -1653,13 +1711,16 @@ for (const [n, what, setup, env] of [
     assert.notEqual(arc.code, 0)
     assert.notEqual(rem.code, 0)
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
   })
   const early = lane(f, ['remove', 'a'])
-  await test('remove of a lane never archived, whose src.txt holds the uncommitted edit the refused reset kept, exits non-zero, the worktree kept and lane.log one line', () => {
+  await test('remove of a lane never archived, whose src.txt holds the uncommitted edit the refused reset kept and whose epic\'s line 18 still names its live record, exits non-zero with stderr naming docs/epics/E1.md:18 as still naming the live record of a; the worktree kept and lane.log one line', () => {
     const why = () => detail(() => `exit ${early.code} ${said(early)}`)
     assert.notEqual(early.code, 0)
+    assert.equal(early.err, `dctr-lane: refused, ${path.join(f.repo, 'docs/epics/E1.md')}:18 still names the live record of a, so no archive repointed it\n`)
     assert.ok(exists(w), why())
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
   })
 }
 
@@ -1676,6 +1737,7 @@ for (const [n, file, why] of [['1w', '.doctrine/records/a/gate.out', 'ignored ev
     assert.notEqual(r.code, 0)
     assert.ok(exists(s.w), why())
     assert.equal(laneLines(s.f).length, 2)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 2)
   })
 }
 {
@@ -1706,13 +1768,14 @@ for (const [n, file, why, prep] of [['1y2', '.claude/scratch.txt', 'an ignored f
     assert.notEqual(r.code, 0)
     assert.ok(exists(path.join(s.w, file)), why())
     assert.equal(laneLines(s.f).length, 2)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 2)
   })
 }
 
 // Uncommitted changes to tracked files, made before the archive, which a merge of the kept branch would lack (L1).
 for (const [n, why, change, kept] of [
   ['1y5', 'a modified tracked src.txt', (w) => append(path.join(w, 'src.txt'), 'uncommitted\n'), (w) => read(path.join(w, 'src.txt')) === 'source\nuncommitted\n'],
-  ['1y6', 'a deleted tracked src.txt', (w) => fs.rmSync(path.join(w, 'src.txt')), (w) => !exists(path.join(w, 'src.txt'))],
+  ['1y6', 'a deleted tracked src.txt', (w) => fs.rmSync(path.join(w, 'src.txt'), { force: true }), (w) => !exists(path.join(w, 'src.txt'))],
   ['1y7', 'a src.txt change skip-worktree hides', (w) => { git(w, 'update-index', '--skip-worktree', 'src.txt'); append(path.join(w, 'src.txt'), 'hidden\n') }, (w) => read(path.join(w, 'src.txt')) === 'source\nhidden\n']]) {
   const s = seeded()
   change(s.w)
@@ -1726,6 +1789,7 @@ for (const [n, why, change, kept] of [
     assert.ok(exists(s.w), why())
     assert.ok(kept(s.w), why())
     assert.equal(laneLines(s.f).length, 2)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 2)
   })
 }
 
@@ -1752,7 +1816,7 @@ const BULK = Array.from({ length: 6000 }, (_, i) => `bulk/${'x'.repeat(190)}${St
   const f = fixture()
   write(path.join(f.repo, 'docs/handoffs/norecord.md'), handoffText(null))
   const counts = []
-  const count = (what, run) => { const before = laneLines(f).length; const r = run(); counts.push({ what, code: r.code, before, after: laneLines(f).length }) }
+  const count = (what, run) => { const before = laneLines(f).length, beforeNB = laneLines(f).filter(Boolean).length; const r = run(); counts.push({ what, code: r.code, before, after: laneLines(f).length, beforeNB, afterNB: laneLines(f).filter(Boolean).length }) }
   count('create a, handoff naming no record', () => create(f, 'a', { handoff: path.join(f.repo, 'docs/handoffs/norecord.md') }))
   create(f)
   const w = f.wt('a')
@@ -1768,7 +1832,9 @@ const BULK = Array.from({ length: 6000 }, (_, i) => `bulk/${'x'.repeat(190)}${St
     const why = () => detail(() => JSON.stringify(counts))
     assert.equal(counts.length, 4)
     assert.ok(counts.every((c) => c.code !== 0 && c.after === c.before), why())
+    assert.ok(counts.every((c) => c.afterNB === c.beforeNB), why())
     assert.equal(laneLines(f).length, 2)
+    assert.equal(laneLines(f).filter(Boolean).length, 2)
   })
 }
 
@@ -1777,7 +1843,7 @@ let MISSING
 {
   const s = seeded()
   const epic = read(path.join(s.f.repo, 'docs/epics/E1.md'))
-  fs.rmSync(path.join(s.w, '.doctrine/records/a.md'))
+  fs.rmSync(path.join(s.w, '.doctrine/records/a.md'), { force: true })
   const r = lane(s.f, ['archive', 'a'])
   await test('archive refuses a lane whose record does not exist: nothing copied, the epic unchanged, no lane.log line', () => {
     const why = () => detail(() => `exit ${r.code} ${said(r)}`)
@@ -1786,11 +1852,12 @@ let MISSING
     assert.notEqual(epic, null)
     assert.equal(read(path.join(s.f.repo, 'docs/epics/E1.md')), epic)
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(r)
   })
   const t = seeded()
   lane(t.f, ['archive', 'a'])
-  fs.rmSync(path.join(t.w, '.doctrine/records/a.md'))
+  fs.rmSync(path.join(t.w, '.doctrine/records/a.md'), { force: true })
   const kick = kickoffHandoff(read(path.join(t.w, 'SESSION_MEMORY.md')))
   MISSING = { kick, handoff: (kick && read(path.join(t.w, kick))) || '', inWorktree: exists(path.join(t.w, '.doctrine/records/a.md')), archived: exists(path.join(t.lanes, '.doctrine/records/a.md')) }
   const rr = lane(t.f, ['remove', 'a'])
@@ -1799,6 +1866,7 @@ let MISSING
     assert.notEqual(rr.code, 0)
     assert.ok(exists(t.w), why())
     assert.equal(laneLines(t.f).length, 2)
+    assert.equal(laneLines(t.f).filter(Boolean).length, 2)
   })
 }
 
@@ -1811,10 +1879,12 @@ let MISSING
     const why = () => detail(() => `exit ${r.code} ${said(r)}; branches ${JSON.stringify(branches(f.repo))}`)
     assert.notEqual(r.code, 0)
     assert.equal(r.err.trim().split('\n').length, 1)
+    assert.match(r.err, /^[^\n]*\n$/)
     assert.ok(/^dctr-lane: refused, .* already exists$/.test(r.err.trim()), why())
     assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')), why())
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assert.ok(!exists(path.join(f.wt('a'), '.git')), why())
     assertLogKept(r)
   })
@@ -1866,6 +1936,7 @@ const RUN2 = fixture({ runName: 'run2' })
     assert.equal(read(path.join(RUN2.repo, 'docs/epics/E1.md')), epic)
     assert.ok(exists(RUN2.wt('a')), why())
     assert.equal(laneLines(RUN2).length, 1)
+    assert.equal(laneLines(RUN2).filter(Boolean).length, 1)
     assertLogKept(ra)
     assertLogKept(rr)
   })
@@ -1899,6 +1970,7 @@ for (const [role, file, why] of [['a', 'notes.txt', 'an untracked file'], ['b', 
     assert.equal(read(path.join(w, file)), 'the lane\'s own bytes\n')
     assert.equal(JSON.stringify(branches(CLOB.repo)), JSON.stringify(before.branches))
     assert.equal(laneLines(CLOB).length, before.lines)
+    assert.equal(laneLines(CLOB).filter(Boolean).length, before.lines)
     assertLogKept(r)
   })
 }
@@ -1918,6 +1990,7 @@ for (const [role, flag, why] of [['e', '--skip-worktree', 'skip-worktree'], ['g'
     assert.equal(read(path.join(w, 'src.txt')), 'the lane\'s own bytes\n')
     assert.equal(JSON.stringify(branches(CLOB.repo)), JSON.stringify(before.branches))
     assert.equal(laneLines(CLOB).length, before.lines)
+    assert.equal(laneLines(CLOB).filter(Boolean).length, before.lines)
     assertLogKept(r)
   })
 }
@@ -1954,6 +2027,7 @@ const hlinkSrc = path.join(HLINK.root, 'src-handoffs/a.md'); write(hlinkSrc, han
     assert.equal(fs.readdirSync(outsideH).length, 0)
     assert.equal(shimLog(HLINK).length, 0)
     assert.equal(laneLines(HLINK).length, 0)
+    assert.equal(laneLines(HLINK).filter(Boolean).length, 0)
     assertLogKept(r)
   })
 }
@@ -1986,6 +2060,7 @@ write(handoffOf(LINKED), handoffText('evil/a.md'))
     assert.equal(fs.readdirSync(outside).length, 0)
     assert.equal(shimLog(LINKED).length, 0)
     assert.equal(laneLines(LINKED).length, 0)
+    assert.equal(laneLines(LINKED).filter(Boolean).length, 0)
     assert.ok((r.out + r.err).includes(LINKED.wt('a')), why())
     assertLogKept(r)
   })
@@ -2006,6 +2081,7 @@ const mlinkBase = head(MLINK.repo)
     assert.ok(!exists(path.join(MLINK.wt('a'), 'docs/handoffs/a.md')), why())
     assert.equal(shimLog(MLINK).length, 0)
     assert.equal(laneLines(MLINK).length, 0)
+    assert.equal(laneLines(MLINK).filter(Boolean).length, 0)
     assertLogKept(r)
   })
 }
@@ -2033,6 +2109,7 @@ const mlinkBase = head(MLINK.repo)
     assert.equal(head(w), c)
     assert.equal(JSON.stringify(branches(f.repo)), JSON.stringify(before))
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
     assertLogKept(r)
   })
   git(f.repo, 'branch', `a-was-${c.slice(0, 12)}`, f.base)
@@ -2043,6 +2120,7 @@ const mlinkBase = head(MLINK.repo)
     assert.equal(head(w), c)
     assert.equal(JSON.stringify(branches(f.repo)), JSON.stringify(held))
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
     assertLogKept(r2)
   })
 }
@@ -2060,6 +2138,7 @@ for (const [n, gone, why] of [['1ao', 'docs/epics/E1.md', 'the epic'], ['1ap', '
     assert.notEqual(rr.code, 0)
     assert.ok(exists(s.w), why())
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
   })
 }
 {
@@ -2108,7 +2187,7 @@ function matrixLane() {
   s.outBefore = treeOf(s.out)
   return s
 }
-const hide = (flag, del) => (s) => { git(s.w, 'update-index', flag, 'src.txt'); if (del) fs.rmSync(path.join(s.w, 'src.txt')); else append(path.join(s.w, 'src.txt'), 'hidden\n') }
+const hide = (flag, del) => (s) => { git(s.w, 'update-index', flag, 'src.txt'); if (del) fs.rmSync(path.join(s.w, 'src.txt'), { force: true }); else append(path.join(s.w, 'src.txt'), 'hidden\n') }
 const KINDS = [
   { k: 'regular file committed on the lane branch', file: 'reg.txt', prep: (s) => commitIn(s.w, 'reg.txt', 'regular\n', 'reg') },
   { k: 'symlink to a file inside', file: 'lnk-in', prep: (s) => fs.symlinkSync('src.txt', path.join(s.w, 'lnk-in')) },
@@ -2131,7 +2210,7 @@ for (const [i, K] of KINDS.entries()) {
   K.prep(s)
   const before = kindOf(path.join(s.w, K.file))
   const ra = lane(s.f, ['archive', 'a']), rr = lane(s.f, ['remove', 'a'])
-  await test(`archive then remove of a lane holding a ${K.k}: ${K.refused ? 'remove refuses, the worktree kept and the file\'s sha256 or link target unchanged' : 'both exit 0 and the archive holds it as the worktree did, link as link'}; nothing written outside (LC1, LC2)`, () => {
+  await test(`archive then remove of a lane holding a ${K.k}: ${K.refused ? `remove refuses, the worktree kept and ${before === 'absent' ? 'the file still absent' : 'the file\'s sha256 or link target unchanged'}` : 'both exit 0 and the archive holds it as the worktree did, link as link'}; nothing written outside (LC1, LC2)`, () => {
     const why = () => detail(() => `archive ${ra.code} ${said(ra)}; remove ${rr.code} ${said(rr)}; before ${before}; archived ${kindOf(path.join(s.lanes, K.file))}; outside ${JSON.stringify(treeOf(s.out))}`)
     if (K.refused) {
       assert.notEqual(rr.code, 0)
@@ -2164,7 +2243,7 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
   const s = matrixLane()
   fs.symlinkSync('src.txt', path.join(s.w, 'moved-lnk'))
   const ra = lane(s.f, ['archive', 'a'])
-  fs.rmSync(path.join(s.w, 'moved-lnk')); fs.symlinkSync('SESSION_MEMORY.md', path.join(s.w, 'moved-lnk'))
+  fs.rmSync(path.join(s.w, 'moved-lnk'), { force: true }); fs.symlinkSync('SESSION_MEMORY.md', path.join(s.w, 'moved-lnk'))
   const rr = lane(s.f, ['remove', 'a'])
   await test('remove refuses a lane whose link was pointed elsewhere after its archive, the worktree and the new link kept (LC2)', () => {
     const why = () => detail(() => `archive ${ra.code}; remove ${rr.code} ${said(rr)}`)
@@ -2194,7 +2273,7 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
     assert.equal(ra.code, 0)
     assert.equal(hex(path.join(s.lanes, 'raw-lnk')), '74ff')
   })
-  fs.rmSync(p); fs.symlinkSync(T2, p)
+  fs.rmSync(p, { force: true }); fs.symlinkSync(T2, p)
   const rr = lane(s.f, ['remove', 'a'])
   await test('remove refuses a lane whose non-UTF-8 link was retargeted from 74 ff to 74 fe after its archive, the worktree and the new link kept (LC13)', () => {
     const why = () => detail(() => `remove ${rr.code} ${said(rr)}; link ${hex(p)}`)
@@ -2228,6 +2307,7 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
     assert.notEqual(epic, null)
     assert.equal(read(path.join(s.f.repo, 'docs/epics/E1.md')), epic)
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(ra)
   })
 }
@@ -2246,6 +2326,7 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
     assert.ok(/neither a file nor a link/.test(ra.err), why())
     assert.ok(!exists(s.lanes), why())
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(ra)
   })
 }
@@ -2255,8 +2336,8 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
   fs.symlinkSync(s.out, path.join(s.w, 'ld'))
   fs.symlinkSync(path.join(s.out, 'outside.txt'), path.join(s.w, 'lf'))
   const r1 = lane(s.f, ['archive', 'a'])
-  fs.rmSync(path.join(s.w, 'ld')); write(path.join(s.w, 'ld/x.txt'), 'x\n')
-  fs.rmSync(path.join(s.w, 'lf')); write(path.join(s.w, 'lf'), 'now a file\n')
+  fs.rmSync(path.join(s.w, 'ld'), { force: true }); write(path.join(s.w, 'ld/x.txt'), 'x\n')
+  fs.rmSync(path.join(s.w, 'lf'), { force: true }); write(path.join(s.w, 'lf'), 'now a file\n')
   const r2 = lane(s.f, ['archive', 'a']), rr = lane(s.f, ['remove', 'a'])
   await test('a second archive, after one link the first archived became a directory and another a file, writes nothing through either archived link, and remove then exits 0 with both archived (LC2)', () => {
     const why = () => detail(() => `archive ${r1.code} ${said(r1)}; archive ${r2.code} ${said(r2)}; remove ${rr.code} ${said(rr)}; outside ${JSON.stringify(treeOf(s.out))}`)
@@ -2273,20 +2354,22 @@ for (const [i, [k, file]] of [['an untracked link', 'late-lnk'], ['an ignored li
 // A tracked file whose mode or type changes under skip-worktree or assume-unchanged, bytes kept: git status hides it
 // and a byte compare sees nothing, so only the index entry's mode tells the change apart.
 const MODES = [
-  { k: 'skip-worktree file made executable', prep: (s) => { git(s.w, 'update-index', '--skip-worktree', 'src.txt'); fs.chmodSync(path.join(s.w, 'src.txt'), 0o755) } },
-  { k: 'assume-unchanged file made executable', prep: (s) => { git(s.w, 'update-index', '--assume-unchanged', 'src.txt'); fs.chmodSync(path.join(s.w, 'src.txt'), 0o755) } },
+  { k: 'skip-worktree file made executable', prep: (s) => { git(s.w, 'update-index', '--skip-worktree', 'src.txt'); chmodIf(path.join(s.w, 'src.txt'), 0o755) } },
+  { k: 'assume-unchanged file made executable', prep: (s) => { git(s.w, 'update-index', '--assume-unchanged', 'src.txt'); chmodIf(path.join(s.w, 'src.txt'), 0o755) } },
   { k: 'skip-worktree file made a link to the same bytes', prep: (s) => {
-    git(s.w, 'update-index', '--skip-worktree', 'src.txt'); const t = path.join(s.f.root, 'same.txt'); fs.copyFileSync(path.join(s.w, 'src.txt'), t)
-    fs.rmSync(path.join(s.w, 'src.txt')); fs.symlinkSync(t, path.join(s.w, 'src.txt')) } },
+    git(s.w, 'update-index', '--skip-worktree', 'src.txt'); const t = path.join(s.f.root, 'same.txt'); write(t, read(path.join(s.w, 'src.txt')) ?? '')
+    fs.rmSync(path.join(s.w, 'src.txt'), { force: true }); fs.symlinkSync(t, path.join(s.w, 'src.txt')) } },
 ]
 await test('the mode-change table holds three kinds', () => assert.equal(MODES.length, 3))
+/** `p`'s permission bits, or null where it is absent. */
+const permOf = (p) => { const st = fs.lstatSync(p, { throwIfNoEntry: false }); return st ? st.mode & 0o777 : null }
 const modeOf = (p) => { const st = fs.lstatSync(p, { throwIfNoEntry: false }); return !st ? 'absent' : st.isSymbolicLink() ? 'link' : (st.mode & 0o111) ? 'exec' : 'plain' }
 for (const [i, K] of MODES.entries()) {
   const s = matrixLane()
   const ra = lane(s.f, ['archive', 'a'])
   K.prep(s)
-  const before = modeOf(path.join(s.w, 'src.txt')), beforeKind = kindOf(path.join(s.w, 'src.txt')), rr = lane(s.f, ['remove', 'a'])
-  await test(`after an archive, remove of a lane holding a ${K.k} refuses: the worktree kept, src.txt's mode, and its sha256 or link target, unchanged (LC9)`, () => {
+  const before = modeOf(path.join(s.w, 'src.txt')), beforeKind = kindOf(path.join(s.w, 'src.txt')), beforePerm = permOf(path.join(s.w, 'src.txt')), rr = lane(s.f, ['remove', 'a'])
+  await test(`after an archive, remove of a lane holding a ${K.k} refuses: the worktree kept, src.txt's kind, permission bits, and sha256 or link target unchanged (LC9)`, () => {
     const why = () => detail(() => `archive ${ra.code}; remove ${rr.code} ${said(rr)}; before ${before}; after ${modeOf(path.join(s.w, 'src.txt'))}`)
     assert.equal(ra.code, 0)
     assert.notEqual(rr.code, 0)
@@ -2294,18 +2377,20 @@ for (const [i, K] of MODES.entries()) {
     assert.ok(exists(s.w), why())
     assert.equal(modeOf(path.join(s.w, 'src.txt')), before)
     assert.equal(kindOf(path.join(s.w, 'src.txt')), beforeKind)
+    assert.equal(permOf(path.join(s.w, 'src.txt')), beforePerm)
   })
   const s2 = matrixLane()
   const t = commitIn(s2.f.repo, 'at-t.txt', 't\n', 't')
   K.prep(s2)
-  const old = head(s2.w), before2 = modeOf(path.join(s2.w, 'src.txt')), beforeKind2 = kindOf(path.join(s2.w, 'src.txt')), r = lane(s2.f, ['reset', 'a', t])
-  await test(`reset of a lane holding a ${K.k} refuses: HEAD unmoved, src.txt's mode, and its sha256 or link target, unchanged (LC9)`, () => {
+  const old = head(s2.w), before2 = modeOf(path.join(s2.w, 'src.txt')), beforeKind2 = kindOf(path.join(s2.w, 'src.txt')), beforePerm2 = permOf(path.join(s2.w, 'src.txt')), r = lane(s2.f, ['reset', 'a', t])
+  await test(`reset of a lane holding a ${K.k} refuses: HEAD unmoved, src.txt's kind, permission bits, and sha256 or link target unchanged (LC9)`, () => {
     const why = () => detail(() => `reset ${r.code} ${said(r)}; before ${before2}; after ${modeOf(path.join(s2.w, 'src.txt'))}`)
     assert.notEqual(r.code, 0)
     assert.ok(/dctr-lane: refused/.test(r.err), why())
     assert.equal(head(s2.w), old)
     assert.equal(modeOf(path.join(s2.w, 'src.txt')), before2)
     assert.equal(kindOf(path.join(s2.w, 'src.txt')), beforeKind2)
+    assert.equal(permOf(path.join(s2.w, 'src.txt')), beforePerm2)
   })
 }
 
@@ -2344,7 +2429,7 @@ for (const [i, K] of UNTOUCHED.entries()) {
 // and still a link: git status hides it and the mode compare passes, so only the target tells the change apart.
 const RETARGETED = UNTOUCHED.filter((K) => K.mode === '120000')
 await test('the retargeted-link table holds the two 120000 twins', () => assert.equal(RETARGETED.length, 2))
-const retarget = (s, K) => { const p = path.join(s.w, K.file); fs.rmSync(p); fs.symlinkSync('other.txt', p) }
+const retarget = (s, K) => { const p = path.join(s.w, K.file); fs.rmSync(p, { force: true }); fs.symlinkSync('other.txt', p) }
 const targetOf = (p) => { try { return fs.readlinkSync(p) } catch { return null } }
 for (const [i, K] of RETARGETED.entries()) {
   const s = matrixLane()
@@ -2383,7 +2468,7 @@ for (const [i, K] of KINDS.entries()) {
   const old = head(s.w), before = kindOf(path.join(s.w, K.file))
   const r = lane(s.f, ['reset', 'a', t])
   const side = `a-was-${old.slice(0, 12)}`
-  await test(`reset of a lane holding a ${K.k}: ${K.refused ? 'refuses, HEAD unmoved and the file\'s sha256 or link target unchanged' : 'moves to t and the file is kept, a committed one on the side branch'}; nothing written outside (LC1, LC2)`, () => {
+  await test(`reset of a lane holding a ${K.k}: ${K.refused ? `refuses, HEAD unmoved and ${before === 'absent' ? 'the file still absent' : 'the file\'s sha256 or link target unchanged'}` : 'moves to t and the file is kept, a committed one on the side branch'}; nothing written outside (LC1, LC2)`, () => {
     const why = () => detail(() => `reset ${r.code} ${said(r)}; before ${before}; after ${kindOf(path.join(s.w, K.file))}`)
     if (K.refused) {
       assert.notEqual(r.code, 0)
@@ -2420,6 +2505,7 @@ let MEMLINK
     assert.equal(head(s.w), old)
     assert.equal(read(path.join(s.w, 'SESSION_MEMORY.md')), mem)
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(r)
   })
 }
@@ -2430,7 +2516,7 @@ const namedSaved = (r) => /the memory file's bytes are in (.+)$/m.exec(r.err)?.[
 {
   const s = matrixLane()
   const t = commitIn(s.f.repo, 'at-t.txt', 't\n', 't')
-  write(savedOf(s.w), 'an earlier reset\'s bytes\n')
+  { const sv = savedOf(s.w); if (sv) write(sv, 'an earlier reset\'s bytes\n') }
   const old = head(s.w)
   const r = lane(s.f, ['reset', 'a', t])
   await test('reset refuses while the memory bytes an earlier reset saved are still in the worktree\'s git dir, its whole stderr naming that file as holding them: that file unchanged, HEAD unmoved', () => {
@@ -2471,7 +2557,7 @@ for (const fault of [false, true]) {
   })
   // the session goes on from its own bytes, edited since, so the saved file is then the only copy of them; the
   // handoff the lane committed, which t does not track, is put back so the kickoff still reaches the record
-  fs.chmodSync(path.join(s.w, 'SESSION_MEMORY.md'), 0o644)
+  chmodIf(path.join(s.w, 'SESSION_MEMORY.md'), 0o644)
   write(path.join(s.w, 'docs/handoffs/a.md'), git(s.w, 'show', `${old}:docs/handoffs/a.md`).out + '\n')
   fs.writeFileSync(path.join(s.w, 'SESSION_MEMORY.md'), Buffer.concat([mem, Buffer.from('\nedited after the failed reset\n')]))
   const ra = lane(s.f, ['archive', 'a']), rr = lane(s.f, ['remove', 'a'])
@@ -2517,7 +2603,7 @@ for (const [i, [k, inject]] of [
   ['a copy fails', (s) => { fs.mkdirSync(path.join(s.lanes, '.doctrine/records'), { recursive: true }); fs.chmodSync(path.join(s.lanes, '.doctrine/records'), 0o555) }],
   ['a link copy fails', (s) => { fs.mkdirSync(path.join(s.w, 'ld2')); fs.symlinkSync('../src.txt', path.join(s.w, 'ld2/lnk')); fs.mkdirSync(path.join(s.lanes, 'ld2'), { recursive: true }); fs.chmodSync(path.join(s.lanes, 'ld2'), 0o555) }],
   ['the epic write fails', (s) => fs.chmodSync(path.join(s.f.repo, 'docs/epics/E1.md'), 0o444)],
-  ['the lane.log append fails', (s) => fs.chmodSync(s.f.laneLog, 0o444)],
+  ['the lane.log append fails', (s) => chmodIf(s.f.laneLog, 0o444)],
 ].entries()) {
   const s = matrixLane()
   inject(s)
@@ -2538,8 +2624,8 @@ for (const [i, [k, env, prep]] of [
   ['the move', { DCTR_GIT_FAULT: ' reset --quiet --hard ' }],
   ['the memory file restore', null, (s) => ({ DCTR_GIT_LOCK_AFTER_RESET: path.join(s.w, 'SESSION_MEMORY.md') })],
   ['setting skip-worktree again', { DCTR_GIT_FAULT: ' update-index --skip-worktree ' }],
-  ['the lane.log append', {}, (s) => { fs.chmodSync(s.f.laneLog, 0o444); return {} }],
-  ['saving the memory bytes', {}, (s) => { fs.chmodSync(path.dirname(savedOf(s.w)), 0o555); return {} }],
+  ['the lane.log append', {}, (s) => { chmodIf(s.f.laneLog, 0o444); return {} }],
+  ['saving the memory bytes', {}, (s) => { const sv = savedOf(s.w); if (sv) chmodIf(path.dirname(sv), 0o555); return {} }],
 ].entries()) {
   const s = matrixLane()
   const t = commitIn(s.f.repo, 'at-t.txt', 't\n', 't')
@@ -2547,7 +2633,7 @@ for (const [i, [k, env, prep]] of [
   const old = head(s.w), mem = readBuf(path.join(s.w, 'SESSION_MEMORY.md'))
   const extra = prep ? prep(s) : {}
   const r = lane(s.f, ['reset', 'a', t], { env: { PATH: GPATH, ...env, ...extra } })
-  fs.chmodSync(path.dirname(savedOf(s.w)), 0o755)
+  { const sv = savedOf(s.w); if (sv) chmodIf(path.dirname(sv), 0o755) }
   const memNow = readBuf(path.join(s.w, 'SESSION_MEMORY.md')), named = namedSaved(r), saved = named ? readBuf(named) : Buffer.alloc(0)
   const kept = memNow.equals(mem) || saved.equals(mem)
   const reachable = head(s.w) === old || git(s.w, 'rev-parse', `a-was-${old.slice(0, 12)}`).out === old
@@ -2577,6 +2663,7 @@ for (const [i, [k, env, prep]] of [
     assert.notEqual(epic, null)
     assert.equal(read(path.join(s.f.repo, 'docs/epics/E1.md')), epic)
     assert.equal(laneLines({ laneLog: path.join(outRun, 'lane.log') }).length, lines)
+    assert.equal(laneLines({ laneLog: path.join(outRun, 'lane.log') }).filter(Boolean).length, lines)
     assertLogKept(ra)
   })
 }
@@ -2637,7 +2724,7 @@ for (const [i, [k, env, prep]] of [
   })
   const p = path.join(WASREV.s.f.root, 'p7')
   git(WASREV.s.f.repo, 'worktree', 'add', '-q', '--detach', p, WASREV.old)
-  write(path.join(p, 'SESSION_MEMORY.md.was'), 'saved\n'); write(savedOf(p), 'saved\n')
+  write(path.join(p, 'SESSION_MEMORY.md.was'), 'saved\n'); { const svp = savedOf(p); if (svp) write(svp, 'saved\n') }
   const mv = git(p, 'reset', '-q', '--hard', WASREV.t)
   await test('the .was revision tracks SESSION_MEMORY.md.was with bytes other than the memory file\'s, the old HEAD does not, and a plain reset --hard onto it overwrites an untracked SESSION_MEMORY.md.was while a file at the worktree\'s --git-path is untouched', () => {
     const why = () => detail(() => JSON.stringify({ mv, was: read(path.join(p, 'SESSION_MEMORY.md.was')) }))
@@ -2656,7 +2743,7 @@ for (const [i, [k, env, prep]] of [
     const s = matrixLane()
     K.prep(s)
     const st = git(s.w, 'status', '--porcelain', '--untracked-files=no').out, idx = git(s.w, 'ls-files', '-s', 'src.txt').out
-    const bytes = crypto.createHash('sha256').update(fs.readFileSync(path.join(s.w, 'src.txt'))).digest('hex') === crypto.createHash('sha256').update(git(s.w, 'cat-file', 'blob', ':src.txt').out + '\n').digest('hex')
+    const cur = bytesOf(path.join(s.w, 'src.txt')), bytes = cur !== null && crypto.createHash('sha256').update(cur).digest('hex') === crypto.createHash('sha256').update(git(s.w, 'cat-file', 'blob', ':src.txt').out + '\n').digest('hex')
     await test(`on the ${K.k} fixture, src.txt reads as an executable file or a link, with the index's bytes, the index entry is 100644, and the status test prints nothing`, () => {
       const why = () => detail(() => JSON.stringify({ st, idx, bytes }))
       assert.ok(['exec', 'link'].includes(modeOf(path.join(s.w, 'src.txt'))), why())
@@ -2672,7 +2759,7 @@ for (const [i, [k, env, prep]] of [
     twin(s, K)
     const p = path.join(s.w, K.file), [tag, mode, blob] = git(s.w, 'ls-files', '-v', '-s', K.file).out.split(/\s+/)
     // A link is read back against the index blob's own content, not hashed the way the command hashes it.
-    const link = K.mode === '120000', now = link ? fs.readlinkSync(p) : git(s.w, 'hash-object', '--', K.file).out
+    const link = K.mode === '120000', now = link ? targetOf(p) : git(s.w, 'hash-object', '--', K.file).out
     const want = link ? git(s.w, 'cat-file', '-p', blob).out : blob
     const st = git(s.w, 'status', '--porcelain', '--untracked-files=no').out
     await test(`on the ${K.k} twin, the index entry is tagged ${K.flag === '--skip-worktree' ? 'S' : 'h'} with mode ${K.mode} and ${link ? 'the target the index blob holds' : 'the blob git computes from the worktree'}, and the status test prints nothing`, () => {
@@ -2692,7 +2779,7 @@ for (const [i, [k, env, prep]] of [
     twin(s, K)
     retarget(s, K)
     const p = path.join(s.w, K.file), [tag, mode, blob] = git(s.w, 'ls-files', '-v', '-s', K.file).out.split(/\s+/)
-    const now = fs.readlinkSync(p), was = git(s.w, 'cat-file', '-p', blob).out, st = git(s.w, 'status', '--porcelain', '--untracked-files=no').out
+    const now = targetOf(p), was = git(s.w, 'cat-file', '-p', blob).out, st = git(s.w, 'status', '--porcelain', '--untracked-files=no').out
     await test(`on the retargeted ${K.flag.slice(2)} link fixture, the index entry is tagged ${K.flag === '--skip-worktree' ? 'S' : 'h'} with mode 120000, the worktree link reads other.txt while the index blob holds src.txt, and the status test prints nothing`, () => {
       assert.equal(tag, (K.flag === '--skip-worktree' ? 'S' : 'h'))
       assert.equal(mode, '120000')
@@ -2830,6 +2917,7 @@ for (const [n, { s, file }] of Object.entries(TWINS)) {
   })
   await test('the base-tracks fixture\'s base tracks docs/handoffs/a.md, byte for byte the handoff create is given', () => {
     assert.equal(git(TRACKS.repo, 'show', `${tracksBase}:docs/handoffs/a.md`).out + '\n', read(handoffOf(TRACKS)))
+    assert.ok(spawnOk('git', ['show', `${tracksBase}:docs/handoffs/a.md`], { cwd: TRACKS.repo, env: { ...process.env, ...GIT_ENV } }).stdout.equals(fs.readFileSync(handoffOf(TRACKS))))
   })
   await test('the spaced fixture\'s worktree path holds whitespace', () => {
     const why = () => detail(() => SPACED.wt('a'))
@@ -2898,6 +2986,7 @@ for (const [n, { s, file }] of Object.entries(TWINS)) {
     assert.ok(!exists(goneMem), why())
     assert.equal(shimLog(DLINK).length, 0)
     assert.equal(laneLines(DLINK).length, 0)
+    assert.equal(laneLines(DLINK).filter(Boolean).length, 0)
     assertLogKept(r)
   })
   const ls = git(DLINK.repo, 'ls-tree', dlinkBase, 'SESSION_MEMORY.md').out
@@ -3045,6 +3134,7 @@ for (const name of ['a b.md', 'a|b.md']) {
     assert.ok(!exists(f.wt('a')), why())
     assert.equal(shimLog(f).length, 0)
     assert.equal(laneLines(f).length, 0)
+    assert.equal(laneLines(f).filter(Boolean).length, 0)
     assert.equal(git(f.repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/a').out, tipA)
     assertLogKept(rb)
   })
@@ -3059,6 +3149,7 @@ for (const name of ['a b.md', 'a|b.md']) {
     assert.ok(/leads to no record inside it/.test(ra.err), why())
     assert.ok(!exists(s.lanes), why())
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(ra)
   })
   const t = seeded()
@@ -3069,6 +3160,7 @@ for (const name of ['a b.md', 'a|b.md']) {
     assert.notEqual(rr.code, 0)
     assert.ok(/the worktree .* of a does not exist/.test(rr.err), why())
     assert.equal(laneLines(t.f).length, 1)
+    assert.equal(laneLines(t.f).filter(Boolean).length, 1)
     assertLogKept(rr)
   })
 }
@@ -3079,7 +3171,7 @@ for (const name of ['a b.md', 'a|b.md']) {
 // other never. A filesystem that refuses such a name (APFS: EILSEQ) cannot hold the fixture, and its cases skip.
 const BADNAME = Buffer.from([0x74, 0xff]), REPLACED = 't�', CAFE = 'café.txt'
 const roundTrips = (b) => Buffer.from(b.toString()).equals(b)
-const hasBytes = (dir, bytes) => fs.readdirSync(dir, { encoding: 'buffer' }).some((n) => n.equals(bytes))
+const hasBytes = (dir, bytes) => fs.existsSync(dir) && fs.readdirSync(dir, { encoding: 'buffer' }).some((n) => n.equals(bytes))
 const badPath = (w) => Buffer.concat([Buffer.from(w + '/'), BADNAME])
 /** Writes t\xff into `w`: null, or EILSEQ where the filesystem refuses the name. */
 const writeBad = (w) => { try { fs.writeFileSync(badPath(w), 'invalid name\n'); return null } catch (e) { if (e.code === 'EILSEQ') return e.code; throw e } }
@@ -3100,6 +3192,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
       assert.ok(hasBytes(s.w, BADNAME), why())
       assert.ok(exists(path.join(s.w, REPLACED)), why())
       assert.equal(laneLines(s.f).length, 1)
+      assert.equal(laneLines(s.f).filter(Boolean).length, 1)
       assertLogKept(ra)
     })
     await test('the archive fixture\'s worktree, read by readdirSync as buffers, holds the bytes 74 ff, which do not survive a UTF-8 decode and re-encode, and t\\ufffd, which does', { skip: skipOn(code) }, () => {
@@ -3126,6 +3219,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
       assert.ok(exists(t.w), why())
       assert.equal(read(badPath(t.w)), 'invalid name\n')
       assert.equal(laneLines(t.f).length, 2)
+      assert.equal(laneLines(t.f).filter(Boolean).length, 2)
       assertLogKept(rr)
     })
     await test('before that remove, the archive holds t\\ufffd and no entry named 74 ff, and the worktree holds both', { skip: skipOn(code2) }, () => {
@@ -3151,6 +3245,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
     assert.ok(NAMED.test(ra.err), why())
     assert.ok(!exists(s.lanes), why())
     assert.equal(laneLines(s.f).length, 1)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 1)
     assertLogKept(ra)
   })
   const listed = spawnOk(path.join(fbin, 'find'), [s.w, '-path', path.join(s.w, '.git'), '-prune', '-o', '!', '-type', 'd', '-print0'])
@@ -3166,13 +3261,14 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
   const r = fixture(); create(r)
   const rw = r.wt('a'), rhead = head(rw), rbr = branches(r.repo)
   const rs = lane(r, ['reset', 'a', r.base], { env: { PATH: `${fbin}:${bin}:${process.env.PATH}` } })
-  await test('reset refuses, naming the bytes, when find lists a name ending in 74 ff: HEAD unmoved, no side branch, no lane.log line (LA-1, LC15)', () => {
+  await test('reset to the base the lane is already at refuses, naming the bytes, when find lists a name ending in 74 ff: HEAD still at the base, no side branch, no lane.log line (LA-1, LC15)', () => {
     const why = () => detail(() => `exit ${rs.code} ${said(rs)}`)
     assert.notEqual(rs.code, 0)
     assert.ok(NAMED.test(rs.err), why())
     assert.equal(head(rw), rhead)
     assert.equal(JSON.stringify(branches(r.repo)), JSON.stringify(rbr))
     assert.equal(laneLines(r).length, 1)
+    assert.equal(laneLines(r).filter(Boolean).length, 1)
     assertLogKept(rs)
   })
   const rl = spawnOk(path.join(fbin, 'find'), [rw, '-path', path.join(rw, '.git'), '-prune', '-o', '!', '-type', 'd', '-print0'])
@@ -3197,7 +3293,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
       assert.ok(hasBytes(rw, Buffer.from(REPLACED)), why())
     })
     const rs = code ? null : lane(r, ['reset', 'a', r.base])
-    await test('reset refuses a lane holding an untracked t\\xff beside t\\ufffd, naming the bytes: HEAD unmoved, both files kept, no side branch, no lane.log line (LA-1, LC15)', { skip: skipOn(code) }, () => {
+    await test('reset to the base the lane is already at refuses a lane holding an untracked t\\xff beside t\\ufffd, naming the bytes: HEAD still at the base, both files kept, no side branch, no lane.log line (LA-1, LC15)', { skip: skipOn(code) }, () => {
       const why = () => detail(() => `exit ${rs.code} ${said(rs)}`)
       assert.notEqual(rs.code, 0)
       assert.ok(NAMED.test(rs.err), why())
@@ -3206,6 +3302,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
       assert.ok(exists(path.join(rw, REPLACED)), why())
       assert.equal(JSON.stringify(branches(r.repo)), JSON.stringify(rbr))
       assert.equal(laneLines(r).length, 1)
+      assert.equal(laneLines(r).filter(Boolean).length, 1)
       assertLogKept(rs)
     })
   }
@@ -3217,6 +3314,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
     assert.equal(gs.code, 0)
     assert.equal(read(path.join(gw, CAFE)), 'accented\n')
     assert.equal(laneLines(g).length, 2)
+    assert.equal(laneLines(g).filter(Boolean).length, 2)
   })
 }
 {
@@ -3245,7 +3343,7 @@ const NAMED = /dctr-lane: refused, .*t\\xff/
 // The index stores a name as bytes, so an entry t\xff can be made where the filesystem refuses the file. Decoded, it
 // reads as t�; a tracked decoy t� with the entry's bytes then passes for it, and a deletion of t\xff that
 // skip-worktree or assume-unchanged hides from git status goes unseen.
-const gitIn = (cwd, args, input) => spawnOk('git', args, { cwd, input, env: { ...process.env, ...GIT_ENV } })
+const gitIn = (cwd, args, input) => (fs.existsSync(cwd) ? spawnOk('git', args, { cwd, input, env: { ...process.env, ...GIT_ENV } }) : { status: null, stdout: Buffer.alloc(0), stderr: Buffer.from(`no directory ${cwd}`) })
 const nul = (b) => Buffer.concat([b, Buffer.from([0])])
 const hideIndexed = (w, flag) => gitIn(w, ['update-index', flag, '-z', '--stdin'], nul(BADNAME))
 /** Commits into lane `w` an index entry t\xff and a tracked decoy t�, both holding 'invalid name\n', with no t\xff
@@ -3284,6 +3382,7 @@ const assertCarriesHidden = (w, tag) => {
     assert.ok(NAMED.test(rr.err), why())
     assert.ok(exists(s.w), why())
     assert.equal(laneLines(s.f).length, 2)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 2)
     assertLogKept(rr)
   })
   const r = fixture(); create(r)
@@ -3294,13 +3393,14 @@ const assertCarriesHidden = (w, tag) => {
     assertCarriesHidden(rw, 'S')
   })
   const rs = lane(r, ['reset', 'a', rhead])
-  await test('reset refuses, naming the bytes, a lane whose index holds t\\xff deleted under skip-worktree beside a tracked t\\ufffd of the same bytes: HEAD unmoved, no side branch, no lane.log line (LA-1, LC16)', () => {
+  await test('reset to the lane\'s own HEAD refuses, naming the bytes, a lane whose index holds t\\xff deleted under skip-worktree beside a tracked t\\ufffd of the same bytes: HEAD still there, no side branch, no lane.log line (LA-1, LC16)', () => {
     const why = () => detail(() => `exit ${rs.code} ${said(rs)}`)
     assert.notEqual(rs.code, 0)
     assert.ok(NAMED.test(rs.err), why())
     assert.equal(head(rw), rhead)
     assert.equal(JSON.stringify(branches(r.repo)), JSON.stringify(rbr))
     assert.equal(laneLines(r).length, 1)
+    assert.equal(laneLines(r).filter(Boolean).length, 1)
     assertLogKept(rs)
   })
   // the known-good twin: a tracked café.txt under skip-worktree, untouched
@@ -3358,6 +3458,7 @@ for (const [flag, tag] of [['--skip-worktree', 'S'], ['--assume-unchanged', 'h']
     assert.ok(!hasBytes(rw, BADNAME), why())
     assert.equal(JSON.stringify(branches(r.repo)), JSON.stringify(rbr))
     assert.equal(laneLines(r).length, 1)
+    assert.equal(laneLines(r).filter(Boolean).length, 1)
   })
   const s = seeded()
   write(path.join(s.w, REPLACED), 'invalid name\n'); writeBad(s.w)
@@ -3371,13 +3472,14 @@ for (const [flag, tag] of [['--skip-worktree', 'S'], ['--assume-unchanged', 'h']
     assert.ok(NAMED.test(rr.err), why())
     assert.ok(exists(s.w), why())
     assert.equal(laneLines(s.f).length, 2)
+    assert.equal(laneLines(s.f).filter(Boolean).length, 2)
   })
 }
 
 // ---------------------------------------------------------------- a memory file reset cannot read (LC19)
 
 for (const [kind, spoil, mend] of [
-  ['at mode 000', (m) => fs.chmodSync(m, 0), (m) => fs.chmodSync(m, 0o644)],
+  ['at mode 000', (m) => chmodIf(m, 0), (m) => chmodIf(m, 0o644)],
   ['a directory', (m) => { fs.rmSync(m); fs.mkdirSync(m) }, () => {}],
 ]) {
   const f = fixture({ memory: 'untracked' }); create(f)
@@ -3399,10 +3501,11 @@ for (const [kind, spoil, mend] of [
     assert.equal(r.code, 1)
     assert.ok(/dctr-lane: refused, the memory file .*SESSION_MEMORY\.md could not be read \((EACCES|EISDIR)\)/.test(r.err), why())
     assert.equal(r.err, `dctr-lane: refused, the memory file ${m} could not be read (${readErr})\n`)
-    assert.ok(!/a-was-/.test(r.err), why())
+    assert.ok(!r.err.includes(`a-was-${old.slice(0, 12)}`), why())
     assert.equal(head(w), old)
     assert.equal(JSON.stringify(branches(f.repo)), JSON.stringify(br))
     assert.equal(laneLines(f).length, 1)
+    assert.equal(laneLines(f).filter(Boolean).length, 1)
     assertLogKept(r)
   })
 }
@@ -3419,13 +3522,14 @@ for (const [kind, spoil, mend] of [
     assert.equal(head(w), f.base)
     assert.equal(read(path.join(w, 'SESSION_MEMORY.md')), MEMORY)
     assert.equal(laneLines(f).length, 2)
+    assert.equal(laneLines(f).filter(Boolean).length, 2)
   })
 }
 
 // ---------------------------------------------------------------- a lane.log append that fails after the work is done
 
 {
-  const lock = (f) => fs.chmodSync(f.laneLog, 0o444)
+  const lock = (f) => chmodIf(f.laneLog, 0o444)
   // reset: HEAD has moved and the side branch exists, so the failure names both
   const r = fixture(); create(r)
   const rw = r.wt('a'), old = commitIn(rw, 'lane.txt', 'lane work\n', 'lane commit'), side = `a-was-${old.slice(0, 12)}`
@@ -3444,6 +3548,7 @@ for (const [kind, spoil, mend] of [
     assert.equal(head(rw), r.base)
     assert.equal(git(rw, 'rev-parse', side).out, old)
     assert.equal(laneLines(r).length, 1)
+    assert.equal(laneLines(r).filter(Boolean).length, 1)
     assertLogKept(rs)
   })
   // archive: the copies and the repointed epic are made, so the failure names them
@@ -3455,6 +3560,7 @@ for (const [kind, spoil, mend] of [
     assert.ok(ra.err.includes(`archive failed, lane.log could not be written (EACCES); the copies are in ${a.lanes}, and ${path.join(a.f.repo, 'docs/epics/E1.md')} repointed`), why())
     assert.ok(exists(path.join(a.lanes, '.doctrine/records/a.md')), why())
     assert.equal(laneLines(a.f).length, 1)
+    assert.equal(laneLines(a.f).filter(Boolean).length, 1)
     assertLogKept(ra)
   })
   // remove: the worktree is gone, so the failure names it
@@ -3470,6 +3576,7 @@ for (const [kind, spoil, mend] of [
     assert.ok(!exists(m.w), why())
     assert.ok(branches(m.f.repo).some((b) => b.startsWith('a ')), why())
     assert.equal(laneLines(m.f).length, 2)
+    assert.equal(laneLines(m.f).filter(Boolean).length, 2)
     assertLogKept(rm)
   })
 }
@@ -3485,7 +3592,7 @@ for (const name of ['rec ', 'recB']) {
   const run = path.join(rr, '.doctrine/records/orchestrate')
   write(path.join(run, 'model/a'), 'claude-opus-5-5\n')
   // lane.log moves with the run, so the create line goes there
-  write(path.join(run, 'lane.log'), read(f.laneLog))
+  write(path.join(run, 'lane.log'), read(f.laneLog) ?? '')
   const g = { ...f, run, laneLog: path.join(run, 'lane.log') }
   // the trimmed name's directory, beside the repo and holding no project file, which a trimming reader would land in
   if (name === 'rec ') fs.mkdirSync(path.join(f.root, 'rec'))
