@@ -121,7 +121,7 @@ process.exit(0)
 `)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const baseEnv = { ...genv, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_PANE_ID: 'wX:p1' }
-for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'HC_TERMINAL_ID']) delete baseEnv[k]
+for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete baseEnv[k]
 // A herdr TUI pane, so the hooks read HERDR_PANE_ID as their pane (herdrPane), whatever terminal runs the suite.
 Object.assign(baseEnv, { HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
 // A CLAUDE_PROJECT_DIR naming another directory: a Codex session inherits whatever launched it, and must read its own cwd.
@@ -175,7 +175,7 @@ const gets = (f) => calls(f).filter((c) => c[0] === 'pane' && c[1] === 'get').le
  *  poll has decided and fired whatever it fires. */
 const polled = (f, from) => until(() => gets(f) >= from + 2)
 const hasLine = (file) => { try { return fs.readFileSync(file, 'utf8').trim() !== '' } catch { return false } }
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')) } catch { return null } }
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
 const events = (file) => { try { return fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
 const hookLog = (id) => { try { return fs.readFileSync(path.join(stateDir(id), 'hook.log'), 'utf8') } catch { return '' } }
 const body = (c) => String(c[c.indexOf('--body') + 1])
@@ -235,12 +235,12 @@ test('1c4: bg, a Stop for b1 on the ready line with work under the suite\'s Code
   shim(bg, { session: 'b1' })
   const bgWork = work()
   const b1 = stopBg()
-  const facts1 = readJson(() => stopFactsFile('b1')); held1 = readJson(() => stopHeldFile('b1'))
+  const facts1 = readJson(stopFactsFile('b1')); held1 = readJson(stopHeldFile('b1'))
   const launches1 = fs.existsSync(bgLog) ? fs.readFileSync(bgLog, 'utf8').trim().split('\n').length : 0
   fs.appendFileSync(bgT, jl(F.BG_DONE))
   await bgWork.end()
   const b2 = stopBg()
-  held2 = readJson(() => stopHeldFile('b1'))
+  held2 = readJson(stopHeldFile('b1'))
   done.add('1c4')
   await until(() => hasLine(bgLog))
   const launch = (() => { try { return JSON.parse(fs.readFileSync(bgLog, 'utf8').trim().split('\n').at(-1)) } catch { return null } })()
@@ -265,7 +265,7 @@ test('1c9: inherited, a Stop for i1 whose hook inherited CODEX_SESSION_ID 01a0eb
     { DCTR_TYPER_SCRIPT: stub, STUB_LOG: path.join(f.dir, 'typer.log'), CODEX_SESSION_ID: '01a0eb00-0000-7000-8000-0000000000aa' })
   assert.equal(r.code, 0, r.err)
   assert.ok(sysMsg(r).includes(LAUNCH_MESSAGE), `${r.out} ${r.err}`)
-  assert.equal(readJson(() => stopHeldFile('i1'))?.held, false)
+  assert.equal(readJson(stopHeldFile('i1'))?.held, false)
 })
 
 // R-A2: a Codex Stop's background_tasks names no seat, so a seat marker on Codex keeps the old rule and holds the Stop.
@@ -279,8 +279,8 @@ test('1c10: seat-kept, a Stop for k9 with a seat marker and no work running: exi
   assert.equal(r.code, 0, r.err)
   assert.ok(!sysMsg(r).includes(LAUNCH_MESSAGE), r.out)
   assert.ok(!fs.existsSync(skLog))
-  assert.equal(readJson(() => stopHeldFile('k9'))?.held, true)
-  assert.equal(readJson(() => stopFactsFile('k9'))?.inFlight, null)
+  assert.equal(readJson(stopHeldFile('k9'))?.held, true)
+  assert.equal(readJson(stopFactsFile('k9'))?.inFlight, null)
 })
 
 test('1c8: bg, 1c4\'s two Stops: the first persisted held true for STOP_BG\'s turn at a finite time, the second held false for that turn', () => {
@@ -435,7 +435,7 @@ test('1d13: watch-inherited, a Stop for v9 held on real work with a helper, the 
   orphans.push(helper.pid)
   const w = work()
   hook('dctr-cycle.mjs', f, as(F.STOP_BG, f, 'v9', t), { DCTR_TYPER_SCRIPT: stub, STUB_LOG: path.join(f.dir, 'typer.log'), ...OUTER })
-  const wasHeld = readJson(() => stopHeldFile('v9'))
+  const wasHeld = readJson(stopHeldFile('v9'))
   const log = path.join(f.dir, 'events.log')
   const run = watcher(f, 'v9', t, Buffer.byteLength(jl(F.BG_RUNNING.slice(0, 2))), { DCTR_CYCLE_SCRIPT: stub, STUB_LOG: log, ...OUTER }, F.STOP_BG.turn_id)
   await sleep(300)
@@ -454,7 +454,7 @@ test('1d6: watch-bg-between, the terminal finishing between the Stop\'s read and
   const t = rollout(f, 'v2', F.BG_RUNNING.slice(0, -1))
   const w = work()
   stopNow(f, 'v2', t)
-  const wasHeld = readJson(() => stopHeldFile('v2'))
+  const wasHeld = readJson(stopHeldFile('v2'))
   await w.end()
   fs.appendFileSync(t, jl(F.BG_DONE, F.BG_RUNNING.at(-1)))
   const log = path.join(f.dir, 'events.log')
@@ -508,7 +508,7 @@ test('1d11: watch-b5, probe B5 run 1 on the ready line with its loop under the s
   const t = rollout(f, 'v6', b5Lines)
   const w = work()
   stopNow(f, 'v6', t, { turn_id: B5_TURN, last_assistant_message: READY })
-  const wasHeld = readJson(() => stopHeldFile('v6'))
+  const wasHeld = readJson(stopHeldFile('v6'))
   const log = path.join(f.dir, 'typer.log')
   const g0 = gets(f)
   const run = watcher(f, 'v6', t, 0, { DCTR_TYPER_SCRIPT: stub, STUB_LOG: log }, B5_TURN)
@@ -534,16 +534,16 @@ test('1d12: watch-unknown, a held Stop whose Codex process (pid 999999999) is go
   const t = rollout(f, 'v7', b5Lines)
   const w = work()
   stopNow(f, 'v7', t, { turn_id: B5_TURN, last_assistant_message: READY })
-  const wasHeld = readJson(() => stopHeldFile('v7'))
+  const wasHeld = readJson(stopHeldFile('v7'))
   await w.end()
   await watcher(f, 'v7', t, 0, {}, B5_TURN, { pid: 999999999, start: null })
   const paused = recLines(f, /paused/)
   stopNow(f, 'v7', t, { turn_id: 'a-later-turn', last_assistant_message: READY })
-  const later = readJson(() => stopHeldFile('v7'))
+  const later = readJson(stopHeldFile('v7'))
   const UNKNOWN_LINE = '- auto-cycle paused: could not tell whether background work is still running: the Codex process is gone'
   assert.equal(wasHeld?.held, true, JSON.stringify(wasHeld))
   assert.deepEqual(paused, [UNKNOWN_LINE])
-  assert.ok(calls(f).some((c) => c[0] === 'notification' && c[c.indexOf('--body') + 1] === `${UNKNOWN_LINE.slice('- auto-cycle paused: '.length)}. check the pane for work still running, then /clear and type resume by hand`), JSON.stringify(notes(f)))
+  assert.ok(calls(f).some((c) => c[0] === 'notification' && body(c) === `${UNKNOWN_LINE.slice('- auto-cycle paused: '.length)}. check the pane for work still running, then /clear and type resume by hand`), JSON.stringify(notes(f)))
   assert.equal(later?.turn, 'a-later-turn', JSON.stringify(later))
   assert.equal(later.held, false)
 })
@@ -701,7 +701,7 @@ function typerCase(name, st = {}, env = {}) {
   write(newT, '')
   const restorePath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.restored'), gatedPath = path.join(caseTmp, 'dctr-autocycle', 'pane-wX_p1.gated')
   if (st.staleGated) write(gatedPath, JSON.stringify({ session_id: OLD, at: 1 }))
-  const stagedGated = (() => { try { return JSON.parse(fs.readFileSync(gatedPath, 'utf8')) } catch { return null } })()
+  const stagedGated = readJson(gatedPath)
   shim(f, { session: OLD, newSession: 'new-1', status: 'done', before: F.PANE_0160_BEFORE, after: F.PANE_0160_CLEARED, onResume: 'write', restoreFile: restorePath, newTranscript: newT,
     gateScript: path.join(here, 'dctr-promptgate.mjs'), ups: F.UPS_RESUME_0160, ...st })
   const args = { pane: 'wX:p1', session: OLD, transcript: old, length: fs.statSync(old).size, record: f.record, hash: 'h0', project: f.proj, n: 1, phase: 'e10-fixture', stopAt: Date.parse('2026-09-28T18:53:00Z'), keyLine: 6, host: 'codex' }
@@ -709,12 +709,12 @@ function typerCase(name, st = {}, env = {}) {
   if (r.error) throw r.error
   if (r.signal) throw new Error(`the typer was killed by ${r.signal}`)
   const runs = calls(f).filter((c) => c[1] === 'run')
-  const gate = (() => { try { return JSON.parse(fs.readFileSync(f.shimState, 'utf8')).gate || [] } catch { return [] } })()
-  const gated = (() => { try { return JSON.parse(fs.readFileSync(gatedPath, 'utf8')) } catch { return null } })()
+  const gate = readJson(f.shimState)?.gate || []
+  const gated = readJson(gatedPath)
   const turn = fs.readFileSync(newT, 'utf8').includes('"Resuming."')
   return { ...f, code: r.status, calls: calls(f), sends: `${runs.filter((c) => c[3] === '/clear').length},${runs.filter((c) => c[3] === CODEX_RESUME_LINE).length}`,
     paused: recLines(f, /^- auto-cycle paused: /), cycled: recLines(f, /^- auto-cycle: cycle /), otherSends: runs.filter((c) => c[3] !== '/clear' && c[3] !== CODEX_RESUME_LINE),
-    gate, gated, turn, newT, stagedGated }
+    gate, gated, turn, stagedGated }
 }
 const td = (c) => `code ${c.code} sends ${c.sends} paused ${JSON.stringify(c.paused)} cycled ${JSON.stringify(c.cycled)} gate ${JSON.stringify(c.gate)} turn ${c.turn} calls ${JSON.stringify(c.calls.map((x) => x.slice(0, 2).join(' ')))}`
 const R16 = ['- auto-cycle paused: auto-cycle stopped: you typed in this pane']
