@@ -234,8 +234,9 @@ const unhandedFx = UNHANDED.map(([label, h, lines, session]) => {
 })
 const slow = fixture({ status: 'working', laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n' })
 handed(slow, { latch: ['S'], warnedAt: H - 60000, handoffAt: H, session: 'S', transcript: clean })
-// Each wake reads the pane working three times, and on its second read something changes: the pane reports another
-// session, an R16 paused line follows the warning, or the transcript starts a turn. The control changes nothing.
+// Each wake reads the pane working on its first three reads, and on its second read something changes: the pane reports
+// another session, an R16 paused line follows the warning, or the transcript starts a turn. The controls change nothing,
+// and the handed-off control reads working twice more after each line it types.
 const NOW = Date.now()
 const DURING = [
   ['nothing changes', () => [], THREE],
@@ -602,7 +603,8 @@ const chain = (fx, f, tag = '') => {
 }
 const retarget = (fx) => { fs.rmSync(path.join(fx.b, 'f.md')); fs.symlinkSync(`../${path.basename(fx.c)}/f2.md`, path.join(fx.b, 'f.md')) }
 const gitMode = (call, mode) => (fx) => write(path.join(fx.gitBin, 'mode.json'), JSON.stringify({ args: call.split(' '), mode }))
-// Each git call handoffLanded makes, keyed by the arguments that name it, with that call as it runs on the lane's handoff.
+// Each git call handoffLanded makes, keyed by the arguments that name it, with the arguments a fixture proof runs the
+// shim with to reach that call on the lane's handoff; handoffLanded's own call also carries its -c settings and an absolute path.
 const GITCALLS = {
   'rev-parse --show-toplevel': ['rev-parse', '--show-toplevel'], 'check-ignore -q': ['check-ignore', '-q', 'docs/handoffs/h.md'],
   'ls-files --error-unmatch': ['ls-files', '--error-unmatch', '--', 'docs/handoffs/h.md'], 'log -1 --format=%ct': ['log', '-1', '--format=%ct', '--', 'docs/handoffs/h.md'],
@@ -857,7 +859,7 @@ test('clause 2y: a send that holds its message without a nudge exits 0, types no
   assert.deepEqual(pendingOf(pIdle), [])
 })
 
-test('clause 2y2: the nudge of a later wake on that busy fixture, now idle, removes its pending marker; a send whose nudge fails leaves a marker for each of its two held files, and the next send whose nudge is typed removes them; each exits 0 (E15-D254)', async () => {
+test('clause 2y2: the nudge of a later wake on that busy fixture, now idle, removes its pending marker; a send whose nudge fails leaves its marker beside the one an earlier unnudged send left, one for each of the two held files, and the next send whose nudge is typed removes them; each exits 0 (E15-D254)', async () => {
   setShim(pBusy, { panes: { [PANE]: { status: 'idle', session: 'S', busy: 0 } } })
   const rPWake = await sender(pBusy, ['wake', 'a'])
   const pFail = fixture({ status: 'working' })
@@ -1066,7 +1068,8 @@ test('clause 2x6b: a role whose record cannot be read, retried with a 200 ms int
   fs.rmSync(path.join(noRecord.dir, 'lane-u', 'docs', 'records', 'u.md'))
   const r = await wakeAll(noRecord, { env: { DCTR_WAKEALL_RETRY_MS: '200', DCTR_WAKEALL_WINDOW_MS: '1000' } })
   const retries = evWords(noRecord).filter((w) => w.startsWith('retry u '))
-  // At least one retry even if the process is suspended past the window after its first; at most what 200 ms spacing allows.
+  // At least one retry even if the process is suspended past the window after its first; at most 7, a margin over what 200 ms
+  // spacing fits in the window.
   assert.ok(retries.length >= 1 && retries.length <= 7, `${retries.length} retries: ${wshow(noRecord, r)}`)
   assert.deepEqual(evWords(noRecord).filter((w) => /^(retry|unwoken) u /.test(w)), [...retries.map(() => `retry u ${L(1)} record`), `unwoken u ${L(1)}`])
   assert.equal(typedTo(noRecord, 'u').length, 0)
@@ -1362,7 +1365,7 @@ test('clause 2z: wake on a handed-off pane whose restore file names the new sess
 // The same pane whose restore file never names the new session, its reads quick, and its twin whose reads after
 // /clear take 6 s, so the last read of the resume line's wait is cut off by the time left. Each wake gives up by
 // itself before the resume line, ending on whichever give-up line its last read reached; the test judges what it
-// did, never which line it printed.
+// did and that it printed no woke line, never which give-up line it printed.
 const NEVER_HELD = '20261118T000000000Z.2.md'
 const NEVER = [['quick reads', {}], ['reads after /clear taking 6 s', { delayAfterClearMs: 6000 }]]
 test('clause 2z2: wake on a handed-off pane whose restore file never names the new session, its reads quick or cut off by the time left: exit 0, no woke line printed, /clear the one line typed and never the resume line, the held message and its pending marker as they were, and the wake ending by itself 9.5 s to 13 s after /clear (E15-D276)', async () => {
@@ -1426,8 +1429,9 @@ test('clause 2z4: wake-all on a warned session that has not handed off still res
 })
 
 // E15-D277, a warning that lands during the wait: the pane reads working on wake's first read and its second, and the
-// shim appends a warned line while it handles the third read, before it replies idle. So the line exists only once the
-// ready reading has run, and only a record read after that reading can see it. The line names the pane's session, or,
+// shim appends a warned line while it handles the third read, before it replies idle. So the line is written within that
+// read, and the sender, whose calls run one after another, can see it only in a record read after that reading
+// returns. The line names the pane's session, or,
 // in the twin, another session.
 const LW_READ = 3
 const lateWarnFx = (named) => {
@@ -1478,7 +1482,8 @@ test('clause 2z6: wake on a warned session that has not handed off, its pane wor
 // E15-D277 on the three-line plan: the session the /clear started is warned in its resumed turn, while wake waits for
 // the nudge's ready reading. Each typing call leaves the pane working for two reads: reads one and two precede /clear,
 // three to five follow it, and six to eight follow the resume line's typing call. The shim appends the warned line
-// while it handles read eight, before it replies idle, so only a record read after the nudge's ready reading sees it.
+// while it handles read eight, before it replies idle, so the sender can see it only in a record read after the
+// nudge's ready reading returns.
 // The line names that new session, or, in the twin, another one.
 const RW_READ = 8
 const resumedWarnFx = (named) => {
@@ -1594,7 +1599,7 @@ test('clause 3h: without the sender, the late shim reads working until its time,
 })
 
 test('clause 3j: without the sender, the slow git shim is still running after 1.5 s, and the slow-git fixture is handed off as the handed one is with the real git', () => {
-  // The timeout is what this test asserts, so this spawn alone does not throw on it.
+  // The timeout is what this test asserts; spawnSync reports it in error rather than throwing.
   const gitProbe = spawnSync(path.join(slowGitBin, 'git'), ['--version'], { timeout: 1500, killSignal: 'SIGKILL' })
   assert.equal(gitProbe.error?.code, 'ETIMEDOUT')
   assert.equal(handoffLanded({ handoffPath: slowGit.handoff, memoryPath: memory(slowGit), warnedAt: latchOf(slowGit, 'S') }), true)
@@ -1610,7 +1615,8 @@ test('clause 3k: without the sender, the slow-reply shim exits 0, logs the line 
 
 // No .git entry on the path from a file's directory up, read lexically as the path is written.
 const outside = (f) => { for (let d = path.dirname(f); ; d = path.dirname(d)) { try { fs.lstatSync(path.join(d, '.git')); return false } catch {} if (path.dirname(d) === d) return true } }
-// A class row's git shim run as handoffLanded runs it; the timeout is what a "times out" row's proof asserts, so it does not throw.
+// A class row's git shim run in the lane with the arguments a proof gives it; spawnSync reports a timeout in error rather
+// than throwing, which a "times out" row's proof asserts.
 const gitOf = (fx, args) => spawnSync(path.join(fx.gitBin, 'git'), ['-C', fx.lane, ...args], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
 const SUBARGS = { 'rev-parse': ['rev-parse', '--is-inside-work-tree'], 'check-ignore': ['check-ignore', '-q', 'docs/handoffs/h.md'], 'ls-files': ['ls-files', '--error-unmatch', '--', 'docs/handoffs/h.md'], log: ['log', '-1', '--format=%ct', '--', 'docs/handoffs/h.md'], status: ['status', '--porcelain'] }
 const rg = (args, opts = {}) => sp(realGit, args, { encoding: 'utf8', ...opts })
@@ -2098,8 +2104,8 @@ test('clause 3z3: without the sender, the warned fixture names S in a warned lin
 })
 
 test('clause 3z4: without the sender, 2z5\'s shim reads working twice then idle, the record naming no warned session before the read that returns idle and naming S (or, in the twin, S9 and not S) after it, the shim writing the line during that read (E15-D277)', () => {
-  // 2z5's fixtures: the pane working on the first two reads and idle on the third, no warned line until the third has
-  // run, and the line naming S (or S9) once it has.
+  // 2z5's fixtures: the pane working on the first two reads and idle on the third, no warned line before the third
+  // read, and the line naming S (or S9) once that read has written it.
   const proof = []
   for (const named of ['S', 'S9']) {
     const fx = lateWarnFx(named)
@@ -2123,8 +2129,8 @@ test('clause 3z5: without the sender, 2z6\'s pane reads working on every read, a
 test('clause 3z6: without the sender, 2z7\'s record names the late session in a warned line only from the third pane read after the resume line\'s typing call, the shim writing it during that read, that read reading idle after two that read working, after a /clear that made the pane report S-next with its restore file naming it, on a session S whose handoff landed (E15-D277)', () => {
   // 2z7's fixtures, read in the order the three-line plan reads them: two pane reads, /clear, three reads (the last ready
   // on S-next with its restore file naming it), the resume line, then three reads, working twice then idle, the last
-  // being read RW_READ. The record names no warned S-next (nor S-other) until read RW_READ has run, and names it once it
-  // has. The old session S is handed off.
+  // being read RW_READ. The record names no warned S-next (nor S-other) before read RW_READ, and names it once that
+  // read has written it. The old session S is handed off.
   const rwProof = []
   for (const named of ['S-next', 'S-other']) {
     const fx = resumedWarnFx(named), herdr = (...a) => shimRun(fx, ...a)
