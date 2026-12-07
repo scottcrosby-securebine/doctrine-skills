@@ -335,9 +335,11 @@ jobs:
         # dctr-notify.mjs: one herdr notification with the hub's exact title and no body, and the stand-downs.
         run: node hooks/dctr-notify.selftest.mjs
 
-      - name: doctor verdict tamper test
-        # The verdict over live captures from both hosts; the live doctor itself needs Codex, Claude Code and herdr.
-        run: node hooks/dctr-doctor.selftest.mjs
+      - name: doctor tests
+        # node --test over the doctor: its decisions (dctr-doctorverdict.mjs) on the live captures from both hosts, in
+        # process; then dctr-doctor.mjs spawned under a stub herdr for --save and for its cleanup on interrupt. The live
+        # doctor itself needs Codex, Claude Code and herdr. Node, sh, perl and ps.
+        run: node --test hooks/dctr-doctor.test.mjs hooks/dctr-doctor.integration.test.mjs
 
       - name: doctor verdict tests
         # node --test over hooks/dctr-doctorverdict.mjs: the verdict, exit code, summary, redaction and identifier scan,

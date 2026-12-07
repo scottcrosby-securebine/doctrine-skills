@@ -32,7 +32,7 @@
 // --control drops the prompt gate's trust line from the scratch Codex config, a run in which T1 and G1 must drift;
 // a doctor that reports them clean there cannot see. --save writes the observations, account identifiers redacted
 // (doctorRedact), to observations.json in the scratch dir, keeps that one file when the rest is removed, and prints
-// its path; dctr-doctor.selftest.mjs reads such a file as its captures.
+// its path; dctr-doctor.fixtures.json is such a file, which dctr-doctor.test.mjs reads as its captures.
 //
 // Host-internal details it depends on, beside documented hook contracts: Codex's trust-line key and hash
 // (trustedHash), the Codex composer's text (composerIdle), the rollout and transcript layouts the readers parse, the
@@ -42,7 +42,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
-import { trustedHash, hookEventLabel, shq, doctorVerdict, doctorExit, doctorSummary, doctorRedact, DOCTOR_PLAIN, DOCTOR_MARKED, DOCTOR_DRAFT, READY_STATUSES, composerIdle, composerLine } from './dctr-lib.mjs'
+import { trustedHash, hookEventLabel } from './dctr-codexinstall.mjs'
+import { shq } from './dctr-naming.mjs'
+import { doctorVerdict, doctorExit, doctorSummary, doctorRedact, DOCTOR_PLAIN, DOCTOR_MARKED, DOCTOR_DRAFT } from './dctr-doctorverdict.mjs'
+import { READY_STATUSES } from './dctr-pauses.mjs'
+import { composerIdle, composerLine } from './dctr-codexhost.mjs'
 
 const USAGE = 'usage: node dctr-doctor.mjs [--host codex|claude] [--control] [--keep] [--save]\n'
 const argv = process.argv.slice(2), opt = { hosts: ['codex', 'claude'], control: false, keep: false, save: false }
@@ -179,7 +183,7 @@ try { run('git', ['init', '-q', proj]) } catch { /* the hooks do not need a repo
 const hooklog = path.join(root, 'hooklog.jsonl'), logger = path.join(root, 'logger.mjs')
 write(logger, `import fs from 'node:fs'
 import { restoreFile } from ${JSON.stringify(path.join(HOOKS, 'dctr-state.mjs'))}
-import { herdrPane } from ${JSON.stringify(path.join(HOOKS, 'dctr-lib.mjs'))}
+import { herdrPane } from ${JSON.stringify(path.join(HOOKS, 'dctr-naming.mjs'))}
 let p = {}; try { p = JSON.parse(fs.readFileSync(0, 'utf8')) } catch {}
 let restored = null; try { restored = JSON.parse(fs.readFileSync(restoreFile(herdrPane(process.env)), 'utf8')).session_id ?? null } catch {}
 const line = { t: Date.now(), event: p.hook_event_name, keys: Object.keys(p), restored }
