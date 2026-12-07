@@ -40,9 +40,9 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-roundgua
 let durable
 process.on('exit', () => { for (const d of [tmp, durable]) if (d) fs.rmSync(d, { recursive: true, force: true }) })
 durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
-// A ':' in the temp dir would split PATH at the stub dirs put first on it, and a space, quote, $, backtick or backslash
-// in either dir would be split or expanded by the fixture commands that write these paths unquoted: refuse instead.
-for (const d of [tmp, durable]) if (/[:\s'"$`\\]/.test(d)) throw new Error(`the dir ${d} holds a character the PATH or the fixture commands would split or expand`)
+// The fixture commands write these paths unquoted into bash, and the stub dirs go first on PATH: a dir whose path holds
+// any character but letters, digits, '.', '_', '/' and '-' is refused rather than split, expanded or run as shell.
+for (const d of [tmp, durable]) if (!/^[A-Za-z0-9._\/-]+$/.test(d)) throw new Error(`the dir ${d} holds a character outside A-Z a-z 0-9 . _ / -`)
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
 fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > '${tripwire.replaceAll("'", "'\\''")}'\nexit 0\n`)
@@ -71,10 +71,15 @@ fs.writeFileSync(recTmp, `# r\n- gate: ${scratchTmp}/scratchpad/gate.out exit=0\
 const IN = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: scratchTmp, HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1', HERDR_PANE_ID: 'p1' }
 // The tripwire must be the herdr a child finds and must leave its marker when run (a noexec temp dir would let a later
 // herdr run unseen): run it once through PATH, then clear the marker, and refuse the file if it did not.
+// The stub is run by its own path, so a stub the temp dir cannot execute fails here and no other herdr starts; then
+// the shell's lookup through the same PATH must name that stub.
 {
-  const t = spawnSync('herdr', [], { env: IN })
-  if (t.error || t.status !== 0 || !fs.existsSync(tripwire)) throw new Error(`the tripwire herdr in ${bin} did not run first on PATH`)
+  const stubHerdr = path.join(bin, 'herdr')
+  const t = spawnSync(stubHerdr, [], { env: IN })
+  if (t.error || t.signal || t.status !== 0 || !fs.existsSync(tripwire)) throw new Error(`the tripwire ${stubHerdr} did not run`)
   fs.rmSync(tripwire)
+  const found = spawnSync('sh', ['-c', 'command -v herdr'], { env: IN, encoding: 'utf8' })
+  if (found.error || found.stdout.trim() !== stubHerdr) throw new Error(`herdr on the hook's PATH is not ${stubHerdr}`)
 }
 delete IN.DCTR_VIEW_REQUEST_DIR
 // A preload that writes to stdout as macOS does to a pipe: past 64 KB the rest goes out asynchronously, so a process
@@ -86,8 +91,9 @@ fs.writeFileSync(asyncPipe, "const w = process.stdout.write.bind(process.stdout)
   "  w(b.subarray(0, 65536)); setImmediate(() => w(b.subarray(65536), cb)); return false }\n")
 const run = (stdin, env = {}, pipe = false) => {
   const r = spawnSync('node', [...(pipe ? ['--import', pathToFileURL(asyncPipe).href] : []), hook], { input: typeof stdin === 'string' ? stdin : JSON.stringify(stdin), env: { ...IN, ...env }, encoding: 'utf8' })
-  // A hook that never started is thrown, never handed to an assertion, so a failed launch can never read as a catch.
+  // A hook that never started or was killed is thrown, never handed to an assertion, so neither can read as a catch.
   if (r.error) throw r.error
+  if (r.signal) throw new Error(`the hook was killed by ${r.signal}`)
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
 const pay = (session, command, more = {}) => ({ hook_event_name: 'PreToolUse', session_id: session, cwd: durable, tool_name: 'Bash', tool_input: { command }, ...more })
@@ -384,7 +390,7 @@ test('3m: without the guard, under real bash with a stub node: each twin with th
   fs.writeFileSync(path.join(stub, 'node'), '#!/bin/sh\necho "RAN $*"\n'); fs.chmodSync(path.join(stub, 'node'), 0o755)
   const sh = (cmd, cwd) => {
     fs.mkdirSync(cwd, { recursive: true })
-    const r = spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${stub}:${process.env.PATH}` } })
+    const r = spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...process.env, BASH_ENV: '', ENV: '', PATH: `${stub}:${process.env.PATH}` } })
     // A bash that never started or was killed is thrown, never read as a fixture outcome.
     if (r.error || r.signal) throw r.error ?? new Error(`bash was killed by ${r.signal}: ${cmd}`)
     return { out: r.stdout, code: r.status }
