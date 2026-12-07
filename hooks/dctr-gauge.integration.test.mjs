@@ -6,7 +6,7 @@
 // 1f's PostToolUse run) run on the real Codex PostToolUse payloads and rollouts of dctr-codex.fixtures.mjs, with an
 // inherited CLAUDE_PROJECT_DIR naming another directory. Tests named 3d to 3k, 3w, and codex 3c, 3d, prove the fixtures
 // carry what the cases rest on, without running the gauge. Each old clause's conjuncts are asserted one by one, after
-// the same runs as in the old clause. Tests share the trees and run in file order. latchOf returns null for a missing
+// the same runs as in the old clause. Tests share the trees and run in file order, and a test that reads state an earlier test made first throws a plain Error, never an assertion, when that setup did not complete. latchOf returns null for a missing
 // latch file and throws on any other read error or on bad JSON; no helper turns a read error into a value. Every child runs under a timeout that kills it with SIGKILL, and a child that times out or fails
 // to spawn throws its error rather than failing an assertion. Every module-scope table, emptied, trips a test. Titles
 // name the cases each test runs and the outcome it asserts.
@@ -48,6 +48,10 @@ const sp = (cmd, args, opts = {}) => {
 }
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { assert.ok(t.length > 0, 'the table is empty'); return t }
+// The setup steps that completed. A test that reads state an earlier test made calls need() first, which throws a plain
+// Error naming the missing step, so a broken tree is never judged by an assertion.
+const done = new Set()
+const need = (...steps) => { for (const s of steps) if (!done.has(s)) throw new Error(`prerequisite setup ${s} did not complete`) }
 
 // ---------------------------------------------------------------- transcript fixtures, in the probed shape
 
@@ -108,6 +112,7 @@ test('2a: main, tier 120000, a first reading of 10000: exit 0, nothing on stdout
   write(main.transcript, lines(user(), entry(10000)))
   m1 = run(main, 'sess-1')
   w1 = warnedLines(main).length; l1 = latchOf('sess-1')
+  done.add('2a')
   assert.equal(m1.code, 0, m1.err)
   assert.equal(m1.out, '')
   assert.equal(w1, 0)
@@ -116,8 +121,10 @@ test('2a: main, tier 120000, a first reading of 10000: exit 0, nothing on stdout
 })
 
 test('2b: main, a reading of 130000 past tier 120000: one PostToolBatch object carrying the warning (additionalContext whole as gaugeContext gives it for 130000 of 200000 at tier 120000, no facts) and the systemMessage auto-cycle warning at 130000 tokens of a 200000-token window, tier 120000, and the one line - auto-cycle: warned sess-1 120000', () => {
+  need('2a')
   fs.appendFileSync(main.transcript, lines(user(), entry(130000), entry(130000)))
   m2 = run(main, 'sess-1')
+  done.add('2b')
   assert.equal(m2.code, 0, m2.err)
   assert.equal(m2.j?.hookSpecificOutput?.hookEventName, 'PostToolBatch')
   assert.ok(isWarning(m2), m2.out)
@@ -132,8 +139,10 @@ test('2b: main, a reading of 130000 past tier 120000: one PostToolBatch object c
 })
 
 test('2c: main, the third batch in sess-1, a reading of 140000 (the second past the tier): no second warning, the record\'s warned lines still the one line - auto-cycle: warned sess-1 120000, the latch warned', () => {
+  need('2b')
   fs.appendFileSync(main.transcript, lines(user(), entry(140000)))
   m3 = run(main, 'sess-1')
+  done.add('2c')
   assert.equal(m3.code, 0, m3.err)
   assert.ok(!isWarning(m3), m3.out)
   assert.equal(warnedLines(main).length, 1)
@@ -143,6 +152,7 @@ test('2c: main, the third batch in sess-1, a reading of 140000 (the second past 
 })
 
 test('2c2: main, after the sess-1 crossing: the latch records warnedAt as a finite time no later than now', () => {
+  need('2c')
   assert.ok(Number.isFinite(latchOf('sess-1')?.warnedAt), JSON.stringify(latchOf('sess-1')))
   assert.ok(latchOf('sess-1').warnedAt <= Date.now())
 })
@@ -180,6 +190,7 @@ test('2d: seat-parent past the tier on an unwarned parent, and seat-fresh: a sea
 // The same record and the same transcript path as sess-1, whose warned line the record already carries: a new
 // session id starts its own latch and warns in its own right, and the record then holds one line per session.
 test('2e: main, already carrying sess-1\'s warned line, read by sess-2 at 10000 then 125000: sess-2 warns once, the record holds the sess-1 and sess-2 lines, the sess-2 latch warned', () => {
+  need('2c')
   bridge('sess-2')
   write(main.transcript, lines(entry(10000)))
   run(main, 'sess-2')
@@ -235,6 +246,7 @@ test('2i2: stop-session (the stop file in the session\'s repo) and stop-record (
     write(path.join(stateDir(sid), 'gauge.json'), JSON.stringify({ session_id: sid, firstUsed: 10000, lastUuid: null, unknownRun: 0, warned: false, warnedTier: null }))
   }
   const stopRuns = [stopS, stopR].map((f) => run(f, `st-${path.basename(f.proj)}`))
+  const stopSWarnedWhileStopped = warnedLines(stopS)
   fs.rmSync(path.join(stopS.proj, '.doctrine/auto-cycle.stop'))
   const unstopped = run(stopS, 'st-stop-session')
   for (const r of stopRuns) {
@@ -242,6 +254,7 @@ test('2i2: stop-session (the stop file in the session\'s repo) and stop-record (
     assert.equal(r.out, '')
     assert.match(r.err, /gauge skipped — auto-cycle is stopped by the stop file/)
   }
+  assert.deepEqual(stopSWarnedWhileStopped, [])
   assert.equal(warnedLines(stopR).length, 0)
   assert.ok(isWarning(unstopped), `${unstopped.out} ${unstopped.err}`)
   assert.equal(warnedLines(stopS).length, 1)
@@ -292,6 +305,7 @@ const foreignLatch = { session_id: 'sess-someone-else', firstUsed: 100000, lastU
 test('3k: without the gauge, the planted gauge.json for sess-fl names sess-someone-else, warned, first reading 100000 (floor 165000, above the 130000 crossing) and lastUuid fl-last, the uuid of the foreign-latch transcript\'s last entry', () => {
   bridge('sess-fl'); write(foreign.transcript, lines(user(), entry(10000, { uuid: 'fl-last' })))
   write(path.join(stateDir('sess-fl'), 'gauge.json'), JSON.stringify(foreignLatch))
+  done.add('3k')
   const planted = JSON.parse(fs.readFileSync(path.join(stateDir('sess-fl'), 'gauge.json'), 'utf8'))
   assert.deepEqual(planted, foreignLatch)
   assert.notEqual(planted.session_id, 'sess-fl')
@@ -300,6 +314,7 @@ test('3k: without the gauge, the planted gauge.json for sess-fl names sess-someo
 })
 
 test('2t: foreign-latch, another session\'s warned latch in sess-fl\'s state dir: the 10000 batch prints nothing and writes sess-fl\'s own latch (first reading 10000, lastUuid fl-last, not warned); the 130000 batch then warns with the line - auto-cycle: warned sess-fl 120000', () => {
+  need('3k')
   const fa = run(foreign, 'sess-fl')
   const la = latchOf('sess-fl')
   fs.appendFileSync(foreign.transcript, lines(user(), entry(130000, { uuid: 'fl-cross' })))
@@ -322,6 +337,7 @@ test('2k: malformed, tier 12k, readings 10000 then 190000: malformed tier "12k" 
   const mb = run(mal, 'sess-m')
   assert.ok(ma.ctx.includes('malformed tier "12k"'), ma.out)
   assert.ok(mb.ctx.includes('malformed tier "12k"'), mb.out)
+  assert.ok(!isWarning(ma), ma.out)
   assert.ok(!isWarning(mb))
   assert.equal(warnedLines(mal).length, 0)
 })
@@ -343,6 +359,7 @@ test('2m: low, tier 1000 under the floor 75000 (first reading 10000): the floor 
   const lb = run(low, 'sess-l')
   fs.appendFileSync(low.transcript, lines(entry(floor + 1)))
   const lc = run(low, 'sess-l')
+  done.add('2m')
   assert.ok(la.ctx.includes(`tier 1000 below the floor ${floor}, raised to the floor`), la.out)
   assert.ok(!isWarning(la))
   assert.ok(!isWarning(lb), lb.out)
@@ -359,6 +376,7 @@ test('2m2: low-eq, tier 1000 under the floor 75000: no warning at 10000 or 74999
   const leb = run(lowEq, 'sess-le')
   fs.appendFileSync(lowEq.transcript, lines(entry(floor)))
   const lec = run(lowEq, 'sess-le')
+  done.add('2m2')
   assert.ok(!isWarning(lea), lea.out)
   assert.ok(!isWarning(leb), leb.out)
   assert.ok(isWarning(lec), lec.out)
@@ -386,6 +404,7 @@ test('2o: other-bridge, a bridge file for sess-o whose session_id is sess-someon
   const oth = fixture('other-bridge', { cycle: ['- auto-cycle: on cap 10 tier 60%'] })
   bridge('sess-o', W, 'sess-someone-else'); write(oth.transcript, lines(entry(10000)))
   const oa = run(oth, 'sess-o')
+  done.add('2o')
   assert.ok(oa.ctx.includes('window unknown'), oa.out)
 })
 
@@ -438,6 +457,7 @@ test('2s: big-tail, a 600 KB tool result after the 130000 entry before-big: the 
   const BIG_RESULT = JSON.stringify({ type: 'user', uuid: 'big', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', content: 'x'.repeat(600 * 1024) }] } })
   fs.appendFileSync(big.transcript, lines(user(), entry(130000, { uuid: 'before-big' }), BIG_RESULT))
   const bgb = run(big, 'sess-big')
+  done.add('2s')
   assert.ok(isWarning(bgb), `${bgb.out.slice(0, 400)} ${bgb.err}`)
   assert.ok(bgb.ctx.includes('130000'))
   assert.equal(latchOf('sess-big')?.lastUuid, 'before-big')
@@ -450,6 +470,7 @@ test('2s2: huge-tail, a 2200 KB tool result after the 130000 entry before-huge: 
   const HUGE_RESULT = JSON.stringify({ type: 'user', uuid: 'huge', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', content: 'y'.repeat(2200 * 1024) }] } })
   fs.appendFileSync(huge.transcript, lines(user(), entry(130000, { uuid: 'before-huge' }), HUGE_RESULT))
   const hgb = run(huge, 'sess-huge')
+  done.add('2s2')
   assert.ok(isWarning(hgb), `${hgb.out.slice(0, 400)} ${hgb.err}`)
   assert.ok(hgb.ctx.includes('130000'))
   assert.equal(latchOf('sess-huge')?.lastUuid, 'before-huge')
@@ -502,6 +523,7 @@ test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below t
   g2 = post('g1')
   fs.appendFileSync(gT, lines(up99))
   g3 = post('g1')
+  done.add('codex 1b')
   assert.equal(g0.code, 0, g0.err)
   assert.equal(g0.out, '')
   assert.equal(g1.code, 0, g1.err)
@@ -513,6 +535,7 @@ test('codex 1b: gauge, tier 90000, on TUI_TURN (17503) then up95: silent below t
 })
 
 test('codex 1b2: gauge, a second PostToolUse after the same token_count exits 0 with nothing on stdout and stderr the one line dctr: gauge skipped — the batch of this token_count was already read; up99 in session g1 exits 0 with no warning, one warned line, and the latch\'s lastUuid 2026-09-28T18:53:59.000Z, up99\'s token_count', () => {
+  need('codex 1b')
   assert.equal(g2.code, 0, g2.err)
   assert.equal(g2.out, '')
   assert.equal(g2.err, 'dctr: gauge skipped — the batch of this token_count was already read\n')
@@ -523,16 +546,19 @@ test('codex 1b2: gauge, a second PostToolUse after the same token_count exits 0 
 })
 
 test('codex 1b3: gauge, session g2 on TUI_TURN then up95 warns once more, with its own line - auto-cycle: warned g2 90000', () => {
+  need('codex 1b')
   const g2T = rollout(gg, 'g2', F.TUI_TURN)
   post('g2', g2T)
   fs.appendFileSync(g2T, lines(up95))
   const g4 = post('g2', g2T)
+  done.add('codex 1b3')
   assert.ok(g4.j?.hookSpecificOutput?.additionalContext.includes('auto-cycle: ready'), g4.out)
   assert.equal(warned().length, 2)
   assert.equal(warned()[1], '- auto-cycle: warned g2 90000')
 })
 
 test('codex 1b4: gauge, a seat PostToolUse (POST_MAIN with agent_id a1, and the captured POST_SEAT) prints nothing, writes no latch for g3 and no third warned line', () => {
+  need('codex 1b3')
   const gs = post('g3', gT, { agent_id: 'a1', agent_type: 'worker' })
   const gSeat = gauge(as(F.POST_SEAT, gg, 'g3', gT))
   assert.equal(gs.out, '')
@@ -580,6 +606,7 @@ test('codex 1b8: gauge-iso, tier 100000, beside another session\'s newer rollout
   const isoT = rollout(isoG, 'i1', F.TUI_TURN)
   write(path.join(isoG.dir, 'sessions', 'rollout-2026-09-28T19-00-00-other.jsonl'), lines(F.TUI_TURN.map((l) => l.replace('"input_tokens":17503', '"input_tokens":230000'))))
   const iso = gauge(as(F.POST_MAIN, isoG, 'i1', isoT))
+  done.add('codex 1b8')
   assert.equal(iso.code, 0, iso.err)
   assert.equal(iso.out, '')
   assert.equal(latchOf('i1')?.firstUsed, 17503)
@@ -656,6 +683,7 @@ test('3d: without the gauge, off ends on off after an on line, none has no on or
 })
 
 test('3e: without the gauge, unknown has no transcript, sess-nb has no bridge file, and sess-o\'s bridge file names sess-someone-else', () => {
+  need('2o')
   assert.ok(!fs.existsSync(unk.transcript))
   assert.ok(!fs.existsSync(bridgeFile('sess-nb')))
   assert.equal(JSON.parse(fs.readFileSync(bridgeFile('sess-o'), 'utf8')).session_id, 'sess-someone-else')
@@ -664,6 +692,7 @@ test('3e: without the gauge, unknown has no transcript, sess-nb has no bridge fi
 const onTier = (f) => /^- auto-cycle: on cap \d+ tier (\S+)$/m.exec(fs.readFileSync(f.recordAbs, 'utf8'))?.[1]
 const usages = (f) => parsed(fs.readFileSync(f.transcript, 'utf8')).filter((e) => e?.type === 'assistant' && e.message?.usage).map(tot)
 test('3f: without the gauge, low and low-eq carry tier 1000 under their floor 75000 (first reading 10000 plus 65000), low reads 10000, 74999, 75001 and low-eq 10000, 74999, 75000', () => {
+  need('2m', '2m2')
   const [lu, eu] = [usages(low), usages(lowEq)]; const fl = lu[0] + HANDOFF_COST_TOKENS
   assert.equal(onTier(low), '1000')
   assert.equal(onTier(lowEq), '1000')
@@ -676,12 +705,14 @@ test('3f: without the gauge, low and low-eq carry tier 1000 under their floor 75
 
 const hasUsage = (x) => parsed(x).some((e) => e?.type === 'assistant' && e.message?.usage)
 test('3h: without the gauge, big-tail\'s last 512 KB holds no assistant entry with usage and the whole file does', () => {
+  need('2s')
   const buf = fs.readFileSync(big.transcript); const t = buf.subarray(buf.length - 512 * 1024).toString('utf8')
   assert.ok(!hasUsage(t.slice(t.indexOf('\n') + 1)))
   assert.ok(hasUsage(buf.toString('utf8')))
 })
 
 test('3h2: without the gauge, huge-tail\'s last 2 MB holds no assistant entry with usage and the whole file does', () => {
+  need('2s2')
   const buf = fs.readFileSync(huge.transcript); const t = buf.subarray(buf.length - 2 * 1024 * 1024).toString('utf8')
   assert.ok(!hasUsage(t.slice(t.indexOf('\n') + 1)))
   assert.ok(hasUsage(buf.toString('utf8')))
@@ -692,6 +723,7 @@ test('3g: without the gauge, bridgeFile(sess-x) is the session\'s state dir plus
 })
 
 test('codex 3c, 3d: without the gauge, TUI_TURN carries input_tokens 17503 and its last token_count reads 17503, above the tier 10000 and below 100000; up95 and up99 each differ from TUI_NEXT in one line, carrying last_token_usage input_tokens 95000, and 99000 with the timestamp 2026-09-28T18:53:59.000Z; gauge-iso\'s other rollout carries input_tokens 230000', () => {
+  need('codex 1b8')
   assert.ok(F.TUI_TURN.some((l) => l.includes('"input_tokens":17503')))
   const lastCount = F.TUI_TURN.map((l) => JSON.parse(l)).filter((e) => e.type === 'event_msg' && e.payload?.type === 'token_count').at(-1).payload.info.last_token_usage.input_tokens
   assert.equal(lastCount, 17503)

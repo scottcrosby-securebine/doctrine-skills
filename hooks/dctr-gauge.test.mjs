@@ -290,11 +290,19 @@ test('1q: gaugeStep on missing, stale, unparseable, missing: no warning on the f
 test('1r: gaugeStep on a 5000 reading after two unknowns resets the run to 0, so two more missing readings do not warn', () => {
   assert.equal(g1.latch.unknownRun, 0)
   assert.deepEqual(g1, { latch: fresh({ firstUsed: 5000, lastUuid: 'g' }), warn: false, warnedTier: null, facts: [] })
-  const two = step(step(g1.latch, { unknown: 'missing' }).latch, { unknown: 'missing' })
+  const one = step(g1.latch, { unknown: 'missing' })
+  assert.equal(one.warn, false)
+  assert.deepEqual(one, { latch: fresh({ firstUsed: 5000, lastUuid: 'g', unknownRun: 1 }), warn: false, warnedTier: null, facts: [fact('missing', 1)] })
+  const two = step(one.latch, { unknown: 'missing' })
   assert.equal(two.warn, false)
   assert.deepEqual(two, { latch: fresh({ firstUsed: 5000, lastUuid: 'g', unknownRun: 2 }), warn: false, warnedTier: null, facts: [fact('missing', 2)] })
   assert.deepEqual(g10, g1)
-  assert.deepEqual(step0(step0(g10.latch, { unknown: 'missing' }).latch, { unknown: 'missing' }), two)
+  const one0 = step0(g10.latch, { unknown: 'missing' })
+  assert.equal(one0.warn, false)
+  assert.deepEqual(one0, one)
+  const two0 = step0(one0.latch, { unknown: 'missing' })
+  assert.equal(two0.warn, false)
+  assert.deepEqual(two0, two)
 })
 
 test('1s: gaugeStep with an unresolved tier (null, text 12k) does not warn on a 190000 reading', () => {
