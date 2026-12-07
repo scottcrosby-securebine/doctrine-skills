@@ -43,12 +43,13 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const rows = (t) => { const r = Array.isArray(t) ? t : Object.entries(t); assert.ok(r.length > 0, 'the table is empty'); return r }
 // Each test by its key, the title up to its first colon, once it starts, and once it throws anything but an assertion;
 // the error is rethrown as it was thrown.
-const started = new Set(), crashed = new Set()
+// Every test's key in file order, as registered, so the last test can name each earlier one that did not run.
+const started = new Set(), crashed = new Set(), registered = []
 const key = (title) => title.split(':')[0]
-const test = (title, fn) => nodeTest(title, async () => {
+const test = (title, fn) => { registered.push(key(title)); return nodeTest(title, async () => {
   started.add(key(title))
   try { await fn() } catch (e) { if (!(e instanceof assert.AssertionError)) crashed.add(key(title)); throw e }
-})
+}) }
 /** Throws a plain Error unless the test keyed `k` ran without throwing anything but an assertion. */
 const need = (k, what) => { if (!started.has(k) || crashed.has(k)) throw new Error(`${k} did not complete: ${what}`) }
 
@@ -178,16 +179,19 @@ test('clause 2b2: a watcher started again on that run: no report raised again', 
 
 // ---------------------------------------------------------------- exits and unknown reads (E15-D11, D111, D110)
 
+let live
 test('clause 2c: a pane reporting no agent session, a reset line after its create line, and a create line naming no worktree, over two polls: no throw, one exit naming role a, and every pane read names a\'s pane', () => {
   const exit = fixture({ a: { session: null } }, { extraLog: ['2026-11-09T09:05:00Z orchestrator reset a HEAD', '2026-11-09T09:06:00Z orchestrator create z w9:p9'] })
   const w = watcher(exit)
   assert.doesNotThrow(() => polls(exit, w, 2))
+  // As the selftest did: 2d's fixture is built and polled before either outcome is read.
+  live = fixture({ a: {} }, { extraLog: ['2026-11-09T09:05:00Z orchestrator reset a HEAD'] })
+  polls(live, watcher(live), 2)
   assert.deepEqual(events(exit), [`exit a ${exit.pane.a}`], show(exit))
   assert.ok(shimLog(exit).filter((e) => e.argv[1] === 'get').every((e) => e.argv[2] === exit.pane.a), show(exit))
 })
 test('clause 2d: a pane still reporting an agent session, a reset line after its create line, over two polls: no event', () => {
-  const live = fixture({ a: {} }, { extraLog: ['2026-11-09T09:05:00Z orchestrator reset a HEAD'] })
-  polls(live, watcher(live), 2)
+  need('clause 2c', 'the live fixture and its two polls')
   assert.equal(events(live).length, 0, show(live))
 })
 test('clause 2e: a pane read that fails, then one that prints {}: no event, no typing call, and two pane reads', () => {
@@ -986,7 +990,8 @@ test('clause 3j: without the watcher: the 2bl2 events.log reads as unwoken, unfi
 const fixtureDirs = () => fs.readdirSync(tmp).filter((d) => /^f\d+$/.test(d)).map((d) => path.join(tmp, d))
 test('every fixture in this file: no shim log but the shim proof\'s holds a typing call (run, send-text, send-keys, prompt), and every events.log line starts with an ISO time', () => {
   need('the shim\'s log, without the watcher', 'shimProof')
-  if (crashed.size) throw new Error(`${[...crashed].join(', ')} did not complete: the fixtures and events.log lines this test reads`)
+  const missing = registered.slice(0, -1).filter((k) => !started.has(k) || crashed.has(k))
+  if (missing.length) throw new Error(`${missing.join(', ')} did not complete: the fixtures and events.log lines this test reads`)
   const typed = fixtureDirs().filter((d) => shimLog({ dir: d }).some((e) => e.typed))
   // Only the empty element after the last newline is dropped, so an empty line inside the log is checked and fails.
   const logLines = (t) => { const l = t.split('\n'); if (l.at(-1) === '') l.pop(); return l }

@@ -16,8 +16,10 @@
 // "clause 3" prove, without the watcher, that the fixtures and instruments carry what the clause 2 tests rest on;
 // clause 3g is split, its claude stub half here and its held fixture half in hooks/dctr-lanewatch.test.mjs. Clause 2ap2
 // runs this file's own contender `stop` and `gate` lines, read from this file's source, in a worker. A process this
-// file spawns through proc is killed with SIGKILL past 60 s and resolves with its code null, which fails a test
-// asserting code 0 or 1 and passes one asserting only a non-zero code; spawnSync calls carry a timeout. The tests share
+// file spawns through proc is killed with SIGKILL past 20 s and resolves with its code null, which fails a test
+// asserting code 0 or 1 and passes one asserting only a non-zero code. Every wait, sleep, kill timer and timeout in a
+// ported clause is the old selftest's for the same wait; a spawnSync call the old selftest gave no timeout has none,
+// except spawnSync('true'), which carries 10 s, as does the tab create call in the test that ports no clause. The tests share
 // fixtures, TMPDIR and stub programs, and run in file order: some read what an earlier test left, and each of those
 // first calls need(), which throws a plain Error, never an assertion, when that earlier test did not run or threw
 // anything but an assertion, so a crash upstream makes the reader error instead of failing an assertion. Files go under a temp
@@ -144,7 +146,7 @@ function proc(args, env, cwd = tmp) {
     let o = '', e = ''
     c.stdout.on('data', (d) => { o += d }); c.stderr.on('data', (d) => { e += d })
     c.on('error', reject)
-    const kill = setTimeout(() => c.kill('SIGKILL'), 60000)
+    const kill = setTimeout(() => c.kill('SIGKILL'), 20000)
     c.on('close', (code) => { clearTimeout(kill); resolve({ code, out: o, err: e.trim() }) })
   })
 }
@@ -194,7 +196,7 @@ test('clause 2t: a watcher running, then a second watcher and a second start: ea
   const watchEnv = { DCTR_RUN: single.run, PATH: `${bin}:${process.env.PATH}`, TMPDIR: T, SHIM_DIR: single.dir }
   const first = own(spawn(process.execPath, [WATCH], { env: { ...SCRUBBED, ...watchEnv }, stdio: 'ignore' }))
   const lock = path.join(single.run, 'lanewatch.lock')
-  for (const t = Date.now() + 60000; Date.now() < t && !fs.existsSync(lock);) sleep(50)
+  for (let t = 0; t < 100 && !fs.existsSync(lock); t++) sleep(50)
   const rSecond = await proc([], watchEnv)
   const rStart2 = await proc(['start'], { ...watchEnv, DCTR_ROLE: 'orchestrator', HERDR_PANE_ID: 'w0:p0', HERDR_WORKSPACE_ID: 'w0' }, single.repo)
   const firstAlive = first.exitCode === null
@@ -356,7 +358,7 @@ test('clause 2ar: stop on a holder that takes 1.5 s to release after its signal:
   const slowLock = path.join(slowExit.run, 'lanewatch.lock')
   const slowHolder = own(spawn(process.execPath, ['-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(slowLock)}, 'pid ' + process.pid + '\\nns -\\ntoken \\n')
 process.on('SIGTERM', () => setTimeout(() => { fs.rmSync(${JSON.stringify(slowLock)}); process.exit(0) }, 1500)); setInterval(() => {}, 1000)`], { stdio: 'ignore' }))
-  for (const t = Date.now() + 60000; Date.now() < t && !lockPid(slowLock);) sleep(50)
+  for (let t = 0; t < 100 && !lockPid(slowLock); t++) sleep(50)
   const rSlow = await proc(['stop'], { DCTR_RUN: slowExit.run, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: T, SHIM_DIR: slowExit.dir })
   const slowGone = !fs.existsSync(slowLock)
   slowHolder.kill('SIGKILL')
@@ -391,6 +393,7 @@ test('clause 2aw: a lock whose holder names another pid namespace, its pid dead 
 })
 test('clause 2bb: a dead holder\'s lock behind a .break gate older than its limit: the first take false, the second true', async () => {
   need('clause 2av', 'lockState.lk and lockState.dead')
+  need('clause 2aw', 'its foreign lock removed')
   const { lk, dead } = lockState
   // WB30's bound: taken through takeRunLock, so it carries this process's pid namespace on any host (WB45).
   const tookOwn = takeRunLock(lk); const oldT = (Date.now() - 10 * POLL_MS) / 1000; fs.utimesSync(lk, oldT, oldT)
@@ -427,7 +430,7 @@ test('clause 2ba: a running watcher whose lock comes to name another live holder
   const paneText = () => readOr(paneFile)
   const ended = new Promise((r) => w.on('exit', (code) => r(code)))
   // The lock is taken away only once the watcher has written its first status row.
-  for (const t = Date.now() + 60000; Date.now() < t && !/last poll /.test(paneText());) sleep(50)
+  for (let t = 0; t < 200 && !/last poll /.test(paneText()); t++) sleep(50)
   lost.statusFirst = /last poll /.test(paneText())
   const other = own(spawn('sleep', ['60']))
   write(llock, lockText(other.pid))
@@ -455,8 +458,7 @@ test('clause 2ay: start whose own watcher never runs (no node on its PATH) while
   const twin = fixture({}), emptyDir2 = path.join(tmp, 'empty-path-2'); fs.mkdirSync(emptyDir2)
   const twinEnv = { DCTR_ROLE: 'orchestrator', DCTR_RUN: twin.run, HERDR_PANE_ID: 'w0:p0', HERDR_WORKSPACE_ID: 'w0', PATH: `${bin}:${emptyDir2}`, TMPDIR: T, SHIM_DIR: twin.dir }
   const started = proc(['start'], twinEnv, twin.repo)
-  // The direct watcher starts once start has run its watcher's pane, so it takes the lock during start's wait.
-  for (const t = Date.now() + 60000; Date.now() < t && !shimLog(twin).some((e) => e.argv[0] === 'pane' && e.argv[1] === 'run');) sleep(50)
+  sleep(1500)
   const direct = own(spawn(process.execPath, [WATCH], { env: { ...SCRUBBED, DCTR_RUN: twin.run, PATH: `${bin}:${process.env.PATH}`, TMPDIR: T, SHIM_DIR: twin.dir }, stdio: 'ignore' }))
   const rTwin = await started
   direct.kill('SIGKILL')
@@ -523,7 +525,7 @@ test('clause 2bf: an account event from a watcher whose plugin path and run path
   const cmd = line.split('roll, then run: ')[1] ?? ''
   const stubDir = path.join(tmp, 'argv-stub'), argvLog = path.join(tmp, 'argv.json')
   write(path.join(stubDir, 'node'), `#!${process.execPath}\nrequire('fs').writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2)))\n`); fs.chmodSync(path.join(stubDir, 'node'), 0o755)
-  spawnSync('/bin/sh', ['-c', cmd], { env: { PATH: `${stubDir}:/usr/bin:/bin` }, timeout: 60000 })
+  spawnSync('/bin/sh', ['-c', cmd], { env: { PATH: `${stubDir}:/usr/bin:/bin` } })
   const got = fs.existsSync(argvLog) ? JSON.parse(fs.readFileSync(argvLog, 'utf8')) : null
   assert.deepEqual(got, [path.join(tmp, 'plug in', 'hooks/dctr-send.mjs'), 'wake-all', sRun], JSON.stringify([cmd, got]))
 })
@@ -605,7 +607,7 @@ test('clause 2ap: the run lock under every schedule of two and three contenders,
     for (let i = 0; i < N; i++) Atomics.store(phase, i, 2)
     const workers = live.slice(0, N).map((p, id) => new Worker(workerFile, { workerData: { sab, id, n: N, statePath: STATE, box, pid: p.pid, kind: kinds[id] ?? 'take', watchPath: WATCH } }))
     await new Promise((r) => setTimeout(r, 500))
-    const stalled = (t0) => { if (Date.now() - t0 > 120000) throw new Error('unjudged: a contender stalled in the interleaving test') }
+    const stalled = (t0) => { if (Date.now() - t0 > 30000) throw new Error('unjudged: a contender stalled in the interleaving test') }
     const settle = (id) => { const t0 = Date.now(); while (Atomics.load(phase, id) === 0) { stalled(t0); Atomics.wait(phase, id, 0, 50) } }
     const finished = (id) => { const t0 = Date.now(); while (Atomics.load(phase, id) !== 2) { stalled(t0); if (Atomics.load(phase, id) === 1) { Atomics.store(turn, id, 1); Atomics.notify(turn, id) } Atomics.wait(phase, id, Atomics.load(phase, id), 20) } }
     const age = () => { for (const f of fs.readdirSync(box)) { const old = (Date.now() - 600000) / 1000; fs.utimesSync(path.join(box, f), old, old) } }
@@ -688,11 +690,11 @@ gate(); Atomics.store(steps, 0, 2)`, { eval: true, workerData: sab })
   const until = (f, ms) => { const t = Date.now() + ms; while (!f()) { if (Date.now() > t) return false; sleep(5) } return true }
   Atomics.store(turn, 0, 1)
   Atomics.store(go, 0, 1); Atomics.notify(go, 0)
-  const parked = until(() => Atomics.load(steps, 0) === 1 && Atomics.load(phase, 0) === 1, 60000)
+  const parked = until(() => Atomics.load(steps, 0) === 1 && Atomics.load(phase, 0) === 1, 5000)
   const waits = new Int32Array(sab, 20, 2), returned = Atomics.load(waits, 1)
-  const woke = until(() => Atomics.notify(turn, 0) > 0, 60000)
+  const woke = until(() => Atomics.notify(turn, 0) > 0, 5000)
   // Judged once the worker has handled that notify: its wait returned, and it then stepped or waits again.
-  const handled = until(() => Atomics.load(waits, 1) > returned && (Atomics.load(steps, 0) === 2 || Atomics.load(waits, 0) > Atomics.load(waits, 1)), 60000)
+  const handled = until(() => Atomics.load(waits, 1) > returned && (Atomics.load(steps, 0) === 2 || Atomics.load(waits, 0) > Atomics.load(waits, 1)), 5000)
   const afterLate = Atomics.load(steps, 0)
   Atomics.store(turn, 0, 1); Atomics.notify(turn, 0)
   until(() => Atomics.load(steps, 0) === 2, 2000)
@@ -721,7 +723,7 @@ test('clause 2bh: start with a PATH over 1024 bytes: exit 0, a launch line `sh <
   rLo = await proc(['start'], loEnv, lo.repo)
   await proc(['stop'], loEnv)
   loOrch = laneOf(fs.readFileSync(path.join(lo.run, 'lane.log'), 'utf8'), 'orchestrator')
-  if (loOrch) spawnSync('/bin/sh', ['-c', loOrch.launch], { env: {}, timeout: 60000 })
+  if (loOrch) spawnSync('/bin/sh', ['-c', loOrch.launch], { env: {}, timeout: 20000 })
   const loStarted = envOf(claudeEnvLog)
   const d = JSON.stringify([rLo, loOrch, loStarted.DCTR_ROLE, loStarted.PATH === LO_PATH])
   assert.equal(rLo.code, 0, d)
@@ -739,7 +741,7 @@ const tailTarget = path.join(tmp, 'tail-target')
 const tailStub = `#!/bin/sh\nf=$(/bin/cat ${shq(tailTarget)})\nprintf '\\n/usr/bin/touch %s\\n' "$f.tail" >> "$f"\n`
 const runTail = (file, line) => {
   fs.writeFileSync(path.join(claudeStub, 'claude'), tailStub); fs.writeFileSync(tailTarget, file); fs.rmSync(`${file}.tail`, { force: true })
-  try { const r = spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 60000 }); return { code: r.status, tail: fs.existsSync(`${file}.tail`), grew: fs.readFileSync(file, 'utf8') } } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
+  try { const r = spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 20000 }); return { code: r.status, tail: fs.existsSync(`${file}.tail`), grew: fs.readFileSync(file, 'utf8') } } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
 }
 test('clause 2bh2: that launch file, appended to by the claude it starts: sh runs nothing after claude exits, and the appended touch line is there', () => {
   need('clause 2bh', 'its start, lo and loOrch')
@@ -755,10 +757,12 @@ const pm = { pane: 'w0:pm' }
 const argvLog = path.join(tmp, 'pm-argv.log')
 const argvRun = (line) => {
   fs.writeFileSync(path.join(claudeStub, 'claude'), `#!/bin/sh\nprintf '%s\\n' "$@" > ${shq(argvLog)}\n`); fs.rmSync(argvLog, { force: true })
-  try { spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 60000 }); return fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean) : null } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
+  try { spawnSync('/bin/sh', ['-c', line], { env: {}, timeout: 20000 }); return fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean) : null } finally { fs.writeFileSync(path.join(claudeStub, 'claude'), stubText) }
 }
 test('clause 2bi0: every start before this one, the 2bh start included, made no config dir', () => {
   need('clause 2bh', 'its start and rLo')
+  // Every earlier test that runs start, so "every start before this one" holds only when each of them ran.
+  for (const k of ['clause 2q', 'clause 2t', 'clause 2u', 'clause 2u2', 'clause 2ad', 'clause 2ae', 'clause 2aj', 'clause 2ak', 'clause 2aq', 'clause 2ay', 'start whose tab create reply names no pane']) need(k, 'its start')
   pm.fx = fixture({})
   write(path.join(pm.fx.run, 'model', 'orchestrator'), 'claude-opus-5-5\n')
   assert.equal(rLo.code, 0)
@@ -812,7 +816,7 @@ function liveWatcher(fx) {
     let o = ''
     c.stdout.on('data', (d) => { o += d; if (/last poll /.test(o)) c.kill('SIGTERM') })
     c.on('error', reject)
-    const kill = setTimeout(() => c.kill('SIGKILL'), 60000)
+    const kill = setTimeout(() => c.kill('SIGKILL'), 20000)
     c.on('close', (code, sig) => { clearTimeout(kill); resolve({ code, sig, out: o }) })
   })
 }
@@ -854,7 +858,7 @@ test('clause 3g2: without the watcher: sh runs the line 2bh2\'s claude appends t
 
 test('clause 3g (claude stub half): without the watcher: the claude stub exits 0 and logs the PATH it was started with, and PATH=<that PATH> alone is over 1024 bytes', () => {
   const stubLog = path.join(tmp, 'claude-env-proof.log')
-  const proof = spawnSync('/bin/sh', ['-c', `${shq(path.join(claudeStub, 'claude'))}; cp ${shq(claudeEnvLog)} ${shq(stubLog)}`], { env: { PATH: LO_PATH }, timeout: 60000 })
+  const proof = spawnSync('/bin/sh', ['-c', `${shq(path.join(claudeStub, 'claude'))}; cp ${shq(claudeEnvLog)} ${shq(stubLog)}`], { env: { PATH: LO_PATH } })
   assert.equal(proof.status, 0)
   assert.equal(envOf(stubLog).PATH, LO_PATH)
   assert.ok(Buffer.byteLength(`PATH=${shq(LO_PATH)}`) > 1024)
@@ -863,7 +867,7 @@ test('clause 3g (claude stub half): without the watcher: the claude stub exits 0
 test('clause 3e: without the watcher: the shim refuses a pane run line of 1105 bytes with herdr\'s pane_send_failed error naming a 1105-byte line, and runs a short one', () => {
   const fx = fixture({})
   process.env.SHIM_DIR = fx.dir
-  const runLine = (line) => spawnSync(path.join(bin, 'herdr'), ['pane', 'run', 'w9:p9', line], { encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin' }, timeout: 60000 })
+  const runLine = (line) => spawnSync(path.join(bin, 'herdr'), ['pane', 'run', 'w9:p9', line], { encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin' } })
   const over = runLine(`true ${'x'.repeat(1100)}`), under = runLine('true')
   const d = JSON.stringify([over.status, over.stderr, under.status])
   assert.equal(over.status, 1, d)
@@ -875,7 +879,7 @@ test('clause 3e: without the watcher: the shim refuses a pane run line of 1105 b
 test('clause 3f: without the watcher: the empty directory 2aq puts on the pane\'s PATH is empty and holds no node', () => {
   need('clause 2aq', 'the empty directory it made')
   const e = path.join(tmp, 'empty-path')
-  const found = spawnSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: e }, encoding: 'utf8', timeout: 60000 })
+  const found = spawnSync('/bin/sh', ['-c', 'command -v node'], { env: { PATH: e }, encoding: 'utf8' })
   assert.equal(fs.readdirSync(e).length, 0)
   assert.notEqual(found.status, 0, found.stdout)
 })
@@ -883,7 +887,7 @@ test('clause 3f: without the watcher: the empty directory 2aq puts on the pane\'
 test('clause 3i: without the watcher: a line written to stderr after a status row with no newline, on the descriptor stdout shares, lands on the status row', () => {
   // 2ba2's instrument: two writers on one file descriptor keep their order.
   const f = path.join(tmp, 'shared-fd.out'), fd = fs.openSync(f, 'w')
-  spawnSync('/bin/sh', ['-c', "printf '\\rlast poll x · 1 roles'; printf 'dctr-lanewatch: it ends\\n' >&2"], { stdio: ['ignore', fd, fd], timeout: 60000 })
+  spawnSync('/bin/sh', ['-c', "printf '\\rlast poll x · 1 roles'; printf 'dctr-lanewatch: it ends\\n' >&2"], { stdio: ['ignore', fd, fd] })
   fs.closeSync(fd)
   // Unfiltered, as the old selftest read it: an empty first row must fail shared[0].
   const shared = fs.readFileSync(f, 'utf8').split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1))
