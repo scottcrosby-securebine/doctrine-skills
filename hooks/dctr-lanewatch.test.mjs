@@ -104,7 +104,9 @@ const TYPING = ['run', 'send-text', 'send-keys', 'prompt']
 const shimLog = (fx) => fs.readFileSync(path.join(fx.dir, 'shim.log'), 'utf8').split('\n').filter(Boolean).map((l) => {
   const [st, caller, ...argv] = l.split('\t'); return { argv, caller, failed: st === 'failed', typed: TYPING.includes(argv[1]) }
 })
-const events = (fx) => { try { return fs.readFileSync(path.join(fx.run, 'events.log'), 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').slice(1).join(' ')) } catch { return [] } }
+const fullEvents = (fx) => { try { return fs.readFileSync(path.join(fx.run, 'events.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } }
+const text = (l) => l.split(' ').slice(1).join(' ')
+const events = (fx) => fullEvents(fx).map(text)
 const notes = (fx) => shimLog(fx).filter((e) => e.argv[0] === 'notification')
 /** `k` polls of watcher `w` over fixture `fx`. */
 const polls = (fx, w, k = 1) => { process.env.SHIM_DIR = fx.dir; for (let j = 0; j < k; j++) w.poll() }
@@ -489,7 +491,7 @@ test('clause 2ab: watch with a timer that stops it at its second wait: watch is 
   let loopPolls = 0
   const counting = { poll: () => { loopPolls += 1 } }
   process.env.SHIM_DIR = looped.dir
-  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw new Error('stop') }).catch(() => {})
+  await lanewatch.watch?.(counting, async (ms) => { waits.push(ms); if (waits.length >= 2) throw new Error('stop') }).catch((e) => { if (e?.message !== 'stop') throw e })
   assert.equal(typeof lanewatch.watch, 'function')
   assert.deepEqual(waits, [POLL_MS, POLL_MS])
   assert.equal(loopPolls, 2)
@@ -629,7 +631,6 @@ test('clause 2bg: pending X1.md for a working pane (a), a failing pane (c) and a
 // A row is what a terminal shows between newlines: the text after its last carriage return.
 const paneRows = (out) => out.split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1)).filter(Boolean)
 const STATUS_ROW = /^last poll (\S+) · (\d+) roles$/
-const fullEvents = (fx) => { try { return fs.readFileSync(path.join(fx.run, 'events.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } }
 const LOUD = '>>> WAITING ON YOU: '
 
 test('clause 2bk: a Blocked record and a report, then a restart and a second report: both lines reach the pane byte for byte; the restarted watcher prints only the new report line', () => {
@@ -668,7 +669,7 @@ test('clause 2bl: the loud fixture: one WAITING line, after its own, for a\'s Bl
   write(path.join(loudFx.run, 'inbox/r1.md'), 'done')
   const wl = watcher(loudFx)
   polls(loudFx, wl)
-  const rowsShown = paneRows(loudFx.out), raised = fullEvents(loudFx).slice(2), text = (l) => l.split(' ').slice(1).join(' ')
+  const rowsShown = paneRows(loudFx.out), raised = fullEvents(loudFx).slice(2)
   const loud = rowsShown.filter((l) => l.startsWith(LOUD)).map((l) => l.slice(LOUD.length))
   const want = [...raised.filter((l) => / pause (a|p|al) /.test(l) || / limit a account /.test(l)).map(text), text(UNWOKEN_O)]
   // Each mark sits on the row after the line it marks: the event's own line, or the stall's notified line.
@@ -717,8 +718,7 @@ test('clause 2bl2: an unwoken, an unfinished and a skip line naming the orchestr
   write(path.join(stallFx.run, 'events.log'), STALLS.join('\n') + '\n')
   const ws = watcher(stallFx)
   polls(stallFx, ws)
-  const marks = stallFx.out.split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1)).filter((l) => l.startsWith(LOUD)).map((l) => l.slice(LOUD.length))
-  const text = (l) => l.split(' ').slice(1).join(' ')
+  const marks = paneRows(stallFx.out).filter((l) => l.startsWith(LOUD)).map((l) => l.slice(LOUD.length))
   const want = STALLS.filter((l) => l.split(' ')[2] === 'orchestrator').map(text)
   assert.equal(want.length, 3, JSON.stringify([want, marks]))
   assert.deepEqual(marks, want)
@@ -815,7 +815,7 @@ test('clause 3h: without the watcher: the loud fixture\'s m record stands paused
 test('clause 3g (held half): without the watcher: a working pane reads working through the shim, the held fixture\'s markers are X1.md and X2.md under <run>/pending/a, and there is no <run>/held/', () => {
   const fx = fixture({ a: { shim: { status: 'working' } } })
   process.env.SHIM_DIR = fx.dir
-  const g = spawnSync(path.join(bin, 'herdr'), ['pane', 'get', fx.pane.a], { encoding: 'utf8', env: { ...process.env }, timeout: 10000 })
+  const g = spawnSync(path.join(bin, 'herdr'), ['pane', 'get', fx.pane.a], { encoding: 'utf8', timeout: 10000 })
   assert.equal(JSON.parse(g.stdout).result.pane.agent_status, 'working')
   assert.deepEqual(fs.readdirSync(path.join(hm.run, 'pending', 'a')).sort(), ['X1.md', 'X2.md'])
   assert.ok(!fs.existsSync(path.join(hm.run, 'held')))
@@ -824,9 +824,9 @@ test('clause 3g (held half): without the watcher: a working pane reads working t
 test('clause 3a: without the watcher: the shim answers a null session with no agent_session, a failing pane with exit 1, an empty one with {}, a live one with its session S-up, and a notification with text that does not parse', () => {
   const fx = fixture({ dead: { session: null }, gone: { shim: { fail: true } }, blank: { shim: { empty: true } }, up: {} })
   process.env.SHIM_DIR = fx.dir
-  const get = (r) => spawnSync(path.join(bin, 'herdr'), ['pane', 'get', fx.pane[r]], { encoding: 'utf8', env: { ...process.env }, timeout: 10000 })
+  const get = (r) => spawnSync(path.join(bin, 'herdr'), ['pane', 'get', fx.pane[r]], { encoding: 'utf8', timeout: 10000 })
   const d = get('dead'), g = get('gone'), b = get('blank'), u = get('up')
-  const nt = spawnSync(path.join(bin, 'herdr'), ['notification', 'show', 't'], { encoding: 'utf8', env: { ...process.env }, timeout: 10000 })
+  const nt = spawnSync(path.join(bin, 'herdr'), ['notification', 'show', 't'], { encoding: 'utf8', timeout: 10000 })
   assert.equal(d.status, 0)
   assert.ok(!JSON.parse(d.stdout).result.pane.agent_session, d.stdout)
   assert.equal(g.status, 1)
@@ -840,7 +840,7 @@ test('the shim\'s log, without the watcher: a pane run call is logged as typed a
   const fx = fixture({ a: {} })
   shimProof = fx.dir
   process.env.SHIM_DIR = fx.dir
-  for (const args of [['pane', 'run', fx.pane.a, 'true'], ['pane', 'get', fx.pane.a]]) spawnSync(path.join(bin, 'herdr'), args, { env: { ...process.env }, timeout: 10000 })
+  for (const args of [['pane', 'run', fx.pane.a, 'true'], ['pane', 'get', fx.pane.a]]) spawnSync(path.join(bin, 'herdr'), args, { timeout: 10000 })
   assert.deepEqual(shimLog(fx).map((e) => [e.argv, e.typed]), [[['pane', 'run', fx.pane.a, 'true'], true], [['pane', 'get', fx.pane.a], false]])
 })
 

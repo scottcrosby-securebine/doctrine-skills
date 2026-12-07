@@ -80,14 +80,15 @@ const lanewatch = await import('./dctr-lanewatch.mjs')
 const { createWatcher, POLL_MS } = lanewatch
 const { laneOf, launchFlags } = await import('./dctr-run.mjs')
 const { shq } = await import('./dctr-naming.mjs')
-const { modeFile } = await import('./dctr-state.mjs')
+const STATE = path.join(import.meta.dirname, 'dctr-state.mjs')
+const { modeFile, takeRunLock, releaseRunLock, ownsRunLock, RUN_LOCK_GATE_MS: GATE_MS } = await import(STATE)
 const WATCH = path.join(import.meta.dirname, 'dctr-lanewatch.mjs')
 
 const kickoff = (h) => `# memory\n\n## Next Session Kickoff\n\nhandoff: ${h} | state: open\n`
 let n = 0
 /** A run in a git repo named `fxrepo-<n>`, one worktree per role with a kickoff chain to its record, lane.log naming
  *  each role's pane, and the shim playing those panes. */
-function fixture(roles, { extraLog = [] } = {}) {
+function fixture(roles) {
   const dir = path.join(tmp, `f${++n}`), repo = path.join(dir, `fxrepo-${n}`)
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
   const run = path.join(repo, '.doctrine/records/orchestrate'); fs.mkdirSync(run, { recursive: true })
@@ -103,7 +104,7 @@ function fixture(roles, { extraLog = [] } = {}) {
     panes[pane] = { session: p.session === undefined ? `S-${r}` : p.session, status: 'idle', ...p.shim }
     lines.push(`2026-11-09T09:00:00Z orchestrator create ${r} ${pane} ${wt} cd ${wt} && env DCTR_ROLE=${r} claude`)
   }
-  write(path.join(run, 'lane.log'), [...lines, ...extraLog].join('\n') + '\n')
+  write(path.join(run, 'lane.log'), lines.join('\n') + '\n')
   write(path.join(dir, 'shim.json'), JSON.stringify({ panes }))
   write(path.join(dir, 'shim.log'), '')
   return fx
@@ -113,9 +114,10 @@ const lockText = (pid, token = '') => `pid ${pid}\nns -\ntoken ${token}\n`
 const lockPid = (f) => { try { return /^pid (\d+)\n/.exec(fs.readFileSync(f, 'utf8'))?.[1] ?? null } catch { return null } }
 const setShimTop = (fx, patch) => { const f = path.join(fx.dir, 'shim.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...patch })) }
 const shimLog = (fx) => fs.readFileSync(path.join(fx.dir, 'shim.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-const events = (fx) => { try { return fs.readFileSync(path.join(fx.run, 'events.log'), 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').slice(1).join(' ')) } catch { return [] } }
 const polls = (fx, w, k = 1) => { process.env.SHIM_DIR = fx.dir; for (let j = 0; j < k; j++) w.poll() }
 const watcher = (fx) => { process.env.SHIM_DIR = fx.dir; fx.out = ''; return createWatcher(fx.run, { plugin: '/plugin', out: (s) => { fx.out += s } }) }
+// A row is what a terminal shows between newlines: the text after its last carriage return.
+const paneRows = (out) => out.split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1)).filter(Boolean)
 const readOr = (f, d = '') => { try { return fs.readFileSync(f, 'utf8') } catch { return d } }
 const envOf = (f) => (fs.existsSync(f) ? Object.fromEntries(fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])) : {})
 const RESET = '2026-11-09T12:00:00Z'
@@ -351,7 +353,6 @@ process.on('SIGTERM', () => setTimeout(() => { fs.rmSync(${JSON.stringify(slowLo
 
 const lockState = {}
 test('clause 2av: a dead holder\'s lock taken and released, then a second dead holder\'s lock: both taken, the second owned, no .break gate left', async () => {
-  const { takeRunLock, releaseRunLock, ownsRunLock } = await import('./dctr-state.mjs')
   const dir = path.join(tmp, 'runlock'); fs.mkdirSync(dir)
   const lk = path.join(dir, 'r.lock'), dead = () => String(spawnSync('true').pid)
   Object.assign(lockState, { lk, dead })
@@ -364,7 +365,6 @@ test('clause 2av: a dead holder\'s lock taken and released, then a second dead h
   assert.ok(!fs.existsSync(`${lk}.break`), d)
 })
 test('clause 2aw: a lock whose holder names another pid namespace, its pid dead here: not taken, and the lock still names that namespace', async () => {
-  const { takeRunLock } = await import('./dctr-state.mjs')
   const { lk, dead } = lockState
   write(lk, `pid ${dead()}\nns pid:[elsewhere]@1\ntoken \n`)
   const foreign = takeRunLock(lk)
@@ -374,7 +374,6 @@ test('clause 2aw: a lock whose holder names another pid namespace, its pid dead 
   assert.match(text, /elsewhere/)
 })
 test('clause 2bb: a dead holder\'s lock behind a .break gate older than its limit: the first take false, the second true', async () => {
-  const { takeRunLock, releaseRunLock, ownsRunLock } = await import('./dctr-state.mjs')
   const { lk, dead } = lockState
   // WB30's bound: taken through takeRunLock, so it carries this process's pid namespace on any host (WB45).
   const tookOwn = takeRunLock(lk); const oldT = (Date.now() - 10 * POLL_MS) / 1000; fs.utimesSync(lk, oldT, oldT)
@@ -425,8 +424,7 @@ test('clause 2ba: a running watcher whose lock comes to name another live holder
   assert.equal(left, String(other.pid), d)
 })
 test('clause 2ba2: that watcher\'s ending line, after a status row, starts a row of its own beginning `dctr-lanewatch: ` and holding no status text', () => {
-  // A row is what the pane shows between newlines: the text after its last carriage return.
-  const endRow = lost.werr.split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1)).find((r) => /no longer names this watcher/.test(r))
+  const endRow = paneRows(lost.werr).find((r) => /no longer names this watcher/.test(r))
   const d = JSON.stringify([lost.statusFirst, endRow, lost.werr])
   assert.ok(lost.statusFirst, d)
   assert.ok(endRow !== undefined, d)
@@ -519,8 +517,6 @@ test('clause 2bf: an account event from a watcher whose plugin path and run path
 // reaching the same state (the files, each contender's observations and whether the clock moved) once. Two contenders
 // entering, or one entering and then re-reading the lock as lost, happens only in a schedule where the clock moved: that
 // is the window ownsRunLock bounds. A contender that stalls throws an error that is not an assertion: unjudged.
-const STATE = path.join(import.meta.dirname, 'dctr-state.mjs')
-const { RUN_LOCK_GATE_MS: GATE_MS } = await import(STATE)
 // The contender: its `stop` and `gate` lines are the ones clause 2ap2 reads from this file's source and runs.
 const CONTENDER = `import { workerData } from 'node:worker_threads'
 import fs from 'node:fs'
@@ -528,7 +524,7 @@ const { sab, id, n, statePath, box, pid, kind, watchPath } = workerData
 const turn = new Int32Array(sab, 0, n), phase = new Int32Array(sab, 4 * n, n), result = new Int32Array(sab, 8 * n, n), go = new Int32Array(sab, 12 * n, 2), seen = new Int32Array(sab, 16 * n, n)
 Object.defineProperty(process, 'pid', { value: pid })
 const state = await import(statePath)
-const owns = state.ownsRunLock ?? ((l) => { try { return fs.readFileSync(l + '/pid', 'utf8') === String(pid) } catch { return false } })
+const owns = state.ownsRunLock
 const { clearDeadLock } = kind === 'stop' ? await import(watchPath) : {}
 const note = (t) => { let h = Atomics.load(seen, id); for (const c of t) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; Atomics.store(seen, id, h) }
 const stop = () => { if (Atomics.load(go, 1)) throw new Error('abandoned') }
@@ -572,17 +568,14 @@ test('clause 2ap: the run lock under every schedule of two and three contenders,
   write(workerFile, CONTENDER)
   const live = [own(spawn('sleep', ['300'])), own(spawn('sleep', ['300'])), own(spawn('sleep', ['300']))]
   const deadPid = String(spawnSync('true').pid)
-  const state0 = await import(STATE)
   const files = () => {
     const out = []
     const walk = (d) => { for (const f of fs.readdirSync(d).sort()) { const p = path.join(d, f), rel = path.relative(box, p).replace(/\.dead\.(\d+)\.\d+/, '.dead.$1'); const s = fs.statSync(p), old = Date.now() - s.mtimeMs > GATE_MS ? '@old' : ''; if (s.isDirectory()) { out.push(rel + '/' + old); walk(p) } else out.push(`${rel}${old}=${fs.readFileSync(p, 'utf8')}`) } }
     walk(box); return out.join(',')
   }
   const plantDead = () => {
-    // The lock's shape as the code under test writes it: a file from takeRunLock's link, a directory before it.
-    const fileShape = typeof state0.runLockHolder === 'function'
-    if (fileShape) fs.writeFileSync(lockPath, `pid ${deadPid}\nns -\ntoken \n`)
-    else { fs.mkdirSync(lockPath); fs.writeFileSync(path.join(lockPath, 'pid'), deadPid) }
+    // The lock's shape as takeRunLock writes it.
+    fs.writeFileSync(lockPath, `pid ${deadPid}\nns -\ntoken \n`)
     const old = (Date.now() - 2 * GATE_MS) / 1000; fs.utimesSync(lockPath, old, old)
   }
   async function explore(N, initial, { kinds = [], clock = false } = {}) {
@@ -783,8 +776,6 @@ test('clause 3bi: without the watcher: the 2bi pane\'s mode file is gone, and th
 
 // ---------------------------------------------------------------- what the watcher's own pane shows (E15-D272)
 
-// A row is what a terminal shows between newlines: the text after its last carriage return.
-const paneRows = (out) => out.split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1)).filter(Boolean)
 const upRows = (out) => paneRows(out).filter((l) => / up /.test(l) && !Number.isNaN(Date.parse(l.split(' ')[0]))).map((l) => l.split(' ').slice(1).join(' '))
 /** The watcher run as start's pane runs it, its stdout read until its first status line, then ended by SIGTERM. */
 function liveWatcher(fx) {
@@ -865,6 +856,6 @@ test('clause 3i: without the watcher: a line written to stderr after a status ro
   const f = path.join(tmp, 'shared-fd.out'), fd = fs.openSync(f, 'w')
   spawnSync('/bin/sh', ['-c', "printf '\\rlast poll x · 1 roles'; printf 'dctr-lanewatch: it ends\\n' >&2"], { stdio: ['ignore', fd, fd], timeout: 20000 })
   fs.closeSync(fd)
-  const shared = fs.readFileSync(f, 'utf8').split('\n').map((p) => p.slice(p.lastIndexOf('\r') + 1))
+  const shared = paneRows(fs.readFileSync(f, 'utf8'))
   assert.equal(shared[0], 'last poll x · 1 rolesdctr-lanewatch: it ends', JSON.stringify(shared))
 })
