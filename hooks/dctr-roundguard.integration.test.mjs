@@ -5,7 +5,7 @@
 // a pipe.
 // Then, without the hook, it proves the disk fixtures those cases read, runs the BASH fixtures of
 // hooks/dctr-roundguard.fixtures.mjs under real bash with a stub `node` first on PATH, and proves the preload. It
-// makes one dir under the home dir, outside every tmp dir, and one under os.tmpdir(), each fixture going in the one its
+// makes one dir under the home dir, which 3h checks lies outside every tmp dir, and one under os.tmpdir(), each fixture going in the one its
 // case needs, and removes both on exit; the fixture files and links outside any test are made when the file
 // loads, the rest in the test whose case reads them. hooks/dctr-roundguard.test.mjs tests the decisions in process.
 // 2p and 2q are new, the selftest having no case for either: the latch keys a refusal by its record, and a latch that
@@ -42,7 +42,7 @@ process.on('exit', () => { for (const d of [tmp, durable]) if (d) fs.rmSync(d, {
 durable = fs.mkdtempSync(path.join(os.homedir(), '.dctr-roundguard-'))   // a record dir outside every tmp dir
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 const tripwire = path.join(tmp, 'herdr-was-called')
-fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\ntouch ${JSON.stringify(tripwire)}\nexit 0\n`)
+fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\n: > ${JSON.stringify(tripwire)}\nexit 0\n`)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
 const scratchTmp = path.join(tmp, 't'); fs.mkdirSync(scratchTmp)
 // Clause 2's fixtures, in two tables 3n checks every key of. C holds what the hook is handed: append(record, n) writes
