@@ -67,6 +67,17 @@ const TAMPERS = [
     const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
     o.log.splice(i + 1, 0, stopAfter(o, i, s0))
   }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3 && turnFollowsMarked(o), (o) => o.log.filter((e) => e.event === 'Stop').length === 3],
+  // The old selftest's form of the two cases above: the Stop it inserts carries only session_id, transcript_path, cwd and
+  // stop_hook_active, no turn_id, as a payload that omits it would be logged.
+  ['the prompt gate is not trusted, so it never runs, and the Stop after the marked line carries no turn_id', 'codex', ['G1', 'T1'], (o) => {
+    const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
+    o.blocked.gated = null
+    o.log.splice(i + 1, 0, { event: 'Stop', session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false, keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'] })
+  }, (o) => o.blocked.gated === null],
+  ['the host ignores the gate\'s block: a turn follows the marked line, its Stop carrying no turn_id', 'codex', ['G1'], (o) => {
+    const s0 = sessionOf(o, 'startup'), i = o.log.findIndex((e) => e.event === 'UserPromptSubmit' && mark(e) && e.session_id === s0)
+    o.log.splice(i + 1, 0, { event: 'Stop', session_id: s0, transcript_path: o.log[i].transcript_path, cwd: o.log[i].cwd, stop_hook_active: false, keys: ['session_id', 'transcript_path', 'cwd', 'stop_hook_active'] })
+  }, (o) => o.log.filter((e) => e.event === 'Stop').length === 3],
   ['the cycle hook leaves no sign it ran on Stop', 'claude', ['T1'], (o) => { o.hookLogs = o.hookLogs.split('\n').filter((l) => !/ Stop auto-cycle /.test(l)).join('\n') },
     (o) => !/ Stop auto-cycle /.test(o.hookLogs)],
   ['UserPromptSubmit runs before SessionStart(clear) wrote the restore file', 'codex', ['O1'], (o) => {

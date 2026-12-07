@@ -258,7 +258,15 @@ async function interrupted({ sig = 'SIGINT', args = [], noProc = false, fakeProc
     // doctor if it is still up, then, where /proc shows them, the processes carrying the run's marker, then every pid the
     // stub recorded that ps shows still running one of this run's stub commands.
     // Each step is guarded on its own, so one that throws never skips the removals.
-    if (child && child.exitCode === null && child.signalCode === null) try { child.kill('SIGKILL') } catch { /* gone */ }
+    // A doctor still up is first given SIGINT and ten seconds to run its own cleanup, which needs no ps of this suite's.
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise((r) => child.once('exit', r))
+      try { child.kill('SIGINT') } catch { /* gone */ }
+      let timer
+      await Promise.race([gone, new Promise((r) => { timer = setTimeout(r, 10000) })])
+      clearTimeout(timer)
+      if (child.exitCode === null && child.signalCode === null) try { child.kill('SIGKILL') } catch { /* gone */ }
+    }
     try {
       let root = null
       try { root = fs.readFileSync(path.join(stub, 'root'), 'utf8').trim() || null } catch { /* the server never ran */ }
@@ -457,10 +465,11 @@ test('fixture proof: RUNS.plain, noProc, term, keep and save reached the stub se
 const atRoot = (tmp, ...p) => Buffer.byteLength(path.join(tmp, 'dctr-doctor-XXXXXX', ...p))
 test('RUNS.long62, a 62-byte TMPDIR: exit 2, "cannot run: Claude Code\'s socket path ... is too long", no scratch dir left, no server started', () => {
   const r = ints.long62
+  // The stub server's record first: a doctor that started it is told apart from one that hung before it.
+  assert.equal(r.runRoot, null, show(r))
   assert.equal(r.code, 2, show(r))
   assert.match(r.stderr, /cannot run: Claude Code's socket path .* is too long/)
   assert.deepEqual(r.roots, [], show(r))
-  assert.equal(r.runRoot, null, show(r))
 })
 test('RUNS.long60, a 60-byte TMPDIR: the doctor reaches the stub server, and SIGINT gives exit 130, no scratch dir left, no process left', () => {
   const r = ints.long60
