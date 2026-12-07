@@ -15,7 +15,7 @@
 // `[ui.sidebar.agents]`; docs/watching-a-run.md carries that row, with the 0.9.0 colour rules.
 
 import { spawnSync } from 'node:child_process'
-import { skipReason, metadataTokenArgs, ID_RE } from './dctr-lib.mjs'
+import { skipReason, metadataTokenArgs, ID_RE } from './dctr-naming.mjs'
 
 const FLAGS = new Map([['--epic', 'epic'], ['--phase', 'phase'], ['--owed', 'owed']])
 const usage = () => {
