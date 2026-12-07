@@ -36,10 +36,10 @@
 // its log records the error beside its state, and a failed herdr call the typer logged that the shim did not fail on
 // purpose throws too. A git call that fails throws. A file a test reads throws when it is missing, except the gated
 // marker, whose absence a test asserts as its outcome, the record of the record-removed case, and the typer's hook.log,
-// which a typer that logged nothing never wrote and which then holds no failed call. A JSON file, a shim log, and a
-// transcript a test reads as entries throw when a line of their text, trimmed at both ends, is not empty and does not
-// parse. Records are read as text, and the transcripts clause 3c4 holds damaged or half-written on purpose are read
-// as text.
+// which a typer that logged nothing never wrote and which then holds no failed call. A JSON file a test reads is
+// parsed whole and throws when its text does not parse. A shim log, a rollout and a transcript a test reads as entries
+// throw when a line of their text, trimmed at both ends, is not empty and does not parse. Records are read as text,
+// and the transcripts clause 3c4 holds damaged or half-written on purpose are read as text.
 // Every typer and gate child runs in an environment this file builds, never the caller's: PATH (a herdr shim this file
 // writes first, then this node, then the caller's PATH), HOME and XDG_CONFIG_HOME under the temp directory, TMPDIR, and
 // each child's own variables. Each git call gets the caller's PATH alone (git calls no herdr), the same HOME and

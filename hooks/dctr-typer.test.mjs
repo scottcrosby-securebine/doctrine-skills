@@ -4,7 +4,8 @@
 // TYPER_TIMES from dctr-typerstep.mjs; pausedSinceClaim, autoCycleActive, stopFileRepo, repoOf, pauseReason,
 // R17_WHY, READY_STATUSES and RESUME_LINE from dctr-pauses.mjs; composerIdle and codexAborted from dctr-codexhost.mjs. It also
 // tests promptGate from dctr-pauses.mjs, which the typer does not import: the prompt gate's decision, which the resume
-// line the typer types passes through. The process the typer is, its herdr calls and its record writes are tested in
+// line the typer types passes through. One test calls transcriptEntries with no host, which the typer never does, as
+// the old clause 1j3 did. The process the typer is, its herdr calls and its record writes are tested in
 // hooks/dctr-typer.integration.test.mjs.
 //
 // Every typerStep observation carries every key the typer's loop passes. `ts` builds it from BASE, whose values are
