@@ -19,7 +19,8 @@
 // file spawns through proc is killed with SIGKILL past 20 s and resolves with its code null, which fails a test
 // asserting code 0 or 1 and passes one asserting only a non-zero code. Every wait, sleep, kill timer and timeout in a
 // ported clause is the old selftest's for the same wait; a spawnSync call the old selftest gave no timeout has none,
-// except spawnSync('true'), which carries 10 s, as does the tab create call in the test that ports no clause. The tests share
+// except spawnSync('true'), which carries 10 s, as does the tab create call in the test that ports no clause, and 2ap's
+// three pid lenders, which run sleep 3600 where the old selftest ran sleep 300, so they outlive a slow run. The tests share
 // fixtures, TMPDIR and stub programs, and run in file order: some read what an earlier test left, and each of those
 // first calls need(), which throws a plain Error, never an assertion, when that earlier test did not run or threw
 // anything but an assertion, so a crash upstream makes the reader error instead of failing an assertion. Files go under a temp
