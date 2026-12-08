@@ -14,14 +14,19 @@
 // assistant lines into the typer's new rollout, and 1g2's ps listings are written by hand in the captured shape. Each
 // hook runs as a `node` process with its payload on stdin, and the typer and the watcher with their arguments as JSON
 // in argv, under a `herdr` PATH shim that logs every call and plays one pane, in a herdr TUI pane wX:p1 with
-// CLAUDE_PROJECT_DIR naming an empty decoy. Of the caller's environment, every child this file starts but the suite's
-// own re-run under argv0 `codex` (below), which keeps it whole, gets only PATH, HOME, USER, LOGNAME, SHELL, LANG and
-// LC_*, with TMPDIR set to the temp tree; to those the hook, typer, watcher and work processes add HERDR_ENV,
-// TERM_PROGRAM and HERDR_PANE_ID for pane wX:p1, CLAUDE_CONFIG_DIR and CLAUDE_PROJECT_DIR under the tree, the shim's
-// PATH entry, git's settings below and what each test sets, the ps read of the suite's start time adds LC_ALL=C, and
-// 1g3's listing child replaces PATH. No other DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of the
-// caller reaches any of those children. The fixture repos' git runs with GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1 and
-// core.hooksPath=/dev/null, so no config or hook of the caller's runs. The hooks read the session's
+// CLAUDE_PROJECT_DIR naming an empty decoy. The suite's own re-run under argv0 `codex` (below) gets the caller's
+// environment with HC_TERMINAL_ID deleted and every other variable, DCTR_* among them, kept. Of the caller's environment
+// every other child this file spawns gets only PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_* and TZ, with TMPDIR set to
+// the temp tree; to those the hook, typer, watcher and work processes add HERDR_ENV, TERM_PROGRAM and HERDR_PANE_ID for
+// pane wX:p1, CLAUDE_CONFIG_DIR and CLAUDE_PROJECT_DIR under the tree, the shim's PATH entry, GIT_CONFIG_GLOBAL=/dev/null,
+// GIT_CONFIG_NOSYSTEM=1 and a git author and committer, and what each test sets, the ps read of the suite's start time
+// adds LC_ALL=C, and 1g3's listing child replaces PATH. No other DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of
+// the caller reaches any of those children. This file's own git() runs with those two GIT_CONFIG variables and the git
+// author and committer, and adds -c core.hooksPath=/dev/null and -c commit.gpgsign=false, so no config, hook or signing
+// setting of the caller's runs when it builds the fixture repos; a git a hook starts gets the two GIT_CONFIG variables
+// and the author and committer, and no -c setting from this file. processListing(), which 1g and 1g-ps call in this
+// process, starts its own ps children with this process's environment (LC_ALL=C added) and under no time bound this
+// file sets. The hooks read the session's
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
 // sit under Codex; a watcher is started in the background by an sh spawned detached, so it runs in that shell's new
@@ -41,7 +46,7 @@
 // herdr shim, which then exits non-zero), except these: the ps reads that find 1g's zombie and 3f's read of a work
 // process's environment take any failure as an empty reading, as the old file did; the idle and work processes and 1g's
 // zombie parent are started under a timeout and never waited on unless a test ends them; and a watcher's exit is seen
-// only as its pid gone, within 90 s or the test throws, its exit status never read; on any failure of that wait, its
+// only as its pid gone, in a ps read that returns within 90 s of the watcher's pid being read, or the test throws, its exit status never read; on any failure of that wait, its
 // launch included, the watcher's pid, once read, is killed with SIGKILL and dropped, so teardown never signals it. Titles name the cases each test
 // runs and the outcome it asserts.
 
@@ -51,6 +56,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import * as F from './dctr-codex.fixtures.mjs'
 import { CODEX_RESUME_LINE, codexBackground } from './dctr-codexhost.mjs'
 import { LAUNCH_MESSAGE } from './dctr-pauses.mjs'
@@ -94,7 +100,9 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 const jl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
 // Of the caller's environment a child gets only these variables, so a DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_*
 // variable of a live session or run (DCTR_RUN would send 1c3's StopFailure to that run's limits.log) never reaches it.
-const callerEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+)$/.test(k))), TMPDIR: tmp }
+// TZ is kept because a ps child prints local time, which 1g-ps parses in this process and compares with what
+// processListing(), run here under this process's TZ, read: a child without it would print another zone's time.
+const callerEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TZ)$/.test(k))), TMPDIR: tmp }
 // The fixture repos' git reads no global or system config, so no caller's hooksPath, hook or signing setting runs.
 const genv = { ...callerEnv, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
@@ -431,7 +439,8 @@ const WT = JSON.stringify({ poll: 20, idle: 150, max: 5000 })
 // Backgrounded by an sh spawned detached, which exits at once, so the watcher runs in that shell's new session and,
 // once the shell has exited, orphaned outside the suite's Codex (probe P-PROC), as the UserPromptSubmit hook's
 // detached spawn leaves it; before then its parent chain is watcher, sh, the suite.
-// Resolves once the watcher has exited; throws when no pid is read or it is still running after 90 s.
+// Resolves once a ps read that returns within 90 s of the pid being read sees the watcher gone; throws when no pid is
+// read, or when no such read does.
 function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: process.pid, start: null }, pane = 'wX:p1') {
   return new Promise((resolve, reject) => {
     const args = JSON.stringify({ session: id, transcript, cwd: f.proj, project: f.proj, pane, from, turn, codex })
@@ -468,7 +477,10 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
       const end = Date.now() + 90000
       const t = setInterval(() => {
         try {
-          if (gone()) { clearInterval(t); drop(pid); resolve() } else if (Date.now() > end) { clearInterval(t); fail(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
+          // The clock is read after ps returns, so a read that ends past the deadline fails whatever it said.
+          const g = gone()
+          if (Date.now() > end) { clearInterval(t); fail(new Error(`the watcher for ${id} (pid ${pid}) was not seen gone within 90 s of its pid being read`)) }
+          else if (g) { clearInterval(t); drop(pid); resolve() }
         } catch (e) { clearInterval(t); fail(e) }
       }, 20)
     })
@@ -1202,7 +1214,7 @@ const failPs = () => {
   return failBin
 }
 test('1g3: with no /proc and a PATH holding only a ps that exits 1, processListing is an error starting ps could not be read with no procs, and codexBackground over it is unknown naming that error', { skip: hasProc && 'linux: processListing never reaches ps on a host with /proc' }, () => {
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { processListing } from ${JSON.stringify(path.join(here, 'dctr-state.mjs'))}; process.stdout.write(JSON.stringify(processListing()))`], { env: { ...callerEnv, PATH: failPs() }, encoding: 'utf8', ...LIMIT })
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { processListing } from ${JSON.stringify(pathToFileURL(path.join(here, 'dctr-state.mjs')).href)}; process.stdout.write(JSON.stringify(processListing()))`], { env: { ...callerEnv, PATH: failPs() }, encoding: 'utf8', ...LIMIT })
   if (r.error) throw r.error
   if (r.signal) throw new Error(`the listing child was killed by ${r.signal}`)
   const got = JSON.parse(r.stdout)

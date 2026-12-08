@@ -116,11 +116,15 @@ const procs = (cap) => ({ listing: cap.listing, codex: codexAncestor(cap.listing
 const NOBG = procs(F.PROC_BYPASS.TTY_GONE), LIVE = procs(F.PROC_BYPASS.TTY)
 const obs = (t, st = 'done', p = NOBG) => codexObservations(text(t), st, p)
 const CAPS = [['BYPASS', F.PROC_BYPASS], ['WS', F.PROC_WS]].flatMap(([post, caps]) => Object.entries(caps).map(([k, c]) => [`${post}.${k}`, c]))
-// 1f, 1f2 and 3p loop over CAPS, so each first checks it holds the 14 captures by name: a capture dropped from either
-// posture fails rather than passing on fewer inputs.
+// 1f, 1f2 and 3p loop over CAPS, so each first checks it holds the 14 captures by name and each name carries its own
+// capture object: a capture dropped from either posture, or one posture's capture under the other's name, fails rather
+// than passing on other inputs.
 const capRows = () => {
   assert.deepStrictEqual(CAPS.map(([k]) => k), ['BYPASS.IDLE', 'BYPASS.TTY', 'BYPASS.TTY_GONE', 'BYPASS.PROC', 'BYPASS.PROC_GONE', 'BYPASS.CELL', 'BYPASS.CELL_GONE',
     'WS.IDLE', 'WS.TTY', 'WS.TTY_GONE', 'WS.PROC', 'WS.PROC_GONE', 'WS.CELL', 'WS.CELL_GONE'])
+  const want = [F.PROC_BYPASS.IDLE, F.PROC_BYPASS.TTY, F.PROC_BYPASS.TTY_GONE, F.PROC_BYPASS.PROC, F.PROC_BYPASS.PROC_GONE, F.PROC_BYPASS.CELL, F.PROC_BYPASS.CELL_GONE,
+    F.PROC_WS.IDLE, F.PROC_WS.TTY, F.PROC_WS.TTY_GONE, F.PROC_WS.PROC, F.PROC_WS.PROC_GONE, F.PROC_WS.CELL, F.PROC_WS.CELL_GONE]
+  CAPS.forEach(([k, c], i) => assert.equal(c, want[i], `${k} is not its own capture object`))
   return CAPS
 }
 const bgOf = (c) => codexBackground(c.listing, codexAncestor(c.listing, c.self))
@@ -154,6 +158,10 @@ const ROLLOUTS = { B5_RUN1: [F.CELL_RUNNING, F.CELL_DONE], BG_RUNNING: F.BG_RUNN
   R3_B2: F.TUI_TURN.map((l) => (JSON.parse(l).payload?.type === 'custom_tool_call_output' ? JSON.stringify({ ...JSON.parse(l), payload: { ...JSON.parse(l).payload, output: [{ type: 'input_text', text: 'Script completed' }, { type: 'input_text', text: '[{"chunk_id":"a1","wall_time_seconds":1.0,"session_id":4242,"original_token_count":0,"output":""}]' }] } }) : l)) }
 test('1f3 codexObservations on the ten ROLLOUTS rows: backgroundRunning true beside BYPASS.TTY and false beside BYPASS.TTY_GONE; B5_RUN1 idle beside TTY_GONE and not idle beside TTY', () => {
   assert.deepEqual(Object.keys(ROLLOUTS), ['B5_RUN1', 'BG_RUNNING', 'POLLED_CELL', 'MULTI_CELL', 'ESC_ABORTED', 'RACE_EXITED', 'TUI_TURN', 'N11', 'R3_B1', 'R3_B2'])
+  // Each row that is a capture, or a pair of them, is that capture object, so a capture under another row's name trips.
+  for (const k of ['BG_RUNNING', 'POLLED_CELL', 'MULTI_CELL', 'ESC_ABORTED', 'RACE_EXITED', 'TUI_TURN']) assert.equal(ROLLOUTS[k], F[k], k)
+  assert.equal(ROLLOUTS.B5_RUN1[0], F.CELL_RUNNING)
+  assert.equal(ROLLOUTS.B5_RUN1[1], F.CELL_DONE)
   for (const [k, r] of rows(ROLLOUTS)) {
     assert.equal(obs(r, 'done', LIVE).backgroundRunning, true, k)
     assert.equal(obs(r, 'done', NOBG).backgroundRunning, false, k)

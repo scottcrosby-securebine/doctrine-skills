@@ -32,7 +32,7 @@
 // error rather than failing an assertion, except the hook scripts the 2d test starts from the copy, which, as in the
 // old clause, run under a 10 s bound and count a timeout or a failed spawn as not started. Files go under a temp
 // directory this file makes and removes. Of the caller's environment a child gets only PATH, HOME, USER, LOGNAME, SHELL,
-// LANG and LC_*, so no DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of the caller reaches it; each install runs
+// LANG, LC_* and TZ, so no DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of the caller reaches it; each install runs
 // with HOME set to a scratch directory, so the real ~/.codex is never the home, and CODEX_HOME only where a test sets
 // it, and the hook scripts 2d starts get HOME, CODEX_HOME and TMPDIR alone, as in the old clause. The tree is made under the temp directory's real path, and every
 // path a check counts lies in that tree; a real path holding network_access or max_concurrent_threads_per_session is
@@ -65,8 +65,8 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(realTmp, 'dctr-codex-int-')
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const LIMIT = { timeout: 60000, killSignal: 'SIGKILL' }
 // Of the caller's environment a child gets only these variables, so no DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_*
-// variable of a live session reaches it.
-const callerEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+)$/.test(k)))
+// variable of a live session reaches it. TZ is kept so a child reads local time as the suite does.
+const callerEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TZ)$/.test(k)))
 // spawnSync under LIMIT, in callerEnv unless opts names an env; a timeout or a failed spawn throws, so it is never read as an assertion's failure.
 const sp = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', env: callerEnv, ...opts, ...LIMIT }); if (r.error) throw r.error; return r }
 
@@ -355,8 +355,8 @@ test('2k2: the re-run prints "<dir> is current" and no copy line; after band/ban
   fs.appendFileSync(bandCopy, '\n// changed after the copy\n')
   const third = run(['install', '--codex-home', home])
   assert.ok(second.stdout.split('\n').includes(`${hd} is current`), second.stdout)
-  // A path can only follow the phrase, so no temp path makes a line start with it.
-  assert.ok(!second.stdout.split('\n').some((l) => l.startsWith('copied the doctrine hooks')), second.stdout)
+  // With every temp path cut out, the phrase anywhere in the output is the copy line, wherever a line puts it.
+  assert.ok(!outside(second.stdout).includes('copied the doctrine hooks'), second.stdout)
   assert.equal(third.status, 0, third.stderr)
   assert.ok(third.stdout.split('\n').includes(`copied the doctrine hooks to ${hd}`), third.stdout)
   assert.equal(Buffer.compare(fs.readFileSync(bandCopy), fs.readFileSync(path.join(import.meta.dirname, 'band', 'band.ts'))), 0)
@@ -452,11 +452,11 @@ const NESTED = [
   ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access', /add network_access = true inside its braces/],
 ]
 test('2m3: on each of the 4 NESTED lines (the key in a nested inline table or a string) the plan keeps the line and gives one message saying how to add the setting inside its braces', () => {
-  assert.deepStrictEqual(NESTED.map(([text, k]) => [text, k]), [
-    ['agents = { sub = { max_concurrent_threads_per_session = 3 }, max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session'],
-    ['agents = { note = "a, max_concurrent_threads_per_session = 2", max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session'],
-    ['sandbox_workspace_write = { sub = { network_access = true } }\n', 'network_access'],
-    ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access'],
+  assert.deepStrictEqual(NESTED.map(([text, k, want]) => [text, k, want.source]), [
+    ['agents = { sub = { max_concurrent_threads_per_session = 3 }, max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session', 'add max_concurrent_threads_per_session = 8 inside its braces'],
+    ['agents = { note = "a, max_concurrent_threads_per_session = 2", max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session', 'add max_concurrent_threads_per_session = 8 inside its braces'],
+    ['sandbox_workspace_write = { sub = { network_access = true } }\n', 'network_access', 'add network_access = true inside its braces'],
+    ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access', 'add network_access = true inside its braces'],
   ])
   for (const [text, k, want] of NESTED) {
     const pl = planFor(home, null, text), m = pl.messages.filter((l) => l.includes(k))
@@ -679,9 +679,16 @@ const dotted = (prefix, cycleDir) => {
   return { home, hooks, config }
 }
 const DOTTED = { 'its own hook dir': dotted('dotted-', hookDirFor), "the Scott-shaped home's hook dir": dotted('dotted-scott-', () => hd) }
-// 1k and 3h each loop over DOTTED, so each first checks it holds both fixtures by name: emptied, or either row dropped,
-// both fail rather than pass on fewer inputs.
-const dottedRows = () => { assert.deepStrictEqual(Object.keys(DOTTED), ['its own hook dir', "the Scott-shaped home's hook dir"]); return Object.entries(DOTTED) }
+// 1k and 3h each loop over DOTTED, so each first checks it holds both fixtures by name, each naming the hook dir its name
+// says in its Interrupt command: emptied, either row dropped, or the two rows' hook dirs swapped, both fail rather than
+// pass on other inputs.
+const dottedRows = () => {
+  assert.deepStrictEqual(Object.keys(DOTTED), ['its own hook dir', "the Scott-shaped home's hook dir"])
+  const own = DOTTED['its own hook dir'], scott = DOTTED["the Scott-shaped home's hook dir"]
+  assert.equal(JSON.parse(own.hooks).hooks.Interrupt[0].hooks[0].command, `node ${q(`${hookDirFor(own.home)}/dctr-cycle.mjs`)}`)
+  assert.equal(JSON.parse(scott.hooks).hooks.Interrupt[0].hooks[0].command, `node ${q(`${hd}/dctr-cycle.mjs`)}`)
+  return Object.entries(DOTTED)
+}
 test('1k: install on a config.toml with a dotted trust key under [hooks.state], the earlier Interrupt entry naming the home\'s own hook dir and, as the old clause had it, the Scott-shaped home\'s: each exits 1 naming line 5, leaves both files byte-identical, copies no hooks; the plan for state."<key>".trusted_hash under [hooks] throws naming a dotted key or an inline table', () => {
   for (const [name, d] of dottedRows()) {
     put(path.join(d.home, 'hooks.json'), d.hooks)
