@@ -116,10 +116,16 @@ const procs = (cap) => ({ listing: cap.listing, codex: codexAncestor(cap.listing
 const NOBG = procs(F.PROC_BYPASS.TTY_GONE), LIVE = procs(F.PROC_BYPASS.TTY)
 const obs = (t, st = 'done', p = NOBG) => codexObservations(text(t), st, p)
 const CAPS = [['BYPASS', F.PROC_BYPASS], ['WS', F.PROC_WS]].flatMap(([post, caps]) => Object.entries(caps).map(([k, c]) => [`${post}.${k}`, c]))
+// 1f, 1f2 and 3p loop over CAPS, so each first checks it holds the 14 captures by name: a capture dropped from either
+// posture fails rather than passing on fewer inputs.
+const capRows = () => {
+  assert.deepStrictEqual(CAPS.map(([k]) => k), ['BYPASS.IDLE', 'BYPASS.TTY', 'BYPASS.TTY_GONE', 'BYPASS.PROC', 'BYPASS.PROC_GONE', 'BYPASS.CELL', 'BYPASS.CELL_GONE',
+    'WS.IDLE', 'WS.TTY', 'WS.TTY_GONE', 'WS.PROC', 'WS.PROC_GONE', 'WS.CELL', 'WS.CELL_GONE'])
+  return CAPS
+}
 const bgOf = (c) => codexBackground(c.listing, codexAncestor(c.listing, c.self))
 test('1f codexBackground on the 14 P-PROC captures of both postures: running exactly on those named TTY, PROC or CELL, unknown null on each', () => {
-  assert.equal(CAPS.length, 14)
-  for (const [k, c] of CAPS) {
+  for (const [k, c] of capRows()) {
     assert.equal(bgOf(c).running, /\.(TTY|PROC|CELL)$/.test(k), k)
     assert.equal(bgOf(c).unknown, null, k)
   }
@@ -130,7 +136,7 @@ test('1f codexBackground on the 14 P-PROC captures of both postures: running exa
 const wsT = F.PROC_WS.TTY, inner = wsT.listing.procs.find((p) => p.argv0 === 'codex-linux-sandbox')
 const underSandbox = { procs: [...wsT.listing.procs, { pid: 1e9, ppid: inner.pid, state: 'R', start: null, argv0: 'node', session: '' }] }
 test('1f2 codexAncestor: on each of the 14 captures a process whose argv0 ends /vendor/x86_64-unknown-linux-musl/bin/codex; a node under WS.TTY\'s codex-linux-sandbox gets the hook\'s Codex pid; node under /sbin/init and pid 999999999 get null', () => {
-  for (const [k, c] of rows(Object.fromEntries(CAPS))) {
+  for (const [k, c] of capRows()) {
     assert.match(c.listing.procs.find((p) => p.pid === codexAncestor(c.listing, c.self)?.pid)?.argv0 ?? '', /\/vendor\/x86_64-unknown-linux-musl\/bin\/codex$/, k)
   }
   assert.equal(codexAncestor(underSandbox, 1e9)?.pid, codexAncestor(wsT.listing, wsT.self).pid)
@@ -318,6 +324,13 @@ const actionAfter = (r) => { const es = recOf('- auto-cycle: warned s1 10000', `
 const actionBefore = (r) => { const es = recOf(`- auto-cycle paused: ${r}`); return { held: pausedAfterWarned(es, 's1'), action: pauseActionAt(es.at(-1), es) } }
 test('1h3 pause actions: the reasons Codex words differently are R9 and R12; after the warned line the two unknown background kinds and Codex R9 and R12 hold and name /clear and type resume, the first naming the pane first; Codex R9 before the warned line, and Claude R9 after it, retry in the pane; Claude R12 after it checks the pane', () => {
   assert.equal(codexWorded.join(), 'R9,R12')
+  // The loop below reads codexKinds, so its four rows are checked whole first: a row dropped fails rather than passing on fewer.
+  assert.deepStrictEqual(codexKinds, [
+    'could not tell whether background work is still running: the Codex process is gone',
+    'could not tell whether background work is still running: the environment of process 4242 could not be read',
+    'Codex API error: internal_server_error',
+    'could not cycle: this pane now runs a different Codex session',
+  ])
   for (const r of codexKinds) {
     const a = actionAfter(r)
     assert.equal(a.held, true, r)
@@ -531,7 +544,7 @@ const under = (c, pid) => kidsOf(c, pid).flatMap((p) => [p, ...under(c, p.pid)])
 const codexPid = (c) => c.listing.procs.find((p) => p.pid === c.self).ppid
 const sandbox = under(F.PROC_WS.TTY, codexPid(F.PROC_WS.TTY)).filter((p) => /codex-linux-sandbox$|^bwrap$/.test(p.argv0.split('/').at(-1)))
 test('3p in each of the 14 captures the hook has an empty session under a parent whose argv0 ends bin/codex; the descendants of that parent carry a session exactly on those named TTY, PROC or CELL; codex-code-mode-host never does; WS.TTY has three sandbox processes, each with a session; four or more captures hold a sleep under pid 1 (read as data)', () => {
-  for (const [k, c] of rows(Object.fromEntries(CAPS))) {
+  for (const [k, c] of capRows()) {
     const d = under(c, codexPid(c)), withSession = d.filter((p) => p.session)
     const self = c.listing.procs.find((p) => p.pid === c.self), launcher = c.listing.procs.find((p) => p.pid === codexPid(c))
     assert.equal(self.session, '', k)

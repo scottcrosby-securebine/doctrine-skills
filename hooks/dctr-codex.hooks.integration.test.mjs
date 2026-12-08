@@ -14,7 +14,14 @@
 // assistant lines into the typer's new rollout, and 1g2's ps listings are written by hand in the captured shape. Each
 // hook runs as a `node` process with its payload on stdin, and the typer and the watcher with their arguments as JSON
 // in argv, under a `herdr` PATH shim that logs every call and plays one pane, in a herdr TUI pane wX:p1 with
-// CLAUDE_PROJECT_DIR naming an empty decoy, and with the caller's GIT_* variables dropped. The hooks read the session's
+// CLAUDE_PROJECT_DIR naming an empty decoy. Of the caller's environment, every child this file starts but the suite's
+// own re-run under argv0 `codex` (below), which keeps it whole, gets only PATH, HOME, USER, LOGNAME, SHELL, LANG and
+// LC_*, with TMPDIR set to the temp tree; to those the hook, typer, watcher and work processes add HERDR_ENV,
+// TERM_PROGRAM and HERDR_PANE_ID for pane wX:p1, CLAUDE_CONFIG_DIR and CLAUDE_PROJECT_DIR under the tree, the shim's
+// PATH entry, git's settings below and what each test sets, the ps read of the suite's start time adds LC_ALL=C, and
+// 1g3's listing child replaces PATH. No other DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of the
+// caller reaches any of those children. The fixture repos' git runs with GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1 and
+// core.hooksPath=/dev/null, so no config or hook of the caller's runs. The hooks read the session's
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
 // sit under Codex; a watcher is started in the background by an sh spawned detached, so it runs in that shell's new
@@ -22,17 +29,20 @@
 // shell has exited it runs outside the suite's codex ancestry, as the watcher the UserPromptSubmit hook spawns detached
 // runs (that one leads a session of its own); until then its parent chain is watcher, sh, the suite, so a watcher
 // reading its ancestry before its shell has exited can reach the suite. The typer a hook launches detached (1e17's)
-// runs outside the suite the same way. What a watcher starts (the
-// real cycle hook, where no stub stands in for it, 1d17's among them) runs under the watcher, outside the suite's
-// codex ancestry. Tests run in file order over one temp
-// tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
+// leaves the suite's ancestry the same way, once the hook that launched it has exited. What a watcher starts (the real
+// cycle hook, where no stub stands in for it, 1d17's among them) runs under the watcher, and so outside the suite's
+// codex ancestry once the watcher's shell has exited; before then its chain is that child, the watcher, sh, the suite.
+// A temp directory whose path or real path holds a ':' or a newline is refused before anything is made, since the
+// shim's PATH entry would split on the one and the lines this file reads on the other. Tests run in file order over one
+// temp tree this file makes, sets as TMPDIR and removes; a test that reads what an earlier test made throws a plain Error
 // when that setup did not complete, and 1a2 does the same when 1a's restore file does not name r-new.
 // Each old clause's conjuncts are asserted one by one after the same runs. Every child this file waits on runs under a
 // timeout with SIGKILL, and one that times out, dies on a signal or fails to spawn throws (the prompt gate's inside the
 // herdr shim, which then exits non-zero), except these: the ps reads that find 1g's zombie and 3f's read of a work
 // process's environment take any failure as an empty reading, as the old file did; the idle and work processes and 1g's
 // zombie parent are started under a timeout and never waited on unless a test ends them; and a watcher's exit is seen
-// only as its pid gone, within 90 s or the test throws, its exit status never read. Titles name the cases each test
+// only as its pid gone, within 90 s or the test throws, its exit status never read; on any failure of that wait, its
+// launch included, the watcher's pid, once read, is killed with SIGKILL and dropped, so teardown never signals it. Titles name the cases each test
 // runs and the outcome it asserts.
 
 import { test, after } from 'node:test'
@@ -57,8 +67,12 @@ if (path.basename(process.argv0) !== 'codex') {
   process.exit(r.status)
 }
 
-// The shim's bin goes first on PATH, which a ':' would split; checked before anything is made.
-if (os.tmpdir().includes(':')) throw new Error(`the temp directory ${JSON.stringify(os.tmpdir())} holds a ':', which would split the shim's PATH entry`)
+// The shim's bin goes first on PATH, which a ':' would split, and the record, the logs and ps output are read line by
+// line, which a newline in a path would split; both checked, on the temp directory and its real path, before anything is made.
+for (const t of [os.tmpdir(), fs.realpathSync(os.tmpdir())]) {
+  if (t.includes(':')) throw new Error(`the temp directory ${JSON.stringify(t)} holds a ':', which would split the shim's PATH entry`)
+  if (t.includes('\n')) throw new Error(`the temp directory ${JSON.stringify(t)} holds a newline, which would split the lines this file reads`)
+}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-codex-hooks-'))
 // Teardown signals the pids still listed (the watchers this file started, 1g's zombie parent, 1d13's helper and the
 // idle root) before removing the tree, so none writes into it while it goes. A pid leaves the list once its process is seen gone.
@@ -78,11 +92,13 @@ const here = import.meta.dirname
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const jl = (...ls) => ls.flat(Infinity).join('\n') + '\n'
-// The caller's GIT_* variables (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and the rest) are dropped, so the git commands
-// that build the fixture repos act on those repos alone.
-const genv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+// Of the caller's environment a child gets only these variables, so a DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_*
+// variable of a live session or run (DCTR_RUN would send 1c3's StopFailure to that run's limits.log) never reaches it.
+const callerEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+)$/.test(k))), TMPDIR: tmp }
+// The fixture repos' git reads no global or system config, so no caller's hooksPath, hook or signing setting runs.
+const genv = { ...callerEnv, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT }).trim()
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env: genv, stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT }).trim()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const done = new Set()
 const need = (...steps) => { for (const s of steps) if (!done.has(s)) throw new Error(`prerequisite setup ${s} did not complete`) }
@@ -151,8 +167,7 @@ if (args[0] === 'pane' && args[1] === 'get') {
 process.exit(0)
 `)
 fs.chmodSync(path.join(bin, 'herdr'), 0o755)
-const baseEnv = { ...genv, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, HERDR_PANE_ID: 'wX:p1' }
-for (const k of ['HERDR_ENV', 'HERDR_WORKSPACE_ID', 'DCTR_VIEW_REQUEST_DIR', 'DCTR_TYPER_SCRIPT', 'DCTR_WATCH_SCRIPT', 'DCTR_CYCLE_SCRIPT', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete baseEnv[k]
+const baseEnv = { ...genv, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, HERDR_PANE_ID: 'wX:p1' }
 // A herdr TUI pane, so the hooks read HERDR_PANE_ID as their pane (herdrPane), whatever terminal runs the suite.
 Object.assign(baseEnv, { HERDR_ENV: '1', TERM_PROGRAM: 'herdr' })
 // A CLAUDE_PROJECT_DIR naming another directory: a Codex session inherits whatever launched it, and must read its own cwd.
@@ -241,7 +256,7 @@ test('1a: restore, a SessionStart clear for r-new in pane wX:p1 with CLAUDE_PROJ
 })
 
 // The old clause ran after 1a, in 1a's project, pane and rollout, with 1a's restore file standing; 1a's run is its setup.
-test('1a2: restore, after 1a\'s SessionStart clear for r-new wrote the restore file in pane wX:p1, SessionStart compact (r-c), startup (r-s) and a clear carrying agent_id a1 (r-a), with the same rollout: each exits 0 printing nothing, and herdr is called zero times', () => {
+test('1a2: restore, after 1a\'s SessionStart clear for r-new wrote the restore file in pane wX:p1, SessionStart compact (r-c), startup (r-s) and a clear carrying agent_id a1 (r-a), with the same rollout: each exits 0 printing nothing on stdout, and herdr is called zero times', () => {
   need('1a')
   if (readJson(restoreFile('wX:p1'))?.session_id !== 'r-new') throw new Error('setup: 1a\'s clear for r-new left no restore file naming it')
   const quiet = [as(F.SS_COMPACT, rs, 'r-c', rsT), as(F.SS_STARTUP, rs, 'r-s', rsT), as(F.SS_CLEAR, rs, 'r-a', rsT, { agent_id: 'a1', agent_type: 'worker' })].map((p) => hook('dctr-restore.mjs', rs, p))
@@ -422,23 +437,28 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
     const args = JSON.stringify({ session: id, transcript, cwd: f.proj, project: f.proj, pane, from, turn, codex })
     const sh = spawn('sh', ['-c', 'node "$0" "$1" </dev/null >/dev/null 2>&1 & echo $!', path.join(here, 'dctr-watch.mjs'), args],
       { env: { ...baseEnv, SHIM_LOG: f.shimLog, SHIM_STATE: f.shimState, DCTR_WATCH_TIMES: WT, ...env }, stdio: ['ignore', 'pipe', 'ignore'], detached: true, ...LIMIT })
-    let out = ''
+    let out = '', pid = 0
+    // Every reject goes through here: the watcher's pid, once read, is killed once with SIGKILL (ESRCH ignored) and
+    // dropped from the list before the promise rejects, so teardown never signals a pid this call rejected on, which
+    // may have been reused by then.
+    const fail = (e) => {
+      if (pid) {
+        drop(pid)
+        try { process.kill(pid, 'SIGKILL') } catch (k) { if (k.code !== 'ESRCH') { reject(new AggregateError([e, k], `${e.message}; killing the watcher for ${id} (pid ${pid}) then failed: ${k.message}`)); return } }
+      }
+      reject(e)
+    }
     sh.stdout.on('data', (d) => { out += d })
-    sh.on('error', reject)
+    sh.on('error', fail)
     // 'close', not 'exit': only once stdout has closed has the pid been read.
     sh.on('close', (code, signal) => {
-      const pid = Number(out.trim())
+      pid = Number(out.trim()) || 0
       if (pid) orphans.push(pid)
-      if (signal || code !== 0) {
-        const failed = new Error(`the shell starting a watcher for ${id} ${signal ? `was killed by ${signal}` : `exited ${code}`}`)
-        // No poll will watch a pid printed before the failure, so it is killed once here and never signalled again.
-        if (pid) { drop(pid); try { process.kill(pid, 'SIGKILL') } catch (e) { if (e.code !== 'ESRCH') { reject(e); return } } }
-        reject(failed); return
-      }
-      if (!pid) { reject(new Error(`a watcher for ${id} gave no pid`)); return }
+      if (signal || code !== 0) { fail(new Error(`the shell starting a watcher for ${id} ${signal ? `was killed by ${signal}` : `exited ${code}`}`)); return }
+      if (!pid) { fail(new Error(`a watcher for ${id} gave no pid`)); return }
       // A zombie is gone, and ps exits 1 with no output on either stream once the pid is reaped; any other ps outcome throws.
       const gone = () => {
-        const p = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...LIMIT })
+        const p = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: callerEnv, ...LIMIT })
         if (p.error) throw p.error
         if (p.signal) throw new Error(`ps reading the watcher for ${id} (pid ${pid}) was killed by ${p.signal}`)
         if (p.status === 0) return p.stdout.trim()[0] === 'Z'
@@ -448,13 +468,8 @@ function watcher(f, id, transcript, from, env = {}, turn = null, codex = { pid: 
       const end = Date.now() + 90000
       const t = setInterval(() => {
         try {
-          if (gone()) { clearInterval(t); drop(pid); resolve() } else if (Date.now() > end) { clearInterval(t); reject(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
-        } catch (e) {
-          // No poll will watch it again, so it is killed once here and dropped, never signalled by teardown, whose pid may be reused by then.
-          clearInterval(t); drop(pid)
-          try { process.kill(pid, 'SIGKILL') } catch (k) { if (k.code !== 'ESRCH') { reject(new AggregateError([e, k], `${e.message}; killing the watcher for ${id} (pid ${pid}) then failed: ${k.message}`)); return } }
-          reject(e)
-        }
+          if (gone()) { clearInterval(t); drop(pid); resolve() } else if (Date.now() > end) { clearInterval(t); fail(new Error(`the watcher for ${id} (pid ${pid}) ran past 90 s`)) }
+        } catch (e) { clearInterval(t); fail(e) }
       }, 20)
     })
   })
@@ -994,14 +1009,14 @@ test('1e17: blocked, a Stop for k1 on the ready line launching the real typer, t
 const hasProc = fs.existsSync('/proc/self/stat')
 let psZ, selfFields, selfLstart, me, zom, zParentPid
 const listingSetup = async () => {
-  const zParent = track(spawn('sh', ['-c', 'true & exec sleep 5'], { stdio: 'ignore', ...LIMIT }))
+  const zParent = track(spawn('sh', ['-c', 'true & exec sleep 5'], { stdio: 'ignore', env: callerEnv, ...LIMIT }))
   zParentPid = zParent.pid
-  const psZOf = () => { try { return execFileSync('ps', ['-axo', 'pid=,ppid=,stat='], { encoding: 'utf8', ...LIMIT }).split('\n').map((l) => l.trim().split(/\s+/)).filter((r) => r[1] === String(zParent.pid)).map((r) => [r[0], r[2]])[0] || [] } catch { return [] } }
+  const psZOf = () => { try { return execFileSync('ps', ['-axo', 'pid=,ppid=,stat='], { encoding: 'utf8', env: callerEnv, ...LIMIT }).split('\n').map((l) => l.trim().split(/\s+/)).filter((r) => r[1] === String(zParent.pid)).map((r) => [r[0], r[2]])[0] || [] } catch { return [] } }
   await until(() => /^Z/.test(psZOf()[1] || ''))
   psZ = psZOf()
   const selfStat = hasProc ? fs.readFileSync('/proc/self/stat', 'utf8') : ''
   selfFields = selfStat.slice(selfStat.lastIndexOf(') ') + 2).split(' ')
-  selfLstart = hasProc ? null : Date.parse(execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, ...LIMIT }).trim()) / 1000
+  selfLstart = hasProc ? null : Date.parse(execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { ...callerEnv, LC_ALL: 'C' }, ...LIMIT }).trim()) / 1000
   // 3g and 3g-ps read only psZ, selfFields and selfLstart, read above without the listing.
   done.add('1g')
   const nowList = processListing()
@@ -1187,7 +1202,7 @@ const failPs = () => {
   return failBin
 }
 test('1g3: with no /proc and a PATH holding only a ps that exits 1, processListing is an error starting ps could not be read with no procs, and codexBackground over it is unknown naming that error', { skip: hasProc && 'linux: processListing never reaches ps on a host with /proc' }, () => {
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { processListing } from ${JSON.stringify(path.join(here, 'dctr-state.mjs'))}; process.stdout.write(JSON.stringify(processListing()))`], { env: { ...process.env, PATH: failPs() }, encoding: 'utf8', ...LIMIT })
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { processListing } from ${JSON.stringify(path.join(here, 'dctr-state.mjs'))}; process.stdout.write(JSON.stringify(processListing()))`], { env: { ...callerEnv, PATH: failPs() }, encoding: 'utf8', ...LIMIT })
   if (r.error) throw r.error
   if (r.signal) throw new Error(`the listing child was killed by ${r.signal}`)
   const got = JSON.parse(r.stdout)
@@ -1197,7 +1212,7 @@ test('1g3: with no /proc and a PATH holding only a ps that exits 1, processListi
 })
 
 test('3g3: without the listing, the stub ps exits 1', { skip: hasProc && 'linux: 1g3 does not run' }, () => {
-  const r = spawnSync(path.join(failPs(), 'ps'), [], LIMIT)
+  const r = spawnSync(path.join(failPs(), 'ps'), [], { env: callerEnv, ...LIMIT })
   if (r.error) throw r.error
   if (r.signal) throw new Error(`the stub ps was killed by ${r.signal}`)
   assert.equal(r.status, 1)
@@ -1220,7 +1235,7 @@ test('2a: quiet, an ordinary Codex turn with no warned line: the Stop exits 0 pr
 // The old clause's four runs, in its order, in one project with one environment, and every conjunct read after all four.
 // u2's latch is null where its file does not exist; any other read error or bad JSON throws.
 const latchOf = (id) => { let text; try { text = fs.readFileSync(path.join(stateDir(id), 'gauge.json'), 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e } return JSON.parse(text) }
-test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1, a PostToolUse for u2 and a SessionStart clear for u3, in that order on u1\'s rollout, each exit 0 printing nothing; after all four the record unchanged, no typer log, no herdr call, no gauge latch for u2', () => {
+test('1f: under-claude, CLAUDE_CODE_SESSION_ID set: a PermissionRequest and a ready-line Stop for u1, a PostToolUse for u2 and a SessionStart clear for u3, in that order on u1\'s rollout, each exit 0 printing nothing on stdout; after all four the record unchanged, no typer log, no herdr call, no gauge latch for u2', () => {
   const up99 = F.TUI_NEXT.map((l) => l.replace('"last_token_usage":{"input_tokens":17501', '"last_token_usage":{"input_tokens":99000').replace('2026-09-28T18:53:17.141Z', '2026-09-28T18:53:59.000Z'))
   const uc = project('under-claude', { on: '- auto-cycle: on cap 10 tier 90000', lines: ['- auto-cycle: warned u1 10000'] })
   warnedLatch('u1')
@@ -1308,7 +1323,7 @@ test('3f: without the hooks, B5 run 1 reports cell 6 running once and CELL_DONE 
   const b5Out = F.CELL_RUNNING.filter((l) => /Script running with cell ID 6/.test(l))
   const envWork = work()
   await sleep(200)
-  const workEnv = (() => { try { return hasProc ? fs.readFileSync(`/proc/${envWork.pid}/environ`, 'utf8') : execFileSync('ps', ['-wwE', '-o', 'command=', '-p', String(envWork.pid)], { encoding: 'utf8', ...LIMIT }).trim().split(' ').join('\0') } catch { return '' } })()
+  const workEnv = (() => { try { return hasProc ? fs.readFileSync(`/proc/${envWork.pid}/environ`, 'utf8') : execFileSync('ps', ['-wwE', '-o', 'command=', '-p', String(envWork.pid)], { encoding: 'utf8', env: callerEnv, ...LIMIT }).trim().split(' ').join('\0') } catch { return '' } })()
   await envWork.end()
   assert.equal(b5Out.length, 1)
   assert.ok(F.CELL_DONE.every((l) => !/cell ID 6|Script completed/.test(l)))

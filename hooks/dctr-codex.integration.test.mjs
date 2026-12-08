@@ -31,12 +31,15 @@
 // symlink fixture the 3g test reads. Every child this file spawns runs under a timeout that kills it with SIGKILL. A child that times out or fails to spawn throws its
 // error rather than failing an assertion, except the hook scripts the 2d test starts from the copy, which, as in the
 // old clause, run under a 10 s bound and count a timeout or a failed spawn as not started. Files go under a temp
-// directory this file makes and removes. Each install runs with HOME set to a scratch directory, so the real ~/.codex
-// is never the home. The tree is made under the temp directory's real path, and every
+// directory this file makes and removes. Of the caller's environment a child gets only PATH, HOME, USER, LOGNAME, SHELL,
+// LANG and LC_*, so no DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_* variable of the caller reaches it; each install runs
+// with HOME set to a scratch directory, so the real ~/.codex is never the home, and CODEX_HOME only where a test sets
+// it, and the hook scripts 2d starts get HOME, CODEX_HOME and TMPDIR alone, as in the old clause. The tree is made under the temp directory's real path, and every
 // path a check counts lies in that tree; a real path holding network_access or max_concurrent_threads_per_session is
 // refused before anything is made, since the checks that count lines or messages naming a setting would also count
 // the trust keys and messages that name a path under it. A temp directory reached through a link so named, whose real
-// path holds neither, runs. A message the install prints is matched as a whole line, after its `<home>/config.toml: `
+// path holds neither, runs. A real path holding a newline is refused before anything is made too, since output is split
+// into lines that the checks match whole. A message the install prints is matched as a whole line, after its `<home>/config.toml: `
 // prefix is checked and cut, with every path under the temp tree cut out, by a phrase naming one of those two
 // settings, or in a refusal that names no path, so a temp path holding the phrase never passes for the message. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
 // escaped as the installer escapes it, so a temp directory holding ' or " passes (one holding \ fails 2d and 2k5:
@@ -57,11 +60,15 @@ const cli = path.join(import.meta.dirname, 'dctr-codex.mjs')
 const realTmp = fs.realpathSync(os.tmpdir())
 for (const w of ['network_access', 'max_concurrent_threads_per_session'])
   if (realTmp.includes(w)) throw new Error(`the temp directory's real path ${JSON.stringify(realTmp)} holds ${w}, which the checks counting lines that name that setting would also count`)
+if (realTmp.includes('\n')) throw new Error(`the temp directory's real path ${JSON.stringify(realTmp)} holds a newline, which would split the output lines the checks match whole`)
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(realTmp, 'dctr-codex-int-')))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const LIMIT = { timeout: 60000, killSignal: 'SIGKILL' }
-// spawnSync under LIMIT; a timeout or a failed spawn throws, so it is never read as an assertion's failure.
-const sp = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', ...opts, ...LIMIT }); if (r.error) throw r.error; return r }
+// Of the caller's environment a child gets only these variables, so no DCTR_*, HERDR_*, CLAUDE_*, CODEX_* or GIT_*
+// variable of a live session reaches it.
+const callerEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+)$/.test(k)))
+// spawnSync under LIMIT, in callerEnv unless opts names an env; a timeout or a failed spawn throws, so it is never read as an assertion's failure.
+const sp = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', env: callerEnv, ...opts, ...LIMIT }); if (r.error) throw r.error; return r }
 
 // The probe's port of Codex 0.156.1's hook_hash(), which reproduced all 12 hashes Codex wrote and Scott's herdr
 // entry (doctrine-skills-project .doctrine/records/e10-hookport/probes/A-evidence/trusted_hash.py), extended only
@@ -265,13 +272,13 @@ const ourLine = (home) => (l) => l.startsWith(`[hooks.state.${tk(`${home}/hooks.
 const home = fs.mkdtempSync(path.join(tmp, 'home-'))
 const fakeHome = fs.mkdtempSync(path.join(tmp, 'user-'))
 const hd = hookDirFor(home)
-const run = (args, env = {}) => {
-  const e = { ...process.env, HOME: fakeHome, ...env }
-  if (!('CODEX_HOME' in env)) delete e.CODEX_HOME
-  return sp(process.execPath, [cli, ...args], { env: e })
-}
+// CODEX_HOME is set only where a test passes it.
+const run = (args, env = {}) => sp(process.execPath, [cli, ...args], { env: { ...callerEnv, HOME: fakeHome, ...env } })
 const before = { hooks: scottHooks(home), config: scottConfig(home) }
+// 2d loops over these, so it first checks they are the five scripts by name: a script dropped from CODEX_HOOKS fails
+// rather than going unstarted.
 const hookScripts = [...new Set(CODEX_HOOKS.map(([, script]) => script))]
+const hookScriptRows = () => { assert.deepStrictEqual(hookScripts, ['dctr-restore.mjs', 'dctr-seat.mjs', 'dctr-gauge.mjs', 'dctr-cycle.mjs', 'dctr-promptgate.mjs']); return hookScripts }
 // Set by the tests that run the install on the Scott-shaped home, read by the tests after them.
 let first, second, after1, after2, parsed1, toml1
 const binCopy = path.join(home, 'doctrine', 'bin', 'dctr')
@@ -291,7 +298,7 @@ test('2d: install --codex-home on the Scott-shaped home exits 0, and each script
   // Each script Codex is registered to run, started from the first copy as its handler starts it, before a second
   // install can repair the copy. As in the old clause, a start that fails to spawn or runs past 10 s (r.error) counts
   // as not started, beside one that exits non-zero.
-  const starts = hookScripts.map((script) => ({ script, ...spawnSync(process.execPath, [path.join(hd, script)],
+  const starts = hookScriptRows().map((script) => ({ script, ...spawnSync(process.execPath, [path.join(hd, script)],
     { cwd: fakeHome, env: { HOME: fakeHome, CODEX_HOME: home, TMPDIR: tmp }, input: '{}\n', encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' }) }))
   after1 = { hooks: fs.readFileSync(path.join(home, 'hooks.json'), 'utf8'), config: fs.readFileSync(path.join(home, 'config.toml'), 'utf8') }
   parsed1 = JSON.parse(after1.hooks)
@@ -348,7 +355,8 @@ test('2k2: the re-run prints "<dir> is current" and no copy line; after band/ban
   fs.appendFileSync(bandCopy, '\n// changed after the copy\n')
   const third = run(['install', '--codex-home', home])
   assert.ok(second.stdout.split('\n').includes(`${hd} is current`), second.stdout)
-  assert.ok(!second.stdout.split('\n').includes(`copied the doctrine hooks to ${hd}`), second.stdout)
+  // A path can only follow the phrase, so no temp path makes a line start with it.
+  assert.ok(!second.stdout.split('\n').some((l) => l.startsWith('copied the doctrine hooks')), second.stdout)
   assert.equal(third.status, 0, third.stderr)
   assert.ok(third.stdout.split('\n').includes(`copied the doctrine hooks to ${hd}`), third.stdout)
   assert.equal(Buffer.compare(fs.readFileSync(bandCopy), fs.readFileSync(path.join(import.meta.dirname, 'band', 'band.ts'))), 0)
@@ -444,7 +452,12 @@ const NESTED = [
   ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access', /add network_access = true inside its braces/],
 ]
 test('2m3: on each of the 4 NESTED lines (the key in a nested inline table or a string) the plan keeps the line and gives one message saying how to add the setting inside its braces', () => {
-  assert.equal(NESTED.length, 4)
+  assert.deepStrictEqual(NESTED.map(([text, k]) => [text, k]), [
+    ['agents = { sub = { max_concurrent_threads_per_session = 3 }, max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session'],
+    ['agents = { note = "a, max_concurrent_threads_per_session = 2", max_depth = 2 }\n', 'agents.max_concurrent_threads_per_session'],
+    ['sandbox_workspace_write = { sub = { network_access = true } }\n', 'network_access'],
+    ["sandbox_workspace_write = { note = 'x,network_access = true' }\n", 'network_access'],
+  ])
   for (const [text, k, want] of NESTED) {
     const pl = planFor(home, null, text), m = pl.messages.filter((l) => l.includes(k))
     assert.ok(pl.configToml.startsWith(text), text)
