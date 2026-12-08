@@ -95,8 +95,14 @@ process.env.PATH = childPath(CHILD_BINS, HOST_PATH).join(':')
 await test('the child-binary table lists git, sh, env, find, chmod, touch and cat; with none the child PATH is node\'s directory alone; over a host PATH of one directory holding executable stand-ins for those names, the table adds that directory', () => {
   assert.deepStrictEqual(CHILD_BINS, ['git', 'sh', 'env', 'find', 'chmod', 'touch', 'cat'])
   assert.deepStrictEqual(childPath([], HOST_PATH), [path.dirname(process.execPath)])
-  // a directory of its own under the temp root, so node and the tools never share it, as they do on merged-/usr hosts
-  const stand = fs.realpathSync(fs.mkdtempSync(path.join(TMP_ROOT, 'b')))
+  // a directory of its own under the temp root, so node and the tools never share it, as they do on merged-/usr hosts;
+  // a generated name that fails the PATH-entry rule is removed and made again, five tries at most, as the temp dir is
+  let stand = null
+  for (let k = 0; k < 5 && !stand; k++) {
+    const t = fs.realpathSync(fs.mkdtempSync(path.join(TMP_ROOT, 'b')))
+    if (setupRefusal(t, PATH_ENTRY_MAX)) fs.rmSync(t, { recursive: true, force: true }); else stand = t
+  }
+  if (!stand) throw new Error(`five stand-in dirs made under ${JSON.stringify(TMP_ROOT)} each failed the PATH-entry rule`)
   try {
     for (const b of CHILD_BINS) { fs.writeFileSync(path.join(stand, b), '#!/bin/sh\n'); fs.chmodSync(path.join(stand, b), 0o755) }
     assert.deepStrictEqual(childPath(CHILD_BINS, stand), [path.dirname(process.execPath), stand])
