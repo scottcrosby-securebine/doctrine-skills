@@ -215,10 +215,10 @@ test('the ENVS rows\' HC_TERMINAL_ID, TERM_PROGRAM and HERDR_ENV, read as data w
     [['', 'herdr', '1'], [null, 'herdr', '1'], [null, 'tmux', '1'], ['t17', 'ghostty', '1'], ['t17', 'herdr', '1'], [null, null, null]])
 })
 
-test('tabCreateArgs(w1, `${PREFIX} · a`, the worktree), as create calls it, is tab create in workspace w1 labelled dctr · a, unfocused, with the seat HISTFILE and the worktree as cwd', () => {
+test('tabCreateArgs(w1, `${PREFIX} · a`, the worktree), as create calls it under HOME /home/t, is tab create in workspace w1 labelled dctr · a, unfocused, with HISTFILE /home/t/.dctr_history and the worktree as cwd', () => {
   assert.equal(PREFIX, 'dctr')
-  assert.deepStrictEqual(tabCreateArgs('w1', `${PREFIX} · a`, '/r/.claude/worktrees/a'),
-    ['tab', 'create', '--workspace', 'w1', '--label', 'dctr · a', '--no-focus', '--env', `HISTFILE=${os.homedir()}/.dctr_history`, '--cwd', '/r/.claude/worktrees/a'])
+  assert.deepStrictEqual(withEnv({ HOME: '/home/t' }, () => tabCreateArgs('w1', `${PREFIX} · a`, '/r/.claude/worktrees/a')),
+    ['tab', 'create', '--workspace', 'w1', '--label', 'dctr · a', '--no-focus', '--env', 'HISTFILE=/home/t/.dctr_history', '--cwd', '/r/.claude/worktrees/a'])
 })
 
 test('shq quotes the model and launch file paths create writes: a plain path in single quotes, a path holding a quote with it closed, escaped and reopened', () => {
@@ -226,9 +226,9 @@ test('shq quotes the model and launch file paths create writes: a plain path in 
   assert.equal(shq("/r/it's/model/a"), "'/r/it'\\''s/model/a'")
 })
 
-test('modeFile(w1:p3) is <CLAUDE_CONFIG_DIR>/doctrine/modes/pane-w1_p3.mode, and ~/.claude/doctrine/modes/pane-orch-pm1.mode for orch-pm1 with no CLAUDE_CONFIG_DIR', () => {
+test('modeFile(w1:p3) under CLAUDE_CONFIG_DIR /cfg is /cfg/doctrine/modes/pane-w1_p3.mode, and modeFile(orch-pm1) with no CLAUDE_CONFIG_DIR and HOME /home/t is /home/t/.claude/doctrine/modes/pane-orch-pm1.mode', () => {
   assert.equal(withEnv({ CLAUDE_CONFIG_DIR: '/cfg' }, () => modeFile('w1:p3')), '/cfg/doctrine/modes/pane-w1_p3.mode')
-  assert.equal(withEnv({ CLAUDE_CONFIG_DIR: undefined }, () => modeFile('orch-pm1')), path.join(os.homedir(), '.claude/doctrine/modes/pane-orch-pm1.mode'))
+  assert.equal(withEnv({ CLAUDE_CONFIG_DIR: undefined, HOME: '/home/t' }, () => modeFile('orch-pm1')), '/home/t/.claude/doctrine/modes/pane-orch-pm1.mode')
 })
 
 const BYPASS = (file) => ` $([ "$(cat '${file}' 2>/dev/null)" = bypassPermissions ] && echo --permission-mode bypassPermissions)`
@@ -249,10 +249,10 @@ test('launchCommand as create calls it, model "$(cat <run>/model/a)", under CLAU
   assert.equal(got(''), `${head} "$@"`)
   assert.equal(got(BYPASS('/cfg/doctrine/modes/pane-w1_p3.mode')), `${head}${BYPASS('/cfg/doctrine/modes/pane-w1_p3.mode')} "$@"`)
 })
-test('launchCommand for role merge in a worktree path holding a quote, with no CLAUDE_CONFIG_DIR, PATH /bin and TMPDIR /t: the path quoted, the config dir ~/.claude', () => {
+test('launchCommand for role merge in a worktree path holding a quote, with no CLAUDE_CONFIG_DIR, HOME /home/t, PATH /bin and TMPDIR /t: the path quoted, the config dir /home/t/.claude', () => {
   const run = '/r/.doctrine/records/orchestrate', wt = "/r/it's/.claude/worktrees/merge"
-  const got = withEnv({ CLAUDE_CONFIG_DIR: undefined, PATH: '/bin', TMPDIR: '/t' }, () => launchCommand({ cwd: wt, role: 'merge', run, model: `"$(cat ${shq(path.join(run, 'model', 'merge'))})"`, flags: '' }))
-  assert.equal(got, `cd '/r/it'\\''s/.claude/worktrees/merge' && exec env DCTR_ROLE='merge' DCTR_CALLER='merge' DCTR_RUN='/r/.doctrine/records/orchestrate' CLAUDE_CONFIG_DIR=${shq(path.join(os.homedir(), '.claude'))} PATH='/bin' TMPDIR='/t' claude --model "$(cat '/r/.doctrine/records/orchestrate/model/merge')" "$@"`)
+  const got = withEnv({ CLAUDE_CONFIG_DIR: undefined, HOME: '/home/t', PATH: '/bin', TMPDIR: '/t' }, () => launchCommand({ cwd: wt, role: 'merge', run, model: `"$(cat ${shq(path.join(run, 'model', 'merge'))})"`, flags: '' }))
+  assert.equal(got, `cd '/r/it'\\''s/.claude/worktrees/merge' && exec env DCTR_ROLE='merge' DCTR_CALLER='merge' DCTR_RUN='/r/.doctrine/records/orchestrate' CLAUDE_CONFIG_DIR='/home/t/.claude' PATH='/bin' TMPDIR='/t' claude --model "$(cat '/r/.doctrine/records/orchestrate/model/merge')" "$@"`)
 })
 
 // ---------------------------------------------------------------- the undo's tab close
