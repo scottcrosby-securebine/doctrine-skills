@@ -79,9 +79,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import {
-  runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, kickoffHandoff, handoffHeader, RESUME_LINE, AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, launchFlags, launchCommand, herdrPane, termHost,
-} from './dctr-lib.mjs'
+import { runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
+import { kickoffHandoff, handoffHeader } from './dctr-kickoff.mjs'
+import { RESUME_LINE } from './dctr-pauses.mjs'
+import { AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane, termHost } from './dctr-naming.mjs'
 import { herdr, isTabNotFound, modeFile, waitReady } from './dctr-state.mjs'
 import { parseDoc } from './dctr-project.mjs'
 
