@@ -12,7 +12,7 @@
 // launcher, every row run once per host. Across the table, a row's assertions read some of: the model the fake keeps,
 // its call log, the launcher's status and output, result and count files, markers, the state directory and what a
 // pane printed; and every row asserts each host called only its own CLIs.
-// Part A2, the lane methods laneTab, runLine, laneReading and closeLaneTab, one table over both hosts: a title starting
+// Part A2, the lane methods laneTab, runLine, laneReading, waitLaneReady and closeLaneTab, one table over both hosts: a title starting
 // `lane <host>:` names the case, the call the fake logs or the model it keeps, and the answer asserted.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
@@ -112,6 +112,7 @@ const v = (fn) => { try { return fn() } catch (e) { return { threw: e.message } 
 const direct = (name, args, fail = {}) => spawnSync(path.join(bin, name), args, { encoding: 'utf8', env: { ...process.env, DCTR_FAKE_FAIL: JSON.stringify(fail) }, ...LIMIT })
 
 const { herdrHost, hcHost, gateAnswer, hcArgv } = await import('./dctr-host.mjs')
+const { restoreFile } = await import('./dctr-state.mjs')
 const HOST_ENV = {
   herdr: { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' },
   // The measured herdr-core case: a core first started from a TUI pane leaks that pane's HERDR_* into every terminal.
@@ -720,6 +721,32 @@ for (const [h, host] of Object.entries(HOSTS)) {
       fresh({ hcGet: { status: null } })
       made = host.laneTab('S1', 'l', '/w', 'x')
       assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'unknown', session: null })
+    })
+  }
+  test(`lane ${h}: waitLaneReady of an id the host does not have (P404, t404) calls fail with the pane <id> is gone after one read, in each of fresh, after the launch line and for RESUME_LINE`, () => {
+    fresh()
+    const id = h === 'hc' ? 't404' : 'P404'
+    for (const opts of [{ fresh: true }, {}, { resume: true }]) {
+      const n0 = calls().length, said = []
+      const r = v(() => host.waitLaneReady(id, { ...opts, times: { poll: 1, ready: 5000 }, fail: (m) => { said.push(m); throw new Error('stop') } }))
+      assert.deepStrictEqual([r, said], [{ threw: 'stop' }, [`the pane ${id} is gone`]], JSON.stringify(opts))
+      assert.equal(calls().length - n0, 1, JSON.stringify(opts))
+    }
+  })
+  if (h === 'hc') {
+    test('lane hc: a lane terminal whose hc get reads idle is ready after the launch line at once; for RESUME_LINE it waits for its restore file (TMPDIR under this file\'s temp dir), calling fail naming the restore file with none, and is ready once the file names S-new, which laneReading then reports', () => {
+      fresh({ hcGet: { status: { app: 'claude-code', state: 'idle' } } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      const was = process.env.TMPDIR
+      process.env.TMPDIR = fs.mkdtempSync(path.join(tmp, 'rf-'))
+      try {
+        const wait = (opts) => v(() => host.waitLaneReady(made.id, { ...opts, times: { poll: 1, ready: 30 }, fail: (m) => { throw new Error(m) } }))
+        assert.equal(wait({}), undefined)
+        assert.deepStrictEqual(wait({ resume: true }), { threw: `the pane ${made.id} did not read ready after /clear, its restore file naming the session herdr reports there, within 30ms` })
+        fs.writeFileSync(restoreFile(made.id), JSON.stringify({ session_id: 'S-new', transcript_path: null }))
+        assert.equal(wait({ resume: true }), undefined)
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: 'S-new' })
+      } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was }
     })
   }
   test(`lane ${h}: closeLaneTab of the lane tab is closed, again gone, and the tab is out of the model`, () => {

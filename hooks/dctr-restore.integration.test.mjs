@@ -172,6 +172,7 @@ function seq() {
     o.w7p4 = fs.existsSync(sb.restored('w7_p4'))
     o.rCore = sb.run(clear(openIn.proj, { session_id: 'sess-core' }), CORE)
     o.w2Zp1 = fs.existsSync(sb.restored('w2Z_p1'))
+    o.rfCore = readJson(sb.restored('t17'))
     o.filesAfterCore = sb.restoredFiles()
     o.started = readJson(sb.startFile(openIn.recordAbs))
     o.openLines = lineCount(openIn.recordAbs)
@@ -218,11 +219,12 @@ test('2f: after 2a to 2e, the Open in-repo record cleared again with no pane inj
   assert.equal(o.w7p4, false)
 })
 
-test('2h: after 2f, in herdr-core with the leaked HERDR_* variables (pane id w2Z:p1) the Open in-repo record injects the facts and no restore file is written for the leaked pane id: the only restore file is 2f\'s pane-w7_p3.restored', () => {
+test('2h: after 2f, in herdr-core terminal t17 with the leaked HERDR_* variables (pane id w2Z:p1), session sess-core and transcript /t.jsonl, the Open in-repo record injects the facts and writes pane-t17.restored holding exactly that session id and transcript path, and none for the leaked pane id: the restore files are pane-t17.restored and 2f\'s pane-w7_p3.restored (E20-R48)', () => {
   const o = seq()
   assertFacts(o.rCore, openIn, 'Open', 'herdr-core')
   assert.equal(o.w2Zp1, false)
-  assert.deepEqual(o.filesAfterCore, ['pane-w7_p3.restored'])
+  assert.deepEqual(o.rfCore, { session_id: 'sess-core', transcript_path: '/t.jsonl' })
+  assert.deepEqual(o.filesAfterCore, ['pane-t17.restored', 'pane-w7_p3.restored'])
 })
 
 test('2g: after 2a to 2h, the Open in-repo record\'s session start is its line count, 6, and the Exited record, stood down in 2f\'s pane w7:p4, has none (RB3-2)', () => {

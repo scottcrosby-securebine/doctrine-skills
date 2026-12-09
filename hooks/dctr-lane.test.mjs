@@ -1,8 +1,10 @@
 // node:test suite over the decisions hooks/dctr-lane.mjs imports, each called in process with the arguments its call
 // sites in dctr-lane.mjs pass: runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags and launchCommand
 // from dctr-run.mjs; kickoffHandoff and handoffHeader from dctr-kickoff.mjs; RESUME_LINE from dctr-pauses.mjs;
-// AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane and termHost from dctr-naming.mjs; isTabNotFound and modeFile
-// from dctr-state.mjs; parseDoc from dctr-project.mjs. dctr-lane.mjs exports nothing and runs on import, so it is
+// AGENT_NAME_RE, PREFIX, shq and herdrPane from dctr-naming.mjs; modeFile from dctr-state.mjs; hostFor from
+// dctr-host.mjs, whose laneSpace and noSpace create reads; parseDoc from dctr-project.mjs; and tabCreateArgs, termHost
+// and isTabNotFound, which create reached directly before it went through the host seam and the seam now calls for it
+// (the seam's lane methods are tested in hooks/dctr-host.test.mjs). dctr-lane.mjs exports nothing and runs on import, so it is
 // never imported here; hooks/dctr-lane.integration.test.mjs spawns it. No process is spawned and herdr is never
 // called; runRoot reads a fixture repo under a temp dir. Every return is compared whole, every table is read through
 // rows(), which fails on an empty table, and each table's cases are proved as data without the unit. Titles name the
@@ -18,6 +20,7 @@ import { RESUME_LINE } from './dctr-pauses.mjs'
 import { AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane, termHost } from './dctr-naming.mjs'
 import { isTabNotFound, modeFile } from './dctr-state.mjs'
 import { parseDoc } from './dctr-project.mjs'
+import { hostFor } from './dctr-host.mjs'
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
@@ -213,6 +216,15 @@ test('termHost and herdrPane: herdr and w1:p3 for {TERM_PROGRAM herdr, HERDR_ENV
 test('the ENVS rows\' HC_TERMINAL_ID, TERM_PROGRAM and HERDR_ENV, read as data without termHost: empty, herdr, 1; unset, herdr, 1; unset, tmux, 1; t17, ghostty, 1; t17, herdr, 1; unset, unset, unset', () => {
   assert.deepStrictEqual(rows(ENVS).map(([, [env]]) => [env.HC_TERMINAL_ID ?? null, env.TERM_PROGRAM ?? null, env.HERDR_ENV ?? null]),
     [['', 'herdr', '1'], [null, 'herdr', '1'], [null, 'tmux', '1'], ['t17', 'ghostty', '1'], ['t17', 'herdr', '1'], [null, null, null]])
+})
+
+test('hostFor as create calls it, on the ENVS rows: the herdr TUI host for every row but the herdr-core terminal with leaked HERDR_*, which gets herdr-core; laneSpace w1 for the rows carrying HERDR_WORKSPACE_ID w1 in the TUI, null for the TUI rows without it, whose noSpace is create\'s refusal', () => {
+  const got = rows(ENVS).map(([name, [env]]) => { const h = hostFor(env); return [name, h.name, h.name === 'herdr' ? h.laneSpace() : 'not asked'] })
+  assert.deepStrictEqual(got, [
+    ['a herdr TUI pane', 'herdr', 'w1'], ['a herdr TUI pane with no pane id', 'herdr', 'w1'], ['HERDR_ENV=1 under another TERM_PROGRAM', 'herdr', null],
+    ['a herdr-core terminal with leaked HERDR_*', 'herdr-core', 'not asked'], ['herdr nested inside herdr-core', 'herdr', null], ['no host', 'herdr', null],
+  ])
+  assert.equal(hostFor({}).noSpace, 'no HERDR_WORKSPACE_ID, so there is no herdr workspace to make the pane in')
 })
 
 test('tabCreateArgs(w1, `${PREFIX} · a`, the worktree), as create calls it under HOME /home/t, is tab create in workspace w1 labelled dctr · a, unfocused, with HISTFILE /home/t/.dctr_history and the worktree as cwd', () => {

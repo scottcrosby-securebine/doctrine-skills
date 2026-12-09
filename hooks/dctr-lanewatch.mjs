@@ -19,7 +19,7 @@
 // launchFlags for the mode file of the pane start runs in, read when the file runs, then the file's own arguments), so the line
 // stays short whatever the length of its PATH. A start whose tab, pane or wait fails closes the tab it made, releases
 // its lock, writes neither, and exits 1 with one line. Before each poll the watcher re-reads the lock and renews it,
-// and ends once it no longer names this watcher; herdr( calls renew it too. stop signals only a live holder whose lock
+// and ends once it no longer names this watcher; its host calls (herdr( and hostExec) renew it too. stop signals only a live holder whose lock
 // was renewed within 3 * POLL_MS, waits for it to release the lock, removes a lock only when its holder has exited, says which of these it did, and touches no
 // other. Contained (DCTR_VIEW_REQUEST_DIR set) start and the watcher refuse with no pane call.
 //
@@ -44,10 +44,13 @@
 //                                <name>, the marker dctr-send.mjs leaves for a message it held without a nudge
 //   limit <role> <kind> <L> ...  each new limits.log line: an account line names its reset time and the wake-all
 //                                command, a model line `/model`, an other line its error
-// A pane read that fails or comes back empty is unknown: no exit event, and the watcher types nothing ever. It shows a
-// notification for the first account line of an episode, and none for later ones until events.log holds a woken line
+// Every pane read goes through the host seam in dctr-host.mjs (hostFor): laneReading, a herdr TUI pane's `pane get` or a
+// herdr-core terminal's `hc get`, whose session is the one the terminal's restore file names while hc reports an agent.
+// A pane read that fails or comes back empty is unknown: no exit event, and the watcher types nothing ever. In the herdr
+// TUI it shows a `herdr notification show` notification for the first account line of an episode, and none for later ones until events.log holds a woken line
 // written after that notification, and one for each unwoken, unfinished or skip line naming the orchestrator; each
-// inside a catch that never sends again, and writes `notified <line index> <word>` for each stall it notified, the
+// inside a catch that never sends again. In herdr-core no notification command is measured, so it shows none, and
+// every events.log line, the notified lines among them, is written as in the TUI. It writes `notified <line index> <word>` for each stall it notified, the
 // stall line's index in events.log. What it has reported survives a restart through events.log: a report, a limit
 // line, an account episode's notification and a stall's notification already there are not raised again, nor a
 // deadline for the same wave line, a held for the same marker, a ready for the same entry, a pause for the same record
@@ -71,7 +74,6 @@ import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { herdr } from './dctr-state.mjs'
 import { restoreFile, modeFile, stateDir, takeRunLock, releaseRunLock, ownsRunLock, runLockHolder, runLockDead, holderAlive, ownPidNs, sameHolder, sleepMs } from './dctr-state.mjs'
 import { laneOf, laneRoles, parseLimits, parseWakeLines, runRoot, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
 import { followKickoff } from './dctr-kickoff.mjs'
@@ -106,7 +108,7 @@ function recordOf(dir) {
 }
 
 /** The watcher's state over one run; `poll()` reads every source once and appends what is new. */
-export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), out = (s) => process.stdout.write(s) } = {}) {
+export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), out = (s) => process.stdout.write(s), host = hostFor(process.env) } = {}) {
   const eventsFile = path.join(run, 'events.log'), name = runName(run)
   // The pane: a line printed while the status row stands ends that row first, so it sits on a row of its own.
   let statusRow = false
@@ -118,7 +120,7 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
     say(line)
     if (waits) loud(text)
   }
-  const notify = (title) => { try { herdr(['notification', 'show', title, '--sound', 'request']) } catch { /* shown or not, never sent again */ } }
+  const notify = (title) => { try { host.notify(title) } catch { /* shown or not, never sent again */ } }
   // An event an earlier watcher raised is not raised again after a restart: `restored` holds the events.log texts (a
   // past-tier line by its prefix), and a raise it holds is dropped once, after which the in-process sets carry it. The
   // texts carry the identity those sets key on: a deadline its wave line, a ready its entry, a pause its record line, an
@@ -181,13 +183,10 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
   let paneStatus
   /** The pane's session id, null for a pane with no agent session, undefined when the read failed or came back empty. */
   function paneSession(pane) {
-    let reply
-    try { reply = herdr(['pane', 'get', pane]) } catch { return undefined }
-    const p = reply?.result?.pane
-    if (!p) return undefined
-    paneStatus = p.agent_status
-    const s = p.agent_session?.value
-    return typeof s === 'string' && s !== '' ? s : null
+    const r = host.laneReading(pane)
+    if (!r?.exists) return undefined
+    paneStatus = r.status
+    return typeof r.session === 'string' ? r.session : null
   }
 
   function session(role, lane) {

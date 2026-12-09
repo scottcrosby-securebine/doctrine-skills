@@ -1,11 +1,13 @@
 // node:test suite over hooks/dctr-host.mjs where it runs no process: the not-found readers on built error objects,
 // hcArgv's argv, sameHost, hostFor and each host object's static fields, the TUI's self and both hosts' mine, the
 // herdr-core no-ops and relabelOwn, typeText's byte limit with attachWrite replaced in process, handoffPath and
-// dropHandoff, gateAnswer over host objects whose lookups are stubbed, the lane methods (laneTab, runLine, laneReading) of
-// each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet` and `hc` on herdr-core) replaced by
-// a stub that records each argv and answers a built reply or throws a built error, and laneCaller on built environments
-// and stub hosts. No test here spawns a child or puts a fake on
-// PATH; dropHandoff's files go under a temp dir this file makes and removes. What reaches a process, the fake host and
+// dropHandoff, gateAnswer over host objects whose lookups are stubbed, the lane methods (laneTab, runLine, laneReading,
+// and herdr-core's waitLaneReady) of each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet`
+// and `hc` on herdr-core) replaced by a stub that records each argv and answers a built reply or throws a built error,
+// and laneCaller on built environments and stub hosts. No test here spawns a child or puts a fake on PATH; the TUI's
+// waitLaneReady, which calls herdr itself, is tested against the fake in the integration file. dropHandoff's files, and
+// the restore files herdr-core's laneReading reads (TMPDIR pointed under it for those tests), go under a temp dir this
+// file makes and removes. What reaches a process, the fake host and
 // the hooks, is hooks/dctr-host.integration.test.mjs. Every module-scope table, emptied, trips a test. Titles name the
 // case each test's fixture belongs to and that fixture's answer (the outcome asserted).
 import { test, after } from 'node:test'
@@ -17,6 +19,7 @@ import {
   herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller,
 } from './dctr-host.mjs'
 import { tabCreateArgs } from './dctr-naming.mjs'
+import * as state from './dctr-state.mjs'
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
@@ -250,16 +253,98 @@ test('herdrHost laneReading: herdr pane get <id> with the timeout given; a pane 
   assert.deepStrictEqual(seen.map((a) => a[1]), [1234, undefined, undefined, undefined, undefined, undefined])
 })
 
-test('hcHost laneReading: hc get <id>; a Claude Code status reads its state, status null reads unknown, the session is null (Q1); a reply with no state or a status with no state is null, a failed call null, not_found { exists: false }', () => {
+test('herdrHost laneReading: a session value that is not a string (42) is passed on as herdr gave it, as waitReady and the sender\'s restart read it, so a caller needing an id tests it is a string', () => {
+  const { host } = wired(herdrHost(HOST_ENV.herdr), 'herdr', { result: { pane: { pane_id: 'w5:p5', agent_status: 'unknown', agent_session: { value: 42 } } } })
+  assert.deepStrictEqual(host.laneReading('w5:p5'), { exists: true, status: 'unknown', session: 42 })
+})
+
+test('laneReading\'s note, in each host: called once with empty for a reply that carries no pane (TUI) or no state (herdr-core), with failed and the error for a failed call, and not at all for a reading or a not-found', () => {
+  const pane = { result: { pane: { pane_id: 'w5:p5', agent_status: 'idle' } } }
+  for (const [host, prop, ok, empty, down, gone] of [[herdrHost(HOST_ENV.herdr), 'herdr', pane, { result: {} }, HERDR_DOWN(), HERDR_GONE()], [hcHost(HOST_ENV.hc), 'hcGet', { state: 'live', status: null }, {}, HC_DOWN(), HC_GONE()]]) {
+    const { host: h } = wired(host, prop, ok, empty, down, gone)
+    const notes = []
+    const note = (kind, e) => notes.push([kind, e?.message ?? null])
+    for (let i = 0; i < 4; i++) h.laneReading('x1', undefined, note)
+    assert.deepStrictEqual(notes, [['empty', null], ['failed', 'failed']], prop)
+  }
+})
+
+/** Runs `fn` with TMPDIR at a fresh directory under this file's temp dir, where restoreFile and its kin then resolve. */
+let tmpN = 0
+const inTmp = (fn) => {
+  const was = process.env.TMPDIR
+  process.env.TMPDIR = fs.mkdtempSync(path.join(tmp, `t${++tmpN}-`))
+  try { return fn() } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was }
+}
+const restore = (id, value) => fs.writeFileSync(state.restoreFile(id), typeof value === 'string' ? value : JSON.stringify(value))
+
+test('hcHost laneReading: hc get <id>; a Claude Code status reads its state and the session the terminal\'s restore file names (S-r, E20-R48); status null reads unknown with session null though the restore file names S-r; idle with no restore file, one that is not JSON and one naming an empty session read session null; a reply with no state or a status with no state is null, a failed call null, not_found { exists: false }', () => inTmp(() => {
   const { host, seen } = wired(hcHost(HOST_ENV.hc), 'hcGet',
-    { state: 'live', status: { app: 'claude-code', state: 'working' } }, { state: 'live', status: null }, {}, { state: 'live', status: {} }, HC_DOWN(), HC_GONE())
-  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'working', session: null })
+    { state: 'live', status: { app: 'claude-code', state: 'working' } }, { state: 'live', status: null },
+    { state: 'live', status: { app: 'claude-code', state: 'idle' } }, { state: 'live', status: { app: 'claude-code', state: 'idle' } }, { state: 'live', status: { app: 'claude-code', state: 'idle' } },
+    {}, { state: 'live', status: {} }, HC_DOWN(), HC_GONE())
+  restore('t7', { session_id: 'S-r', transcript_path: '/t.jsonl' })
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'working', session: 'S-r' })
   assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'unknown', session: null })
+  fs.rmSync(state.restoreFile('t7'))
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'idle', session: null })
+  restore('t7', '{not json')
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'idle', session: null })
+  restore('t7', { session_id: '' })
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'idle', session: null })
   assert.equal(host.laneReading('t7'), null)
   assert.equal(host.laneReading('t7'), null)
   assert.equal(host.laneReading('t7'), null)
   assert.deepStrictEqual(host.laneReading('t7'), { exists: false })
-  assert.deepStrictEqual(seen, Array(6).fill(['t7']))
+  assert.deepStrictEqual(seen, Array(9).fill(['t7']))
+}))
+
+// ---------------------------------------------------------------- herdr-core's waitLaneReady, waitReady's rules over laneReading
+
+const T = { poll: 1, ready: 40 }
+const cc = (st) => ({ state: 'live', status: { app: 'claude-code', state: st } })
+/** waitLaneReady on a herdr-core host whose hc get answers `answers` in turn (the last one repeated): 'ready', or the
+ *  message `fail` was called with, and how many hc get calls were made. */
+const waitOn = (opts, ...answers) => {
+  const host = hcHost(HOST_ENV.hc)
+  assert.equal(typeof host.waitLaneReady, 'function', 'hcHost has a waitLaneReady')
+  let n = 0
+  host.hcGet = () => { const r = answers[Math.min(n++, answers.length - 1)]; if (r instanceof Error) throw r; return typeof r === 'function' ? r() : r }
+  const failed = Symbol('failed')
+  let why = null
+  try { host.waitLaneReady('t7', { ...opts, times: T, fail: (m) => { why = m; throw failed } }) } catch (e) { if (e !== failed) throw e }
+  return [why ?? 'ready', n]
+}
+
+test('hcHost waitLaneReady fresh: status null (unknown) with no restore file is ready on the first read; idle, or unknown while the restore file names S-r (no agent: session null, so ready), reads as idle never fresh: idle fails naming the launch line after the ready window', () => inTmp(() => {
+  assert.deepStrictEqual(waitOn({ fresh: true }, { state: 'live', status: null }), ['ready', 1])
+  const [why, n] = waitOn({ fresh: true }, cc('idle'))
+  assert.equal(why, 'the pane t7 did not read ready for the launch line within 40ms')
+  assert.ok(n > 1, String(n))
+  restore('t7', { session_id: 'S-r' })
+  assert.deepStrictEqual(waitOn({ fresh: true }, { state: 'live', status: null }), ['ready', 1])
+}))
+
+test('hcHost waitLaneReady after the launch line: working, a failed read and an empty reply are not ready, then idle is, on the fourth read; done is ready at once; blocked fails naming the launch line', () => inTmp(() => {
+  assert.deepStrictEqual(waitOn({}, cc('working'), HC_DOWN(), {}, cc('idle')), ['ready', 4])
+  assert.deepStrictEqual(waitOn({}, cc('done')), ['ready', 1])
+  assert.equal(waitOn({}, cc('blocked'))[0], 'the pane t7 did not read ready after the launch line within 40ms')
+}))
+
+test('hcHost waitLaneReady for RESUME_LINE: idle with no restore file is not ready and fails naming the restore file; idle once the restore file names S-new (written at the third read) is ready on that read', () => inTmp(() => {
+  assert.equal(waitOn({ resume: true }, cc('idle'))[0], 'the pane t7 did not read ready after /clear, its restore file naming the session herdr reports there, within 40ms')
+  let k = 0
+  const late = () => { if (++k === 3) restore('t7', { session_id: 'S-new' }); return cc('idle') }
+  assert.deepStrictEqual(waitOn({ resume: true }, late), ['ready', 3])
+}))
+
+test('hcHost waitLaneReady: hc get not_found fails at once with the pane t7 is gone, in each mode', () => inTmp(() => {
+  for (const opts of [{ fresh: true }, {}, { resume: true }]) assert.deepStrictEqual(waitOn(opts, HC_GONE()), ['the pane t7 is gone', 1])
+}))
+
+test('herdrHost waitLaneReady is a method; dctr-state\'s waitReady, which it calls, is the one exported', () => {
+  assert.equal(typeof herdrHost(HOST_ENV.herdr).waitLaneReady, 'function')
+  assert.equal(typeof state.waitReady, 'function')
 })
 
 test('clause 3: the built errors are what the readers take them for: HERDR_GONE and HC_GONE not-found, HERDR_DOWN and HC_DOWN not', async () => {
@@ -271,6 +356,21 @@ test('clause 3: the built errors are what the readers take them for: HERDR_GONE 
 
 /** A herdr-core host whose self() answers `me`, counting its calls. */
 const selfStub = (me) => { const h = hcHost(HOST_ENV.hc); h.calls = 0; h.self = () => { h.calls += 1; return me }; return h }
+
+test('laneSpace, the space a lane\'s tab goes in: the TUI\'s HERDR_WORKSPACE_ID (S1), null without it, noSpace naming it; herdr-core\'s self() space (S9), null when self() is null, and null with no self() call when HC_TERMINAL_ID is unset, noSpace the host\'s noSelf', () => {
+  assert.equal(herdrHost(HOST_ENV.herdr).laneSpace?.(), 'S1')
+  const { HERDR_WORKSPACE_ID, ...noSpace } = HOST_ENV.herdr
+  assert.equal(herdrHost(noSpace).laneSpace?.(), null)
+  assert.equal(herdrHost(noSpace).noSpace, 'no HERDR_WORKSPACE_ID, so there is no herdr workspace to make the pane in')
+  let h = selfStub({ pane: 'P1', tab: 'T1', space: 'S9' })
+  assert.equal(h.laneSpace?.(), 'S9')
+  h = selfStub(null)
+  assert.equal(h.laneSpace?.(), null)
+  const { HC_TERMINAL_ID, ...noTerm } = HOST_ENV.hc
+  const u = hcHost(noTerm); u.calls = 0; u.self = () => { u.calls += 1; return { space: 'S9' } }
+  assert.deepStrictEqual([u.laneSpace?.(), u.calls], [null, 0])
+  assert.equal(hcHost(HOST_ENV.hc).noSpace, hcHost(HOST_ENV.hc).noSelf)
+})
 
 test('laneCaller in a herdr TUI pane: { id: HERDR_PANE_ID, space: HERDR_WORKSPACE_ID }; with no workspace, no pane, or an empty environment, a refusal naming both', () => {
   const refusal = { refusal: 'no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID' }

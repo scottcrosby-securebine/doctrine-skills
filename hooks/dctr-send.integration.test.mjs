@@ -10,7 +10,9 @@
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
 // its known-good twin, and a sender that types nothing fails the twins that assert typing. A send or wake runs with TMPDIR set to its
 // fixture's own directory, so the claims and restore files live there; wake-all starts with no TMPDIR (clean) or another
-// directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The tests whose titles start "clause 3" prove, without running the sender,
+// directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The herdr-core tests run the
+// sender in a herdr-core terminal against hooks/dctr-host.fake.mjs as herdr-app and hc, with the herdr shim still on
+// PATH so that any herdr call it made would be logged; the comment above them says what the fake plays. The tests whose titles start "clause 3" prove, without running the sender,
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
 // them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
 // assertions hold every conjunct of that clause in that clause's order, some made stricter (2i, for one, asserts the
@@ -284,6 +286,63 @@ test('clause 2a2: every call of that send carries DCTR_CALLER sender:orchestrato
   assert.ok(shimLog(idle).length > 0)
   const callers = shimLog(idle).map((e) => e.caller)
   assert.deepEqual(callers, callers.map(() => 'sender:orchestrator'))
+})
+
+// herdr-core (E20-D9b): the lane's create line names terminal t5, and herdr-app and hc are hooks/dctr-host.fake.mjs, in a
+// bin of their own, whose hc get answers t5 with the Claude Code status the case sets (its `hcGet` key) and whose hc send
+// is logged and changes nothing. The sender runs in terminal t1 (HC_TERMINAL_ID t1, TERM_PROGRAM ghostty). The session
+// a reading reports is the one t5's restore file names, which the case writes under the fixture's TMPDIR.
+const coreBin = path.join(tmp, 'corebin')
+for (const name of ['herdr-app', 'hc']) write(path.join(coreBin, name), `#!/bin/sh\nexec '${process.execPath}' '${path.join(import.meta.dirname, 'dctr-host.fake.mjs')}' "$0" "$@"\n`), fs.chmodSync(path.join(coreBin, name), 0o755)
+function coreFixture({ state = 'idle', session = 'S', laneRecord } = {}) {
+  const fx = fixture({ laneRecord, laneLog: (lane, launch) => `2026-11-08T09:00:00Z orchestrator create a t5 ${lane} ${launch}\n` })
+  const st = path.join(fx.dir, 'core.json'), calls = path.join(fx.dir, 'core.calls')
+  write(st, JSON.stringify({ n: 100, exec: false, focus: { tab: 'T1', pane: 'P1' }, hcGet: { status: state === null ? null : { app: 'claude-code', state } },
+    spaces: [{ id: 'S1', name: 'proj', tabs: [{ id: 'T1', name: '1', panes: [{ pane: 'P1', terminal: 't1' }, { pane: 'P5', terminal: 't5' }] }] }], terminals: { t1: 'live', t5: 'live' } }))
+  write(calls, '')
+  if (session) at(fx, () => write(restoreFile('t5'), JSON.stringify({ session_id: session, transcript_path: null })))
+  fx.coreEnv = { HC_TERMINAL_ID: 't1', TERM_PROGRAM: 'ghostty', DCTR_FAKE_STATE: st, DCTR_FAKE_CALLS: calls, DCTR_FAKE_OWNER: String(process.pid), PATH: `${coreBin}:${fx.bin}:${process.env.PATH}` }
+  fx.coreLog = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  return fx
+}
+const coreSent = (fx) => fx.coreLog().filter((c) => c.bin === 'hc' && c.args[0] === 'send').map((c) => c.args.slice(1).join('|'))
+const CORE_SEND = [
+  ['an idle terminal whose restore file names S', {}, ['t5|' + NUDGE]],
+  ['a terminal reading done', { state: 'done' }, ['t5|' + NUDGE]],
+  ['a terminal reading working', { state: 'working' }, []],
+  ['a terminal with no restore file, so no session', { session: null }, []],
+  ['a terminal hc reports no agent on (status null), its restore file naming S', { state: null }, []],
+  ['an idle terminal whose session S a warned line names', { laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n' }, []],
+]
+test('herdr-core send, sender in terminal t1 and the lane on t5: exit 0, the message held, no herdr call, every hc get of t5, and the nudge typed by hc send t5 for an idle or done terminal whose restore file names S and no warned line names it; nothing typed for one reading working, one with no restore file, one hc reports no agent on, or one whose session a warned line names (E20-D9b)', async () => {
+  for (const [label, opts, want] of rows(CORE_SEND)) {
+    const fx = coreFixture(opts)
+    const r = await sender(fx, ['send', 'a', 'hello lane'], { env: fx.coreEnv })
+    assert.equal(r.code, 0, `${label}: ${show(fx, r)}`)
+    assert.equal(held(fx).length, 1, label)
+    assert.deepEqual(coreSent(fx), want, `${label}: ${JSON.stringify(fx.coreLog())}`)
+    assert.equal(shimLog(fx).length, 0, label)
+    assert.ok(fx.coreLog().some((c) => c.bin === 'hc' && c.args[0] === 'get' && c.args[1] === 't5'), label)
+    assert.deepEqual(pendingOf(fx), want.length ? [] : [path.basename(held(fx)[0])], label)
+  }
+})
+test('herdr-core wake of an idle terminal on t5 whose session S no warned line names: exit 0, the nudge alone typed by hc send t5, no herdr call', async () => {
+  const fx = coreFixture()
+  const r = await sender(fx, ['wake', 'a'], { env: fx.coreEnv })
+  assert.equal(r.code, 0, show(fx, r))
+  assert.match(r.out, /woke t5: nudged/)
+  assert.deepEqual(coreSent(fx), ['t5|' + NUDGE])
+  assert.equal(shimLog(fx).length, 0)
+})
+test('without the sender, the herdr-core fixture answers hc get t5 with the status its case sets and logs the call, and t5\'s restore file under the fixture\'s TMPDIR names S, or is absent for the no-session case', () => {
+  for (const [label, opts] of rows(CORE_SEND)) {
+    const fx = coreFixture(opts)
+    const got = JSON.parse(spawnSync(path.join(coreBin, 'hc'), ['get', 't5'], { encoding: 'utf8', env: { ...process.env, ...fx.coreEnv }, ...LIMIT }).stdout)
+    assert.deepEqual(got.status, opts.state === null ? null : { app: 'claude-code', state: opts.state ?? 'idle' }, label)
+    assert.deepEqual(fx.coreLog(), [{ bin: 'hc', args: ['get', 't5'] }], label)
+    const rf = at(fx, () => { try { return JSON.parse(fs.readFileSync(restoreFile('t5'), 'utf8')).session_id } catch { return null } })
+    assert.equal(rf, opts.session === null ? null : 'S', label)
+  }
 })
 
 test('clause 2b: a warned line naming the pane\'s session, written while the first pane read answers: exit 0, the message held, nothing typed (D6)', async () => {

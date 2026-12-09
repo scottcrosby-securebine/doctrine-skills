@@ -1,7 +1,8 @@
 // node:test suite driving hooks/dctr-lane.mjs, the lane worktree command, end to end: create, reset, archive and remove
 // run as child processes over real git fixture repos under one temp dir, with GIT_CEILING_DIRECTORIES at that dir,
 // TMPDIR inside it, a logging herdr shim first on PATH that plays the new pane, and a claude shim the recorded launch
-// line starts. Each case is awaited at module scope, so the cases and the fixture setup between them run in file order:
+// line starts. The herdr-core cases put hooks/dctr-host.fake.mjs first on PATH as herdr-app and hc instead, and the
+// comment above them says what that fake plays and what each case writes in its place. Each case is awaited at module scope, so the cases and the fixture setup between them run in file order:
 // refusals that make nothing (and creates failing after the worktree is made, which undo it or, past RESUME_LINE, leave
 // it and say so), what each subcommand does, and the fixture proofs, each run without dctr-lane.mjs, that the fixtures
 // carry what the other cases rest on. This file's own cases, beyond those ported from the selftest: the fixtures' git
@@ -37,13 +38,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { laneOf, LANE_LINE, launchFlags, laneLogPathRefusal } from './dctr-run.mjs'
 import { kickoffHandoff, followKickoff } from './dctr-kickoff.mjs'
 import { RESUME_LINE } from './dctr-pauses.mjs'
 import { shq } from './dctr-naming.mjs'
 import { parseDoc } from './dctr-project.mjs'
 import { restoreFile, modeFile } from './dctr-state.mjs'
+import { hcArgv } from './dctr-host.mjs'
 
 for (const k of Object.keys(process.env)) if (/^(HERDR_|DCTR_|GIT_)/.test(k) || ['HC_TERMINAL_ID', 'TERM_PROGRAM', 'CLAUDE_PROJECT_DIR'].includes(k)) delete process.env[k]
 
@@ -924,19 +926,133 @@ for (const [n, env, unset, why] of [['1a', {}, ['DCTR_ROLE'], 'no DCTR_ROLE'], [
     assert.ok(r.err.includes('a contained session makes no herdr pane'), why())
   })
 }
-{
-  // The measured herdr-core terminal: HC_TERMINAL_ID and TERM_PROGRAM=ghostty beside leaked HERDR_* (issue #108).
-  const f = fixture()
-  const env = { HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'ghostty' }
-  const r = create(f, 'a', { env })
-  await test('under HC_TERMINAL_ID t17 and TERM_PROGRAM ghostty with HERDR_ENV 1 and HERDR_WORKSPACE_ID w1 leaked, create refuses, making no worktree or branch for the role, no herdr call and no lane.log change (#108)', () => {
-    assertMadeNothing(f, 'a', r)
+// herdr-core (E20-D9a): herdr-app and hc are hooks/dctr-host.fake.mjs, in a bin of their own. Its model holds space S1
+// whose tab T1 holds the orchestrator's terminal t17; it runs each created tab's argv as Herdr.app would (the launch
+// line, then the shell hcArgv ends in), its hc get answers every terminal with the Claude Code status idle, and it logs
+// every call. It does not play the restore hook, so a case writes the new terminal's restore file itself, under the
+// children's TMPDIR, once the fake has logged the /clear sent to that terminal. The environment is the measured
+// herdr-core terminal: HC_TERMINAL_ID t17 and TERM_PROGRAM=ghostty beside the HERDR_ENV=1 and HERDR_WORKSPACE_ID w1
+// that lane() passes, as leaked (issue #108).
+const coreBin = path.join(tmp, 'corebin'); fs.mkdirSync(coreBin)
+for (const name of ['herdr-app', 'hc']) {
+  fs.writeFileSync(path.join(coreBin, name), `#!/bin/sh\nexec ${shq(process.execPath)} ${shq(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
+  fs.chmodSync(path.join(coreBin, name), 0o755)
+}
+/** `n` seeds the fake's ids, so each case's terminal is new and no earlier case's restore file names it. */
+function coreFake(f, n = 1000) {
+  const c = { state: path.join(f.root, 'core.json'), calls: path.join(f.root, 'core.calls') }
+  write(c.state, JSON.stringify({ n, exec: true, splitFocuses: false, focus: { tab: 'T1', pane: 'P1' }, hcGet: { status: { app: 'claude-code', state: 'idle' } },
+    spaces: [{ id: 'S1', name: 'proj', tabs: [{ id: 'T1', name: '1', panes: [{ pane: 'P1', terminal: 't17' }] }] }], terminals: { t17: 'live' } }))
+  write(c.calls, '')
+  c.env = { HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'ghostty', DCTR_FAKE_STATE: c.state, DCTR_FAKE_CALLS: c.calls, DCTR_FAKE_OWNER: String(process.pid), PATH: `${coreBin}:${cbin}:${bin}:${process.env.PATH}` }
+  c.log = () => rawLines(readOld(c.calls)).map((l) => JSON.parse(l))
+  c.model = () => JSON.parse(readOld(c.state) ?? '{"spaces":[]}')
+  c.tabs = () => c.model().spaces.flatMap((x) => x.tabs)
+  return c
+}
+/** The restore file of terminal `t` as the restore hook writes it in a lane's session, under the children's TMPDIR. */
+const coreRestore = (t) => { const prev = process.env.TMPDIR; process.env.TMPDIR = childTmp; try { return restoreFile(t) } finally { process.env.TMPDIR = prev } }
+/** create a under herdr-core, spawned: once the fake logs an hc send of /clear, and `restore` is set, the restore file of
+ *  the terminal it went to is written naming s2. Resolves to lane()'s result shape and the terminal /clear went to. */
+function coreCreate(f, c, { restore = true } = {}) {
+  const e = { ...BASE_ENV, ...GIT_ENV, TMPDIR: childTmp, DCTR_ROLE: 'orchestrator', DCTR_RUN: f.run, HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1',
+    HERDR_SHIM_DIR: f.shim, HERDR_SHIM_LANELOG: f.laneLog, CLAUDE_CONFIG_DIR: '/x', DCTR_LANE_TIMES: JSON.stringify({ poll: 5, ready: 1500 }), ...c.env }
+  const logBefore = bytesOf(f.laneLog)
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', [LANE, 'create', 'a', f.repo, f.base, handoffOf(f, 'a')], { cwd: f.repo, env: e })
+    let out = '', err = '', cleared = null
+    child.stdout.on('data', (d) => { out += d }); child.stderr.on('data', (d) => { err += d })
+    const tick = setInterval(() => {
+      if (cleared) return
+      const sent = c.log().find((x) => x.bin === 'hc' && x.args[0] === 'send' && x.args[2] === '/clear')
+      if (!sent) return
+      cleared = sent.args[1]
+      if (restore) write(coreRestore(cleared), JSON.stringify({ session_id: 's2', transcript_path: null }))
+    }, 5)
+    const kill = setTimeout(() => child.kill('SIGKILL'), 30000)
+    child.on('error', (x) => { clearInterval(tick); clearTimeout(kill); reject(x) })
+    child.on('close', (code, signal) => {
+      clearInterval(tick); clearTimeout(kill)
+      if (signal || code === null) return reject(new Error(`dctr-lane.mjs create under herdr-core did not exit: signal ${signal}`))
+      SAID.push(err)
+      resolve({ code, out, err, env: e, logBefore, logAfter: bytesOf(f.laneLog), cleared })
+    })
   })
-  await test('without the command, the herdr-core refusal\'s environment carries HC_TERMINAL_ID, TERM_PROGRAM=ghostty and the leaked HERDR_ENV and HERDR_WORKSPACE_ID', () => {
-    assert.equal(r.env.HC_TERMINAL_ID, 't17')
-    assert.equal(r.env.TERM_PROGRAM, 'ghostty')
-    assert.equal(r.env.HERDR_ENV, '1')
-    assert.equal(r.env.HERDR_WORKSPACE_ID, 'w1')
+}
+/** Closes every tab the fake made beyond T1, which ends the shell each lane terminal holds. */
+const closeCoreTabs = (c) => { for (const t of c.tabs().filter((x) => x.id !== 'T1')) spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.close', '--id', t.id], { env: { ...BASE_ENV, ...c.env }, timeout: 10000 }) }
+{
+  const f = fixture(), c = coreFake(f)
+  fs.rmSync(claudeLog, { force: true })
+  const r = await coreCreate(f, c)
+  const calls = c.log(), script = path.join(f.run, 'launch', 'a.sh'), launch = `sh ${shq(script)}`
+  const tabNew = calls.filter((x) => x.bin === 'herdr-app' && x.args[1] === 'tab.new')
+  const term = c.tabs().find((t) => t.name === 'dctr · a')?.panes[0]?.terminal ?? null
+  const sends = calls.filter((x) => x.bin === 'hc' && x.args[0] === 'send').map((x) => x.args)
+  const started = rawLines(readOld(claudeLog)).map((l) => JSON.parse(l))
+  const getsBetween = calls.slice(calls.findIndex((x) => x.args[2] === '/clear') + 1, calls.findIndex((x) => x.args[2] === RESUME_LINE)).filter((x) => x.bin === 'hc' && x.args[0] === 'get').length
+  closeCoreTabs(c)
+  await test('under herdr-core (terminal t17 in space S1, HERDR_ENV and HERDR_WORKSPACE_ID w1 leaked), create a exits 0 with no stderr; one herdr-app tab.new in S1 named dctr · a in the worktree whose argv is hcArgv(the worktree, sh <run>/launch/a.sh), unfocused; no herdr call (E20-D9a)', () => {
+    const why = () => detail(() => `exit ${r.code} ${said(r)} ${JSON.stringify(calls)}`)
+    assert.equal(r.code, 0, why())
+    assert.equal(r.err, '', why())
+    assert.deepStrictEqual(tabNew.map((x) => x.args), [['do', 'tab.new', '--space', 'S1', '--name', 'dctr · a', '--folder', f.wt('a'), '--argv', JSON.stringify(hcArgv(f.wt('a'), launch)), '--focus', 'false']], why())
+    assert.equal(shimLog(f).length, 0, why())
+  })
+  await test('that herdr-core create sends exactly two lines to the new terminal by hc send, /clear and then RESUME_LINE, never the launch line, and reads the terminal at least once between them, while its restore file did not yet name s2', () => {
+    assert.equal(typeof term, 'string')
+    assert.deepStrictEqual(sends, [['send', term, '/clear'], ['send', term, RESUME_LINE]], JSON.stringify(calls))
+    assert.equal(r.cleared, term)
+    assert.ok(getsBetween >= 1, String(getsBetween))
+  })
+  await test('that herdr-core create appends one create line naming the terminal as the lane\'s pane, the worktree and the launch line, and the launch line ran from creation: claude started once in the worktree under HC_TERMINAL_ID the terminal', () => {
+    const l = laneOf(readOld(f.laneLog), 'a')
+    assert.equal(laneLines(f).length, 1)
+    assert.deepStrictEqual(l && [l.caller, l.pane, l.worktree, l.launch], ['orchestrator', term, f.wt('a'), launch])
+    assert.equal(started.length, 1, JSON.stringify(started.map((x) => x.cwd)))
+    assert.equal(started[0]?.cwd, fs.realpathSync(f.wt('a')))
+    assert.equal(started[0]?.env.HC_TERMINAL_ID, term)
+  })
+}
+{
+  const f = fixture(), c = coreFake(f, 2000)
+  const r = await coreCreate(f, c, { restore: false })
+  const calls = c.log(), script = path.join(f.run, 'launch', 'a.sh')
+  const tab = calls.find((x) => x.bin === 'herdr-app' && x.args[1] === 'tab.new') ? 'T2001' : null
+  const sends = calls.filter((x) => x.bin === 'hc' && x.args[0] === 'send').map((x) => x.args[2])
+  await test('under herdr-core, a create whose new terminal\'s restore file never names a session fails after /clear naming the restore file, undoes in order (closes tab T2001, removes the worktree, deletes branch a, removes the launch file), never sends RESUME_LINE, and leaves lane.log as it was', () => {
+    const why = () => detail(() => `exit ${r.code} ${said(r)}`)
+    assert.equal(r.code, 1, why())
+    assert.match(r.err, /^dctr-lane: create failed, the pane t\d+ did not read ready after \/clear, its restore file naming the session herdr reports there, within 1500ms; undid what it made \(/, why())
+    assert.ok(r.err.endsWith(`(closed the tab ${tab}, removed the worktree ${f.wt('a')}, deleted the branch a, removed the launch file ${script}), and lane.log not written\n`), why())
+    assert.deepStrictEqual(sends, ['/clear'])
+    assert.deepStrictEqual(r.logAfter, r.logBefore)
+    assert.ok(!exists(f.wt('a')) && !exists(script))
+    assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')))
+    assert.deepStrictEqual(c.tabs().map((t) => t.id), ['T1'])
+  })
+}
+{
+  const f = fixture(), c = coreFake(f)
+  const r = create(f, 'a', { env: { ...c.env, HC_TERMINAL_ID: 't99' } })
+  await test('under herdr-core in a terminal herdr-app ls does not list (HC_TERMINAL_ID t99), create refuses naming it, making no worktree or branch for the role, no herdr call, no tab.new and no lane.log change', () => {
+    assertMadeNothing(f, 'a', r)
+    assert.ok(r.err.includes('herdr-app ls could not place this terminal (HC_TERMINAL_ID t99) in a pane'), said(r))
+    assert.ok(!c.log().some((x) => x.args[1] === 'tab.new'))
+  })
+}
+{
+  const f = fixture(), c = coreFake(f)
+  const env = { ...BASE_ENV, ...c.env }
+  const ls = JSON.parse(spawnSync(path.join(coreBin, 'herdr-app'), ['ls'], { encoding: 'utf8', env, timeout: 10000 }).stdout)
+  const got = JSON.parse(spawnSync(path.join(coreBin, 'hc'), ['get', 't17'], { encoding: 'utf8', env, timeout: 10000 }).stdout)
+  const sent = spawnSync(path.join(coreBin, 'hc'), ['send', 't17', '/clear'], { encoding: 'utf8', env, timeout: 10000 })
+  await test('without the command, the herdr-core fixture lists t17 under S1, answers hc get t17 with the Claude Code status idle, logs an hc send and changes nothing on it, and its environment carries HC_TERMINAL_ID t17 and TERM_PROGRAM ghostty', () => {
+    assert.ok(ls.spaces[0].id === 'S1' && ls.spaces[0].tabs[0].terminals.some((x) => x.terminal === 't17'))
+    assert.deepStrictEqual(got.status, { app: 'claude-code', state: 'idle' })
+    assert.equal(sent.status, 0)
+    assert.deepStrictEqual(c.log().at(-1), { bin: 'hc', args: ['send', 't17', '/clear'] })
+    assert.deepStrictEqual([c.env.HC_TERMINAL_ID, c.env.TERM_PROGRAM], ['t17', 'ghostty'])
   })
 }
 
@@ -3796,13 +3912,15 @@ const unreachedOld = (src, said) => refusals(src).filter((r) => r.oldRe && !said
     assert.ok(refusals(src).filter((r) => r.judged).length > 0, why())
     assert.equal(missed.length, 0)
   })
-  await test('the whole-stderr check skips three refuse( calls: refuse(laneLogPathRefusal(wt)), whose argument is computed, and the reset and remove saved-memory refusals, whose templates are interpolations alone; the unanchored check, the selftest\'s, skips only the computed one', () => {
+  await test('the whole-stderr check skips four refuse( calls: refuse(host.noSpace) and refuse(laneLogPathRefusal(wt)), whose arguments are computed, and the reset and remove saved-memory refusals, whose templates are interpolations alone; the unanchored check, the selftest\'s, skips only the two computed ones', () => {
     assert.deepStrictEqual(refusals(src).filter((r) => !r.judged).map((r) => [r.text, src.split('\n')[r.line - 1].trim()]), [
+      ['(computed)', 'if (!workspace) refuse(host.noSpace)'],
       ['(computed)', 'if (laneLogPathRefusal(wt)) refuse(laneLogPathRefusal(wt))'],
       ['… …', 'if (fs.lstatSync(saved, { throwIfNoEntry: false })) refuse(`${saved} ${UNFINISHED}`)'],
       ['… …', 'if (fs.lstatSync(savedOf(wt), { throwIfNoEntry: false })) refuse(`${savedOf(wt)} ${UNFINISHED}`)'],
     ])
     assert.deepStrictEqual(refusals(src).filter((r) => !r.oldRe).map((r) => [r.text, src.split('\n')[r.line - 1].trim()]), [
+      ['(computed)', 'if (!workspace) refuse(host.noSpace)'],
       ['(computed)', 'if (laneLogPathRefusal(wt)) refuse(laneLogPathRefusal(wt))'],
     ])
   })

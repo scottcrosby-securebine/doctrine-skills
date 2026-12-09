@@ -78,6 +78,9 @@ export function termHost(env) {
 
 /** The herdr pane id this session may act on, or null: never the stale one a herdr-core terminal inherited. */
 export const herdrPane = (env) => (termHost(env) === 'herdr' && env.HERDR_PANE_ID) || null
+/** The id a session's own per-pane files (the restore file, the gated marker) are keyed on (E20-R48): its herdr TUI pane,
+ *  or its herdr-core terminal (HC_TERMINAL_ID), else null. */
+export const sessionPane = (env) => herdrPane(env) || (termHost(env) === 'herdr-core' && env.HC_TERMINAL_ID) || null
 
 /**
  * Guard for every hook. Returns a reason string when doctrine must stand down, else null.

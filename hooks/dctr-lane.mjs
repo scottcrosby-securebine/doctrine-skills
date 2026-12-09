@@ -26,16 +26,21 @@
 // branch `<base>` itself, refused while any worktree of the repo holds it), copies the first handoff into its
 // docs/handoffs/, writes the record the handoff's `record:` line names (relative, inside the worktree) with the phase
 // name and one `State: Open` line, points the memory file kickoff at the copy, sets skip-worktree on a tracked memory
-// file, makes the role's own herdr tab, writes the launch command to `<run>/launch/<role>.sh` (carrying
+// file, makes the role's own tab and writes the launch command to `<run>/launch/<role>.sh` (carrying
 // launchFlags, then the file's own arguments, for the mode file of the pane create runs in, so the session starts in bypassPermissions exactly when
 // that file reads it as the launch file runs, and with no permission flag when create runs outside a pane), types the launch line
 // `sh <run>/launch/<role>.sh`, `/clear` and RESUME_LINE each once the pane reads ready, and only then appends
-// `create <role> <pane> <worktree> <launch line>`. The launch line carries no PATH value, so it stays within herdr's
-// 1,024-byte limit on a typed line whatever the PATH. Before the launch line, ready is a `pane get` that answered with
-// a pane holding no agent session and agent_status unknown; after it, READY_STATUSES; and before RESUME_LINE, also the
-// pane's restore file naming the session herdr reports in the pane, which the restore hook writes only for the session
+// `create <role> <pane> <worktree> <launch line>`. Every host call goes through the seam in dctr-host.mjs (hostFor):
+// the tab is laneTab's in the space laneSpace names, each line is runLine's, each wait waitLaneReady's, and the undo's
+// close closeLaneTab's. In the herdr TUI the tab is made first and the launch file written after it, and the launch line
+// is typed like the other two; in herdr-core (startsAtCreation) the launch file is written first and the launch line is
+// the new terminal's program from its creation, so it is never typed or waited for, and `<pane>` is the terminal id.
+// The launch line carries no PATH value, so it stays within herdr's
+// 1,024-byte limit on a typed line whatever the PATH. Before the launch line, ready is a reading of no agent session
+// and status unknown; after it, READY_STATUSES; and before RESUME_LINE, also the
+// pane's restore file naming the session the reading reports, which the restore hook writes only for the session
 // a /clear started, so the resume line never reaches the launch session, whose prompt gate would block it. A
-// reply that fails or carries no pane is not ready. A handoff copy, record or memory file whose real path leaves the
+// reading that fails or comes back empty is not ready. A handoff copy, record or memory file whose real path leaves the
 // worktree through a link fails the create before any of the three is written.
 //
 // reset keeps the worktree's HEAD on a side branch `<role>-was-<short sha>`, which it prints, and moves the worktree
@@ -73,7 +78,7 @@
 // skip-worktree or assume-unchanged hides among them, a deletion it hides included, since the kept branch would lack it,
 // and, as reset does, while the index holds a name that is not UTF-8, whose hidden change no decoded name can show.
 //
-// Contained (DCTR_VIEW_REQUEST_DIR set) create refuses before anything, and no subcommand calls herdr.
+// Contained (DCTR_VIEW_REQUEST_DIR set) create refuses before anything, and no subcommand calls a host.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -82,8 +87,9 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
 import { kickoffHandoff, handoffHeader } from './dctr-kickoff.mjs'
 import { RESUME_LINE } from './dctr-pauses.mjs'
-import { AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane, termHost } from './dctr-naming.mjs'
-import { herdr, isTabNotFound, modeFile, waitReady } from './dctr-state.mjs'
+import { AGENT_NAME_RE, PREFIX, shq, herdrPane } from './dctr-naming.mjs'
+import { modeFile } from './dctr-state.mjs'
+import { hostFor } from './dctr-host.mjs'
 import { parseDoc } from './dctr-project.mjs'
 
 const MEMORY = 'SESSION_MEMORY.md'
@@ -215,9 +221,9 @@ function laneFiles(wt) {
 function create() {
   const [, repoArg, base, handoff] = args
   if (process.env.DCTR_VIEW_REQUEST_DIR) refuse('a contained session makes no herdr pane')
-  if (termHost(process.env) === 'herdr-core') refuse('this session is in herdr-core, and a lane needs a herdr TUI pane')
-  const workspace = process.env.HERDR_WORKSPACE_ID
-  if (!workspace) refuse('no HERDR_WORKSPACE_ID, so there is no herdr workspace to make the pane in')
+  const host = hostFor(process.env)
+  const workspace = host.laneSpace()
+  if (!workspace) refuse(host.noSpace)
   let repo
   try { repo = git(repoArg, 'rev-parse', '--show-toplevel') } catch { refuse(`${repoArg} is not a git repo`) }
   if (!gitOk(repo, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`)) refuse(`${base} is not a commit in ${repo}`)
@@ -265,7 +271,7 @@ function create() {
   const undo = () => {
     if (pane && !tabId) return 'tab create returned no tab id to close'
     if (tabId) {
-      try { herdr(['tab', 'close', tabId]) } catch (e) { if (!isTabNotFound(e)) return `the tab ${tabId} could not be closed (${why(e)})` }
+      try { host.closeLaneTab(tabId) } catch (e) { return `the tab ${tabId} could not be closed (${why(e)})` }
       undid.push(`closed the tab ${tabId}`)
       drop('the herdr pane')
     }
@@ -313,23 +319,26 @@ function create() {
     fs.writeFileSync(memory, lines.join('\n'))
     if (gitOk(wt, 'ls-files', '--error-unmatch', MEMORY)) git(wt, 'update-index', '--skip-worktree', MEMORY)
 
+    const launchFile = path.join(run, 'launch', `${role}.sh`), launch = `sh ${shq(launchFile)}`
+    const writeLaunch = () => {
+      const command = launchCommand({ cwd: wt, role, run, model: `"$(cat ${shq(path.join(run, 'model', role))})"`,
+        flags: launchFlags(herdrPane(process.env) ? modeFile(herdrPane(process.env)) : null) })
+      script = launchFile
+      fs.mkdirSync(path.dirname(script), { recursive: true })
+      fs.writeFileSync(script, `${command}\n`)
+      made.push(`the launch file ${script}`)
+    }
+    // herdr-core runs the launch line as the new terminal's program, so its file must exist before the tab does.
+    if (host.startsAtCreation) writeLaunch()
     // herdr-lint: a failed or empty tab create fails the create, which closes only a tab id this reply carries
-    const tab = herdr(tabCreateArgs(workspace, `${PREFIX} · ${role}`, wt))
-    tabId = tab?.result?.tab?.tab_id ?? null
-    pane = tab?.result?.root_pane?.pane_id ?? null
-    if (!pane) fail('herdr made no pane')
+    try { ({ id: pane, tabId } = host.laneTab(workspace, `${PREFIX} · ${role}`, wt, launch)) } catch (e) { if (!e.noId) throw e; tabId = e.tabId; fail('herdr made no pane') }
     made.push(`the herdr pane ${pane}`)
-    const command = launchCommand({ cwd: wt, role, run, model: `"$(cat ${shq(path.join(run, 'model', role))})"`,
-      flags: launchFlags(herdrPane(process.env) ? modeFile(herdrPane(process.env)) : null) })
-    script = path.join(run, 'launch', `${role}.sh`)
-    fs.mkdirSync(path.dirname(script), { recursive: true })
-    fs.writeFileSync(script, `${command}\n`)
-    made.push(`the launch file ${script}`)
-    const launch = `sh ${shq(script)}`
+    if (!host.startsAtCreation) writeLaunch()
     for (const [k, line] of [launch, '/clear', RESUME_LINE].entries()) {
-      waitReady(pane, { fresh: k === 0, resume: k === 2, times, fail })
+      if (k === 0 && host.startsAtCreation) continue // already running since the tab was made
+      host.waitLaneReady(pane, { fresh: k === 0, resume: k === 2, times, fail })
       if (k === 2) resumeTyped = true // from this call on the role's session may be working, so a failure undoes nothing
-      herdr(['pane', 'run', pane, line]) // herdr-lint: a failed send fails the create, which undoes only before RESUME_LINE
+      host.runLine(pane, line) // herdr-lint: a failed send fails the create, which undoes only before RESUME_LINE
     }
     append(`${role} ${pane} ${wt} ${launch}`)
   } catch (e) { fail(why(e)) }

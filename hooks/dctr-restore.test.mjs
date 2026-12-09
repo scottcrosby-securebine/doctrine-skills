@@ -1,6 +1,6 @@
 // node:test suite, in process, over the names hooks/dctr-restore.mjs imports and calls: restoreSkip, followKickoff and
 // restoreContext from dctr-kickoff.mjs, hostOf, codexUnderClaude and UNDER_CLAUDE_WHY from dctr-codexhost.mjs and
-// herdrPane from dctr-naming.mjs; and over kickoffHandoff, handoffHeader, resolveRecordPath and RESTORE_MAX, the
+// sessionPane from dctr-naming.mjs; and over kickoffHandoff, handoffHeader, resolveRecordPath and RESTORE_MAX, the
 // helpers followKickoff and restoreContext route through, which the hook does not import. It is the port of the deleted
 // hooks/dctr-restore.selftest.mjs's pure clauses (1m, 1n, 1o, 1o2, 1p, 1q) and its fixture proofs that need no hook run
 // (3d, 3e), each old clause's conjuncts asserted one by one in its order. The chain the hook follows is run here over a
@@ -12,7 +12,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { restoreSkip, followKickoff, restoreContext, kickoffHandoff, handoffHeader, resolveRecordPath, RESTORE_MAX } from './dctr-kickoff.mjs'
 import { hostOf, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
-import { herdrPane } from './dctr-naming.mjs'
+import * as naming from './dctr-naming.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import * as F from './dctr-codex.fixtures.mjs'
 
@@ -223,13 +223,14 @@ test('codexUnderClaude: true for host codex with CLAUDE_CODE_SESSION_ID set; fal
   assert.equal(UNDER_CLAUDE_WHY, 'a Codex process under a Claude Code session (CLAUDE_CODE_SESSION_ID set), whose own hooks own its pane and record')
 })
 
-test('herdrPane: w7:p3 for the herdr TUI with pane id w7:p3, null for the herdr-core fixture with its leaked pane id w2Z:p1, and null with no herdr variables', () => {
-  assert.equal(herdrPane({ ...TUI, HERDR_PANE_ID: 'w7:p3' }), 'w7:p3')
-  assert.equal(herdrPane(CORE), null)
-  assert.equal(herdrPane({}), null)
+test('sessionPane, which keys the restore file: w7:p3 for the herdr TUI with pane id w7:p3, t17 for the herdr-core fixture (HC_TERMINAL_ID t17) and never its leaked pane id w2Z:p1, and null with no herdr variables (E20-R48)', () => {
+  const sessionPane = (env) => naming.sessionPane?.(env)
+  assert.equal(sessionPane({ ...TUI, HERDR_PANE_ID: 'w7:p3' }), 'w7:p3')
+  assert.equal(sessionPane(CORE), 't17')
+  assert.equal(sessionPane({}), null)
 })
 
-test('3e: the herdr-core fixture carries HC_TERMINAL_ID, a TERM_PROGRAM other than herdr, HERDR_ENV 1 and the leaked pane id w2Z:p1, and the TUI fixture TERM_PROGRAM herdr, read as data without herdrPane', () => {
+test('3e: the herdr-core fixture carries HC_TERMINAL_ID, a TERM_PROGRAM other than herdr, HERDR_ENV 1 and the leaked pane id w2Z:p1, and the TUI fixture TERM_PROGRAM herdr, read as data without sessionPane', () => {
   assert.equal(Boolean(CORE.HC_TERMINAL_ID), true)
   assert.notEqual(CORE.TERM_PROGRAM, 'herdr')
   assert.equal(CORE.HERDR_ENV, '1')
