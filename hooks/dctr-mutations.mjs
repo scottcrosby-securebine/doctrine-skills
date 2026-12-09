@@ -64,8 +64,8 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
   'dctr-orchestrate.mjs', 'dctr-orchestrate.fixtures.mjs',
   // The orchestrator's write guard and its suite.
   'dctr-guard.mjs',
-  // The lane worktree command and its suite.
-  'dctr-lane.mjs', 'dctr-lane.selftest.mjs',
+  // The lane worktree command.
+  'dctr-lane.mjs',
   // The sender.
   'dctr-send.mjs',
   // The lane watcher.
@@ -111,7 +111,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  bridge, codex behind gauge, codex.hooks behind teardown, record ahead of seams and project ahead of notify.
  *  The round guard suite placed 2026-10-14, measured standalone on one host, three runs each: notify 0.61-0.71s,
  *  project 0.69-0.79s, roundguard 0.71-0.74s, restore 0.89-1.04s; it went after notify and before restore, and left
- *  SUITES when E20 replaced it with node --test files, as the notify suite did later.
+ *  SUITES when E20 replaced it with node --test files, as the notify and lane suites did later.
  *  The orchestrate suite placed 2026-11-08, measured standalone on one host, three runs each: history 0.12s, orchestrate
  *  0.59-0.61s; it goes after history and before project.
  *  The guard suite, measured standalone on one host, three runs: guard 2.28-2.32s; it goes after seat and before gauge.
@@ -121,7 +121,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs', 'dctr-lane.selftest.mjs']
+const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -3813,7 +3813,8 @@ const MUTATIONS = [
     clause: "clause 2zf \u2014 a judgement that ends with exit 3, is killed or prints garbage after the hand-off appends one guard.log line", test: "2zf: a judgement that ends with exit 3, is killed with SIGKILL or prints ok, each on the kickoff read after it handed on its line, refuses a write it would allow and appends exactly one guard.log line (E15-D24, GT7)",
     from: "code !== 0 ? refuse(`the judgement ended with ${signal ?? `exit ${code}`}`) : relayable(out) ? end(out) : refuse('the judgement printed no decision')",
     to: "code !== 0 ? (log = null, refuse(`the judgement ended with ${signal ?? `exit ${code}`}`)) : relayable(out) ? end(out) : (log = null, refuse('the judgement printed no decision'))" },
-  // The lane worktree command (E15 e15-lane): one entry per repair, each pinned by dctr-lane.selftest.mjs.
+  // The lane worktree command (E15 e15-lane): one entry per repair; the clause each cites was in the deleted
+  // dctr-lane.selftest.mjs, which hooks/dctr-lane.test.mjs and hooks/dctr-lane.integration.test.mjs replaced.
   { name: 'create writes the kickoff without setting skip-worktree on the tracked memory file', file: 'dctr-lane.mjs',
     clause: 'clause 2a — create makes <repo>/.claude/worktrees/a on branch a at the base, clean apart from the copied first handoff (E15-D122)',
     from: "    if (gitOk(wt, 'ls-files', '--error-unmatch', MEMORY)) git(wt, 'update-index', '--skip-worktree', MEMORY)\n\n", to: '\n' },
@@ -4082,9 +4083,6 @@ const MUTATIONS = [
   { name: "remove deletes the memory bytes a failed reset saved", file: 'dctr-lane.mjs',
     clause: "clause 1bb — remove refuses while the saved memory bytes are there (LC7)",
     from: "  if (fs.lstatSync(savedOf(wt), { throwIfNoEntry: false })) refuse(", to: "  if (false) refuse(" },
-  { name: "the socket fixture's tool is missing", file: 'dctr-lane.selftest.mjs',
-    clause: "clause 3ai — the socket fixture's node child exited 0 and its sock is a socket (LC8)",
-    from: "s.made = spawnSync(process.execPath, ", to: "s.made = spawnSync('dctr-no-such-tool', " },
   { name: "archive and remove take a name that is not UTF-8 by its decoded text", file: 'dctr-lane.mjs',
     clause: "clause 1bn — archive refuses, naming the bytes, when find lists a name ending in 74 ff (LC14)",
     from: "  if (lossy.length) refuse(", to: "  if (false) refuse(" },
@@ -6038,7 +6036,7 @@ if (ARGS.length && !(ARGS.length === 1 && ARGS[0] === '--anchors') && !ORACLE) {
 // retire an entry's text without anyone noticing; this is what keeps the table usable for its one remaining job.
 // It is decided here, before DCTR_SHARD is read, so it always covers the whole table.
 /** The most entries the table may hold. Lower it in the commit that deletes entries; nothing raises it. */
-const TABLE_CEILING = 1689
+const TABLE_CEILING = 1688
 if (ARGS.length === 1) {
   let bad = 0
   for (const m of MUTATIONS) {

@@ -291,12 +291,14 @@ jobs:
         # and git (the Codex cases are git repos).
         run: node --test hooks/dctr-typer.test.mjs hooks/dctr-typer.integration.test.mjs
 
-      - name: lane worktree command tamper test
-        # Drives hooks/dctr-lane.mjs end to end over git fixture repos with a logging herdr shim on PATH: create,
-        # reset, archive and remove, each refusal making nothing, the failed-create partial, readiness before and
-        # after the launch line, the launch line under env -i, and the restore-hook and prompt-gate chain a create
-        # sets up. Needs only node and git.
-        run: node hooks/dctr-lane.selftest.mjs
+      - name: lane worktree command tests
+        # node --test over hooks/dctr-lane.test.mjs, the decisions hooks/dctr-lane.mjs imports, in process, and
+        # hooks/dctr-lane.integration.test.mjs, which drives the command end to end over git fixture repos with a
+        # logging herdr shim on PATH: create, reset, archive and remove, each refusal making nothing, the failed-create
+        # undo, readiness before and after the launch line, the launch line under env -i, and the restore-hook and
+        # prompt-gate chain a create sets up. Needs node, git, sh, env, find, chmod, touch and cat in absolute PATH
+        # directories, and a temp dir path its setup rule admits (plain ASCII, at most 120 bytes).
+        run: node --test hooks/dctr-lane.test.mjs hooks/dctr-lane.integration.test.mjs
 
       - name: sender tests
         # node --test: the fast file calls in process the decisions hooks/dctr-send.mjs imports, with the arguments it
