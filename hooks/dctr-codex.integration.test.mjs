@@ -41,7 +41,10 @@
 // path holds neither, runs. A real path holding a newline is refused before anything is made too, since output is split
 // into lines that the checks match whole. A message the install prints is matched as a whole line, after its `<home>/config.toml: `
 // prefix is checked and cut, with every path under the temp tree cut out, by a phrase naming one of those two
-// settings, or in a refusal that names no path, so a temp path holding the phrase never passes for the message. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
+// settings, or in a refusal that names no path, so a temp path holding the phrase never passes for the message;
+// the two exceptions are 2j, which, as the old clause did, finds sandbox_workspace_write.network_access = true anywhere
+// in the install's output, and the part-way failure test, which matches its stderr by the line-start prefix
+// `dctr-codex install failed part way: ` and not the path after it. Commands are expected in the installer's single-quoted form, and a path written into a TOML key is
 // escaped as the installer escapes it, so a temp directory holding ' or " passes (one holding \ fails 2d and 2k5:
 // started from the copy there, the hooks and bin/dctr exit 1 with ERR_INVALID_MODULE_SPECIFIER). Titles name the cases each test
 // runs and the outcome it asserts.

@@ -25,8 +25,8 @@
 // author and committer, and adds -c core.hooksPath=/dev/null and -c commit.gpgsign=false, so no config, hook or signing
 // setting of the caller's runs when it builds the fixture repos; a git a hook starts gets the two GIT_CONFIG variables
 // and the author and committer, and no -c setting from this file. processListing(), which 1g and 1g-ps call in this
-// process, starts its own ps children with this process's environment (LC_ALL=C added) and under no time bound this
-// file sets. The hooks read the session's
+// process, reads /proc where there is one (1g); on macOS (1g-ps) it starts its own ps children with this process's
+// environment (LC_ALL=C added) and under no time bound this file sets. The hooks read the session's
 // background work under the nearest ancestor whose argv0 is `codex`, so this file runs itself again under argv0 `codex`
 // before any test, and the hooks and the typer it runs itself, and the work processes it starts, sit under it, as they
 // sit under Codex; a watcher is started in the background by an sh spawned detached, so it runs in that shell's new
