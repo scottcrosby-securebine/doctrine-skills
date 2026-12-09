@@ -87,7 +87,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
 import { kickoffHandoff, handoffHeader } from './dctr-kickoff.mjs'
 import { RESUME_LINE } from './dctr-pauses.mjs'
-import { AGENT_NAME_RE, PREFIX, shq, herdrPane } from './dctr-naming.mjs'
+import { AGENT_NAME_RE, PREFIX, shq, sessionPane } from './dctr-naming.mjs'
 import { modeFile } from './dctr-state.mjs'
 import { hostFor } from './dctr-host.mjs'
 import { parseDoc } from './dctr-project.mjs'
@@ -322,7 +322,7 @@ function create() {
     const launchFile = path.join(run, 'launch', `${role}.sh`), launch = `sh ${shq(launchFile)}`
     const writeLaunch = () => {
       const command = launchCommand({ cwd: wt, role, run, model: `"$(cat ${shq(path.join(run, 'model', role))})"`,
-        flags: launchFlags(herdrPane(process.env) ? modeFile(herdrPane(process.env)) : null) })
+        flags: launchFlags(sessionPane(process.env) ? modeFile(sessionPane(process.env)) : null) })
       script = launchFile
       fs.mkdirSync(path.dirname(script), { recursive: true })
       fs.writeFileSync(script, `${command}\n`)
