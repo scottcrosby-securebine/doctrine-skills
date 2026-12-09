@@ -49,7 +49,7 @@ const EVENTS = ['Stop', 'Notification', 'StopFailure', 'UserPromptSubmit']
 
 /** The hook, over one event's payload: `input` is its text or a function that reads it, called inside the guarded
  *  path so a read that fails stands down with exit 0 (RB8-2). Every path ends in process.exit. Run as a script it
- *  reads stdin; the cycle selftest's event enumeration (clause 1x) calls it in-process with process.exit and stdout
+ *  reads stdin; the cycle tests' event enumeration (1x, hooks/dctr-cycle.test.mjs and hooks/dctr-cycle.integration.test.mjs) calls it in-process with process.exit and stdout
  *  stubbed. */
 export function runHook(input) {
 let sessionId = null, event = 'Stop'

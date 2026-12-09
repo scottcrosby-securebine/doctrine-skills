@@ -281,11 +281,14 @@ jobs:
         # guardRun on an injected volume, and guardRun and guardContext on a fixture tree under a temp dir. Pure node.
         run: node --test hooks/dctr-writeguard.test.mjs
 
-      - name: auto-cycle hook tamper test
-        # Drives hooks/dctr-cycle.mjs end to end over git fixture repos with a logging herdr shim on PATH: one
-        # fixture per Stop precondition, every pause reason verbatim, each paused line alerted once, the
-        # Notification and StopFailure events, the tree hash, and zero herdr calls in a contained session.
-        run: node hooks/dctr-cycle.selftest.mjs
+      - name: auto-cycle hook tests
+        # node --test over hooks/dctr-cycle.mjs. The fast file, no process: runHook in process over the hook-event
+        # sequences of up to three steps, every pause reason R1 to R18 verbatim, and the pure decisions the old
+        # selftest pinned. The integration file: the hook end to end over git fixture repos with a logging herdr shim
+        # on PATH, one fixture per Stop precondition, each paused line alerted once, the Notification and StopFailure
+        # events, the limits.log line, the tree hash and zero herdr calls in a contained session; runHook in process
+        # over event sequences of up to four steps; and the fixtures proved without the hook. Needs git.
+        run: node --test hooks/dctr-cycle.test.mjs hooks/dctr-cycle.integration.test.mjs
 
       - name: auto-cycle typer tests
         # node --test over hooks/dctr-typer.mjs: in process, the decisions it imports (typerStep and the
