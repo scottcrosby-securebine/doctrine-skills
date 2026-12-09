@@ -31,12 +31,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { followKickoff } from './dctr-kickoff.mjs'
 import {
-  followKickoff, lastOnOffEntry, repoOf, stopFileRepo, autoCycleActive, pausingStates, endsReady, nonEmpty, backgroundLive, inFlightIds, treeExcludes,
+  lastOnOffEntry, repoOf, stopFileRepo, autoCycleActive, pausingStates, endsReady, nonEmpty, backgroundLive, inFlightIds, treeExcludes,
   cycleDecision, cycleProgress, notifyDecision, sessionWarned, pausedAfterWarned, autocycleToken, claimKey, pauseReason, R17_WHY, LAUNCH_MESSAGE,
-  runRole, runRoot, limitLine,
-  hostOf, codexAncestor, codexBackground, codexUnderClaude, UNDER_CLAUDE_WHY, herdrPane,
-} from './dctr-lib.mjs'
+} from './dctr-pauses.mjs'
+import { runRole, runRoot, limitLine } from './dctr-run.mjs'
+import { hostOf, codexAncestor, codexBackground, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
+import { herdrPane } from './dctr-naming.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import {
   hookLog, standDown, stateDir, writeMarker, herdr, claimFile, stopFactsFile, stopHeldFile, paneClaimHeld,
