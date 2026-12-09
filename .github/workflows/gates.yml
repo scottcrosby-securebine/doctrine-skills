@@ -316,20 +316,25 @@ jobs:
         # start, stop and the watcher, and runs the run lock under every schedule of two and three contenders.
         run: node --test hooks/dctr-lanewatch.test.mjs hooks/dctr-lanewatch.integration.test.mjs
 
-      - name: Codex seams tamper test
-        # The Codex host's pure readers and decisions (transcripts, usage, the typer's pane check, the watcher's
-        # observations) on fixtures cut from real Codex 0.156.1 captures. Pure node.
-        run: node hooks/dctr-codex.seams.selftest.mjs
+      - name: Codex seams tests
+        # hooks/dctr-codex.test.mjs, which spawns nothing: the Codex host's pure readers and decisions (transcripts,
+        # usage, the typer's steps, the watcher's observations) on fixtures cut from real Codex 0.156.1 and 0.160.0
+        # captures, and codexInstallPlan called as dctr-codex.mjs install calls it.
+        run: node --test hooks/dctr-codex.test.mjs
 
-      - name: Codex hooks tamper test
-        # Restore, gauge, auto-cycle, typer and watcher driven end to end on Codex payloads and rollouts, with a
-        # logging herdr shim on PATH.
-        run: node hooks/dctr-codex.hooks.selftest.mjs
+      - name: Codex hooks tests
+        # hooks/dctr-codex.hooks.integration.test.mjs: restore on a clear ignoring the compact, startup and seat
+        # SessionStarts (1a, 1a2), auto-cycle, watcher and typer driven end to end on Codex payloads and
+        # rollouts, the process listing (ps) cases, and 1f, whose auto-cycle, gauge PostToolUse and restore SessionStart
+        # clear runs are given a CLAUDE_CODE_SESSION_ID, with a logging herdr shim on PATH and every child the file
+        # spawns given an allowlisted environment but the suite's own re-run under argv0 codex, which keeps the
+        # caller's but HC_TERMINAL_ID.
+        run: node --test hooks/dctr-codex.hooks.integration.test.mjs
 
-      - name: Codex install tamper test
-        # dctr-codex.mjs install on scratch Codex homes: entries, trust hashes, network access, foreign entries
-        # byte-identical, a second run a no-op. Needs python3 with tomllib (3.11+).
-        run: node hooks/dctr-codex.selftest.mjs
+      - name: Codex install tests
+        # hooks/dctr-codex.integration.test.mjs: dctr-codex.mjs install on scratch Codex homes: entries, trust
+        # hashes, network access, foreign entries byte-identical, a second run a no-op. Needs python3 with tomllib (3.11+).
+        run: node --test hooks/dctr-codex.integration.test.mjs
 
       - name: dctr command tamper test
         # bin/dctr: --version is the runtime's, every subcommand answers --help and runs nothing, a run passes argv

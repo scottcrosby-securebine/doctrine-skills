@@ -48,10 +48,10 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
   'dctr-record.mjs', 'dctr-restore.mjs',
   'dctr-gauge.mjs', 'dctr-bridge.mjs',
   'dctr-cycle.mjs', 'dctr-cycle.selftest.mjs', 'dctr-typer.mjs',
-  // The Codex host (E10): the watcher the cycle hook spawns, the real-capture fixtures and the two Codex suites.
-  'dctr-watch.mjs', 'dctr-codex.fixtures.mjs', 'dctr-codex.seams.selftest.mjs', 'dctr-codex.hooks.selftest.mjs',
-  // The Codex install command with its suite, and the orchestrator's pause notification.
-  'dctr-codex.mjs', 'dctr-codex.selftest.mjs', 'dctr-notify.mjs',
+  // The Codex host (E10): the watcher the cycle hook spawns and the real-capture fixtures.
+  'dctr-watch.mjs', 'dctr-codex.fixtures.mjs',
+  // The Codex install command and the orchestrator's pause notification.
+  'dctr-codex.mjs', 'dctr-notify.mjs',
   // The prompt gate: dctr-lib.mjs imports its marker, so without it every suite dies on load.
   'dctr-promptgate.mjs',
   // The doctor's suite and the live captures it reads.
@@ -121,7 +121,7 @@ const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
  *  same host; it goes after codex.hooks and before cycle.
  *  The pane suite gained its both-hosts table and was measured again 2026-11-24, one run each on one loaded host: teardown
  *  27s, typer 46s, pane 68s, codex.hooks 72s, host 60-100s, cycle 136s. Pane moved behind typer and teardown. */
-const SUITES = ['dctr-codex.seams.selftest.mjs', 'dctr-codex.selftest.mjs', 'dctr-codex.hooks.selftest.mjs', 'dctr-cycle.selftest.mjs']
+const SUITES = ['dctr-cycle.selftest.mjs']
 
 /** Each entry reverts one repair to what it replaced. `clause` names what should go red — it is
  *  reported when the mutation survives, so the failure says which behaviour is unpinned. */
@@ -2794,7 +2794,7 @@ const MUTATIONS = [
     to: "export const gateWaits = (pid1Cmdline) => /codex/.test(String(pid1Cmdline ?? ''))" },
   // ---------------------------------------------------------------- the Codex host (E10 e10-hookport, seat III)
   // Each reverts one behaviour the Codex port added, in a Codex section of the modules dctr-lib.mjs re-exports or in a hook's Codex branch; the
-  // suites that pin them are dctr-codex.seams.selftest.mjs (pure, on real captures) and dctr-codex.hooks.selftest.mjs (end to end).
+  // ported Codex clauses are in dctr-codex.test.mjs (pure, on real captures) and dctr-codex.hooks.integration.test.mjs (end to end).
   { name: 'every payload reads as Claude Code, so no Codex branch is ever taken (S3)', file: 'dctr-codexhost.mjs',
     clause: 'clause 1a — hostOf: a payload whose transcript_path is a rollout- file is codex', test: "hostOf: the Codex main-session PostToolUse capture is codex",
     from: ".startsWith('rollout-') ? 'codex' : 'claude')", to: ".startsWith('rollout-') ? 'claude' : 'claude')" },
@@ -2955,7 +2955,7 @@ const MUTATIONS = [
   { name: 'the watcher keeps watching after handing on a stall, so a turn that stays stalled pauses again every poll (E10-R29)', file: 'dctr-watch.mjs', test: "an unfinished turn whose rollout has not grown for the 1 s stall time, with a 3 s longest watch: the watcher hands on exactly one StopFailure naming the stall for 1 s and exits before 3 s",
     clause: 'clause 1d17 — the paused line names the stall, written once and alerted once, and the watcher exits',
     from: "    if (step.act === 'stall') { fire('StopFailure', { error: step.error, dctr_watch: true }); process.exit(0) }", to: "    if (step.act === 'stall') { fire('StopFailure', { error: step.error, dctr_watch: true }) }" },
-  // The Codex install (E10-D1 to E10-D6), pinned by dctr-codex.selftest.mjs.
+  // The Codex install (E10-D1 to E10-D6), pinned by dctr-codex.integration.test.mjs.
   { name: "Codex's trust hash is taken over unsorted keys", file: 'dctr-codexinstall.mjs', test: "trustedHash of the probe group under each of the 12 events in CODEX_WROTE gives the hash Codex wrote, SessionEnd and Interrupt (timeout 10, clamped to 3) among them",
     clause: 'clause 2a — trustedHash reproduces all 12 hashes Codex 0.156.1 wrote',
     from: 'Object.keys(v).sort().map((k)', to: 'Object.keys(v).map((k)' },
@@ -3011,20 +3011,20 @@ const MUTATIONS = [
     clause: 'clause 2p — a dctr script registered from another directory is left in place',
     from: "g.hooks[0].command.startsWith(ownPrefix) && /^dctr-[a-z]+\\.mjs'$/.test(g.hooks[0].command.slice(ownPrefix.length))",
     to: "/\\/dctr-[a-z]+\\.mjs'$/.test(g.hooks[0].command)" },
-  { name: 'the install copies no hooks under CODEX_HOME', file: 'dctr-codex.mjs',
+  { name: 'the install copies no hooks under CODEX_HOME', file: 'dctr-codex.mjs', test: "2d: install --codex-home on the Scott-shaped home exits 0, and each script CODEX_HOOKS registers, run from the copy with {} on stdin, exits 0",
     clause: 'clause 2d — the command copies the hooks directory under CODEX_HOME',
     from: '    fs.cpSync(src, tmp, { recursive: true })', to: '    fs.mkdirSync(tmp)' },
   // e11-band round 1 (2026-10-09): hooks/ holds the band's folder.
-  { name: 'the current check reads hooks/ one level deep, so a changed file in the band folder reads current', file: 'dctr-codex.mjs',
+  { name: 'the current check reads hooks/ one level deep, so a changed file in the band folder reads current', file: 'dctr-codex.mjs', test: "2k2: the re-run prints \"<dir> is current\" and no copy line; after band/band.ts in the copy is changed, a third run exits 0, prints the copy line, and the copy equals the source",
     clause: 'clause 2k2 — a second run reports the copied hooks directory current, and a run after a file inside its band folder changed copies it again',
     from: 'fs.readdirSync(d, { recursive: true }).map(String)', to: 'fs.readdirSync(d).map(String)' },
-  { name: 'the current check compares a directory as a file, so an unchanged install never reads current', file: 'dctr-codex.mjs',
+  { name: 'the current check compares a directory as a file, so an unchanged install never reads current', file: 'dctr-codex.mjs', test: "2k2: the re-run prints \"<dir> is current\" and no copy line; after band/band.ts in the copy is changed, a third run exits 0, prints the copy line, and the copy equals the source",
     clause: 'clause 2k2 — a second run reports the copied hooks directory current, and a run after a file inside its band folder changed copies it again',
     from: '.filter((f) => fs.statSync(path.join(d, f)).isFile())', to: '' },
-  { name: 'a given CODEX_HOME is not canonicalized as Codex canonicalizes it', file: 'dctr-codex.mjs',
+  { name: 'a given CODEX_HOME is not canonicalized as Codex canonicalizes it', file: 'dctr-codex.mjs', test: "2q: install with no flag and CODEX_HOME a symlink to a real dir exits 0, each trust key names <real dir>/hooks.json, and Stop runs <real dir>/doctrine/hooks/dctr-cycle.mjs",
     clause: 'clause 2q — a symlinked CODEX_HOME is canonicalized: every trust key names the real hooks.json path',
     from: '  try { home = fs.realpathSync(given) }', to: '  try { home = path.resolve(given); fs.statSync(home) }' },
-  { name: 'the install ignores $CODEX_HOME', file: 'dctr-codex.mjs',
+  { name: 'the install ignores $CODEX_HOME', file: 'dctr-codex.mjs', test: "2q: install with no flag and CODEX_HOME a symlink to a real dir exits 0, each trust key names <real dir>/hooks.json, and Stop runs <real dir>/doctrine/hooks/dctr-cycle.mjs",
     clause: 'clause 2q — with no flag, $CODEX_HOME is the home',
     from: 'const given = rest[1] ?? (process.env.CODEX_HOME || null)', to: 'const given = rest[1] ?? null' },
   // The orchestrator's pause notification on Codex: the clause each cites was in the deleted dctr-notify.selftest.mjs,
@@ -3106,10 +3106,10 @@ const MUTATIONS = [
   { name: "B5: a hooks.json that does not round-trip is rewritten instead of refused", file: "dctr-codexinstall.mjs", test: "codexInstallPlan refuses herdr's hooks.json laid out on one line, and with herdr's group on one line, naming the layout",
     clause: "clause 1h — a hooks.json laid out on one line, or with a foreign entry on one line, is refused",
     from: "    throw new Error(`hooks.json is not laid out as JSON.stringify", to: "    if (false) throw new Error(`hooks.json is not laid out as JSON.stringify" },
-  { name: "B6: the install writes config.toml with the umask's mode", file: "dctr-codex.mjs",
+  { name: "B6: the install writes config.toml with the umask's mode", file: "dctr-codex.mjs", test: "1i: under umask 0002, install keeps a 0600 config.toml at 0600 and writes through a symlinked 0600 config.toml to its target, leaving the link and the 0600 mode",
     clause: "clause 1i — the install keeps a 0600 config.toml at 0600 under umask 0002",
     from: "  fs.writeFileSync(tmp, data, { mode })\n  fs.chmodSync(tmp, mode)\n", to: "  fs.writeFileSync(tmp, data)\n" },
-  { name: "B6: the install replaces a symlinked config.toml with a plain file", file: "dctr-codex.mjs",
+  { name: "B6: the install replaces a symlinked config.toml with a plain file", file: "dctr-codex.mjs", test: "1i: under umask 0002, install keeps a 0600 config.toml at 0600 and writes through a symlinked 0600 config.toml to its target, leaving the link and the 0600 mode",
     clause: "clause 1i — writes through a symlinked config.toml to the file it names, leaving the link",
     from: "  try { target = fs.realpathSync(file) } catch { /* a new file */ }\n", to: "" },
   { name: "N1: the auto-cycle hook acts for a Codex process under a Claude Code session", file: "dctr-cycle.mjs",
