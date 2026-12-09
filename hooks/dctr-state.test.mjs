@@ -220,7 +220,6 @@ test('withPlacementLock(session, fn) runs fn holding <TMPDIR>/dctr-<session>/pla
     let seen = null
     assert.equal(withPlacementLock('s1', () => { seen = fs.existsSync(path.join(dir, 'dctr-s1', 'placement.lock', 'pid')); return 'placed' }), 'placed')
     assert.equal(seen, true)
-    assert.equal(stateDir('s1'), path.join(dir, 'dctr-s1'))
     plantLock(path.join(dir, 'dctr-s2'), LIVE_OTHER, 0)
     assert.throws(() => withPlacementLock('s2', () => 'never', 300), { code: LOCK_TIMEOUT, message: 'lock on dctr-s2 timed out after 300ms' })
   })

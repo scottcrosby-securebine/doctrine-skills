@@ -26,6 +26,8 @@ for (const k of Object.keys(process.env)) if (/^(HERDR_|DCTR_|GIT_)/.test(k) || 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-state-int-')))
 process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }))
 if (root.includes(path.delimiter)) throw new Error(`the temp dir ${root} holds '${path.delimiter}', which would split it on PATH`)
+// A table's rows, failing when the table is emptied.
+const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
 let nDir = 0
 const fresh = () => { const d = path.join(root, `t${++nDir}`); fs.mkdirSync(d); return d }
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
@@ -45,14 +47,13 @@ import('node:fs').then((fs) => {
   try { stdin = fs.readFileSync(0, 'utf8') } catch { /* no stdin */ }
   const log = process.env.STUB_LOG
   const n = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).length : 0
-  fs.appendFileSync(log, JSON.stringify({ bin: require_base(process.argv[1]), args: process.argv.slice(2), stdin }) + '\\n')
+  fs.appendFileSync(log, JSON.stringify({ bin: process.argv[1].split('/').pop(), args: process.argv.slice(2), stdin }) + '\\n')
   const replies = JSON.parse(process.env.STUB_REPLIES || '[{}]')
   const r = replies[Math.min(n, replies.length - 1)]
   process.stdout.write(r.out ?? '')
   process.stderr.write(r.err ?? '')
   process.exitCode = r.code ?? 0
 })
-function require_base(p) { return p.split('/').pop() }
 `
 const bin = path.join(root, 'bin')
 fs.mkdirSync(bin)
@@ -178,7 +179,7 @@ const WAITS = {
   'resume, idle in session s-new, restore file naming s-old': [{ resume: true, restored: 's-old' }, [paneReply({ agent_session: { value: 's-new' }, agent_status: 'idle' })], 'the pane w1:p1 did not read ready after /clear, its restore file naming the session herdr reports there, within 50ms', 6],
 }
 test('waitReady(w1:p1) at poll 10ms and ready 50ms: ready for a fresh pane with no session reading unknown, idle after two working readings, done, and on resume with the restore file naming the pane\'s session; fail named per case for a fresh pane holding a session, always working, a transport failure, an empty answer and a restore file naming another session (6 calls), and at once for pane_not_found', () => {
-  for (const [name, [opts, replies, want, n]] of Object.entries(WAITS)) {
+  for (const [name, [opts, replies, want, n]] of rows(WAITS)) {
     const dir = fresh(), env = caseEnv(dir, replies)
     if (opts.restored) write(path.join(dir, 'dctr-autocycle', 'pane-w1_p1.restored'), JSON.stringify({ session_id: opts.restored }))
     const body = `try { S.waitReady('w1:p1', { fresh: ${Boolean(opts.fresh)}, resume: ${Boolean(opts.resume)}, times: { poll: 10, ready: 50 }, fail: (m) => { throw Object.assign(new Error(m), { failed: true }) } }); out('ready') } catch (e) { if (!e.failed) throw e; out(e.message) }`

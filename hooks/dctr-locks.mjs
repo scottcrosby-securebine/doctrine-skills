@@ -1,6 +1,7 @@
 // The lock protocol the hooks and launchers share, moved whole out of dctr-state.mjs (e20-unit-state, moves only).
-// dctr-state.mjs re-exports every name here, so its importers are unchanged. fs is imported as the default object
-// dctr-state.mjs also uses, which hooks/dctr-pane.test.mjs counts the lock's renames on.
+// dctr-state.mjs re-exports every name here but renewHeldLocks, which it did not export before, so its importers are
+// unchanged. fs is imported as the default object dctr-state.mjs also uses, which hooks/dctr-pane.test.mjs counts the
+// lock's renames on.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
