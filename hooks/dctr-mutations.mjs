@@ -39,7 +39,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 // clause threw ENOENT, the whole pure suite died on load, and eleven previously-pinned functions
 // reported unpinned in one run. A suite that reads a file outside this list is silently disabled
 // inside the gate, which is the loudest quiet failure this harness has.
-const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-pane.mjs',
+const FILES = ['dctr-lib.mjs', 'dctr-state.mjs', 'dctr-locks.mjs', 'dctr-pane.mjs',
   // The modules dctr-lib.mjs re-exports (e20-split), each a file every suite that loads dctr-lib.mjs reads.
   'dctr-pool.mjs', 'dctr-naming.mjs', 'dctr-kickoff.mjs', 'dctr-pauses.mjs', 'dctr-codexhost.mjs', 'dctr-usage.mjs', 'dctr-typerstep.mjs', 'dctr-run.mjs', 'dctr-shell.mjs', 'dctr-writeguard.mjs', 'dctr-codexinstall.mjs', 'dctr-doctorverdict.mjs',
   'dctr-seat.mjs', 'dctr-gate.mjs',

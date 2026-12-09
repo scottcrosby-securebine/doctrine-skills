@@ -307,6 +307,14 @@ jobs:
         # directories, and a temp dir path its setup rule admits (plain ASCII, at most 120 bytes).
         run: node --test hooks/dctr-lane.test.mjs hooks/dctr-lane.integration.test.mjs
 
+      - name: state and lock module tests
+        # node --test over hooks/dctr-state.test.mjs and hooks/dctr-locks.test.mjs, which call in process exports of
+        # hooks/dctr-state.mjs and of the lock protocol it re-exports from hooks/dctr-locks.mjs, and
+        # hooks/dctr-state.integration.test.mjs, which runs those that exec herdr or hc against a stub on a child's
+        # PATH, standDown in a child, treeHash outside a repo, and the lock and pid readers against live and exited
+        # children. Each file's header names the landed suites that carry the other cases. Needs node and git.
+        run: node --test hooks/dctr-state.test.mjs hooks/dctr-locks.test.mjs hooks/dctr-state.integration.test.mjs
+
       - name: sender tests
         # node --test: the fast file calls in process the decisions hooks/dctr-send.mjs imports, with the arguments it
         # passes them; the integration file drives hooks/dctr-send.mjs on fixture runs with a herdr shim that plays the
