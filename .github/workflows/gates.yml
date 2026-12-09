@@ -308,11 +308,11 @@ jobs:
         # nudge of a warned session that has not handed off.
         run: node --test hooks/dctr-send.test.mjs hooks/dctr-send.integration.test.mjs
 
-      - name: lane watcher tamper test
-        # Drives hooks/dctr-lanewatch.mjs's polls over fixture runs with a herdr shim playing each pane: reports,
-        # exits, seat deadlines, standing pauses, a held ready line, context past its tier, a stale bridge file,
-        # limit events and their notifications; and start, stop, one watcher per run and containment.
-        run: node hooks/dctr-lanewatch.selftest.mjs
+      - name: lane watcher tests
+        # The lane watcher: hooks/dctr-lanewatch.test.mjs, which runs hooks/dctr-lanewatch.mjs's polls in process over
+        # fixture runs with a herdr shim playing each pane, and hooks/dctr-lanewatch.integration.test.mjs, which spawns
+        # start, stop and the watcher, and runs the run lock under every schedule of two and three contenders.
+        run: node --test hooks/dctr-lanewatch.test.mjs hooks/dctr-lanewatch.integration.test.mjs
 
       - name: Codex seams tamper test
         # The Codex host's pure readers and decisions (transcripts, usage, the typer's pane check, the watcher's
