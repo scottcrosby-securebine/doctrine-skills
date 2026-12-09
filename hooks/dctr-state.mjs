@@ -10,11 +10,12 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { PREFIX, parseHerdr, movedGateName, movedGateVerdict, paneToken, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch } from './dctr-naming.mjs'
 import {
-  PREFIX, parseHerdr, movedGateName, movedGateVerdict, paneToken, pausedLine, pauseCode, EVENT_PAUSES, standingPauses, ownPauses, pauseStands, pauseMessage, pauseActionAt, autocycleToken,
-  autocycleTokenArgs, pauseToastArgs, seatLive, GATE_ROLE, agentName, nextIndex, CODEX_ROLE, codexJobMatch, repoOf, followLinks,
-  READY_STATUSES,
-} from './dctr-lib.mjs'
+  pausedLine, pauseCode, EVENT_PAUSES, standingPauses, ownPauses, pauseStands, pauseMessage, pauseActionAt, autocycleToken, autocycleTokenArgs,
+  pauseToastArgs, seatLive, repoOf, READY_STATUSES,
+} from './dctr-pauses.mjs'
+import { followLinks } from './dctr-shell.mjs'
 import { parseRecord } from './dctr-record.mjs'
 
 const tmpRoot = () => process.env.TMPDIR || os.tmpdir()
