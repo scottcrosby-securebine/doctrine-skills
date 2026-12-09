@@ -95,6 +95,7 @@ const lanewatch = await import('./dctr-lanewatch.mjs')
 const { createWatcher, POLL_MS } = lanewatch
 const { laneOf, launchFlags } = await import('./dctr-run.mjs')
 const { shq } = await import('./dctr-naming.mjs')
+const { hcArgv } = await import('./dctr-host.mjs')
 const STATE = path.join(import.meta.dirname, 'dctr-state.mjs')
 const { modeFile, takeRunLock, releaseRunLock, ownsRunLock, RUN_LOCK_GATE_MS: GATE_MS } = await import(STATE)
 const WATCH = path.join(import.meta.dirname, 'dctr-lanewatch.mjs')
@@ -229,15 +230,70 @@ test('clause 2u: contained (DCTR_VIEW_REQUEST_DIR set): start and the watcher ea
 
 // herdr-core, measured 2026-11-21: a core first started from a herdr TUI pane hands that pane's HERDR_* to every terminal it runs.
 const CORE = { HC_TERMINAL_ID: 't17', TERM_PROGRAM: 'ghostty', HERDR_ENV: '1', HERDR_PANE_ID: 'w2Z:p1', HERDR_WORKSPACE_ID: 'w2Z' }
-test('clause 2u2: start in herdr-core with the leaked HERDR_*: non-zero naming the missing herdr pane, no shim call, no tmpdir and no orchestrator create line', async () => {
-  const core = fixture({ a: {} })
-  const rCore = await proc(['start'], { DCTR_ROLE: 'orchestrator', DCTR_CALLER: 'orchestrator', DCTR_RUN: core.run, PATH: `${bin}:${process.env.PATH}`, TMPDIR: T, SHIM_DIR: core.dir, ...CORE }, core.repo)
-  const d = JSON.stringify([rCore, shimLog(core)])
-  assert.notEqual(rCore.code, 0, d)
-  assert.match(rCore.err, /no herdr pane/, d)
-  assert.equal(shimLog(core).length, 0, d)
-  assert.ok(!fs.existsSync(path.join(core.run, 'tmpdir')), d)
-  assert.ok(!laneOf(readOr(path.join(core.run, 'lane.log')), 'orchestrator'), d)
+// herdr-core's CLIs, herdr-app and hc, are hooks/dctr-host.fake.mjs, in a bin of their own; its model holds space S1 whose
+// tab T1 holds the orchestrator's terminal t17, and runs each created tab's argv as Herdr.app would.
+const coreBin = path.join(tmp, 'corebin')
+for (const name of ['herdr-app', 'hc']) {
+  write(path.join(coreBin, name), `#!/bin/sh\nexec ${shq(process.execPath)} ${shq(path.join(import.meta.dirname, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
+  fs.chmodSync(path.join(coreBin, name), 0o755)
+}
+function coreFake(dir, exec = true) {
+  const f = { state: path.join(dir, 'core.json'), calls: path.join(dir, 'core.calls') }
+  write(f.state, JSON.stringify({ n: 1000, exec, splitFocuses: false, focus: { tab: 'T1', pane: 'P1' },
+    spaces: [{ id: 'S1', name: 'proj', tabs: [{ id: 'T1', name: '1', panes: [{ pane: 'P1', terminal: 't17' }] }] }], terminals: { t17: 'live' } }))
+  write(f.calls, '')
+  f.env = { DCTR_FAKE_STATE: f.state, DCTR_FAKE_CALLS: f.calls, DCTR_FAKE_OWNER: String(process.pid) }
+  f.log = () => fs.readFileSync(f.calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  return f
+}
+let core, coreFx, rCore, coreCalls
+test('clause 2u2: start in herdr-core (terminal t17 in space S1) with the leaked HERDR_*: exit 0, one herdr-app tab.new in S1 named dctr · watcher whose argv runs sh <run>/lanewatch.sh, no hc send and no herdr tab or pane run call, the watcher holding the lock, tmpdir written and a create line naming t17', async () => {
+  core = fixture({})
+  coreFx = coreFake(core.dir)
+  const env = { DCTR_ROLE: 'orchestrator', DCTR_CALLER: 'orchestrator', DCTR_RUN: core.run, PATH: `${coreBin}:${bin}:${process.env.PATH}`, TMPDIR: T, SHIM_DIR: core.dir, ...coreFx.env, ...CORE }
+  rCore = await proc(['start'], env, core.repo)
+  coreCalls = coreFx.log()
+  const holder = lockPid(path.join(core.run, 'lanewatch.lock'))
+  const orch = laneOf(readOr(path.join(core.run, 'lane.log')), 'orchestrator')
+  const tabNew = coreCalls.filter((c) => c.bin === 'herdr-app' && c.args[1] === 'tab.new')
+  const startShim = shimLog(core).filter((e) => e.argv[0] === 'tab' || e.argv[1] === 'run')
+  await proc(['stop'], env)
+  // The watcher's tab keeps the shell hcArgv ends in; closing the tab ends it.
+  const made = JSON.parse(readOr(coreFx.state, '{"spaces":[]}')).spaces.flatMap((x) => x.tabs).find((t) => t.name === 'dctr · watcher')
+  if (made) spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.close', '--id', made.id], { env: { ...process.env, ...coreFx.env }, timeout: 10000 })
+  const d = JSON.stringify([rCore, coreCalls, startShim, holder, orch])
+  assert.equal(rCore.code, 0, d)
+  assert.deepStrictEqual(tabNew.map((c) => c.args), [['do', 'tab.new', '--space', 'S1', '--name', 'dctr · watcher', '--folder', core.repo, '--argv', JSON.stringify(hcArgv(core.repo, `sh ${shq(path.join(core.run, 'lanewatch.sh'))}`)), '--focus', 'false']], d)
+  assert.ok(!coreCalls.some((c) => c.bin === 'hc' && c.args[0] === 'send'), d)
+  assert.deepStrictEqual(startShim, [], d)
+  assert.match(holder ?? '', /^\d+$/, d)
+  assert.equal(fs.readFileSync(path.join(core.run, 'tmpdir'), 'utf8'), T, d)
+  assert.equal(orch?.pane, 't17', d)
+  assert.equal(orch?.worktree, core.repo, d)
+  assert.equal(orch?.caller, 'orchestrator', d)
+})
+test('clause 2u3: a herdr-core start whose terminal herdr-app ls does not list (HC_TERMINAL_ID t99): non-zero naming the terminal, no tab.new, no tmpdir and no create line', async () => {
+  const lost = fixture({}), fake = coreFake(lost.dir)
+  const r = await proc(['start'], { DCTR_ROLE: 'orchestrator', DCTR_RUN: lost.run, PATH: `${coreBin}:${bin}:${process.env.PATH}`, TMPDIR: T, SHIM_DIR: lost.dir, ...fake.env, ...CORE, HC_TERMINAL_ID: 't99' }, lost.repo)
+  const d = JSON.stringify([r, fake.log()])
+  assert.notEqual(r.code, 0, d)
+  assert.match(r.err, /HC_TERMINAL_ID t99/, d)
+  assert.ok(!fake.log().some((c) => c.args[1] === 'tab.new'), d)
+  assert.ok(!fs.existsSync(path.join(lost.run, 'tmpdir')), d)
+  assert.ok(!laneOf(readOr(path.join(lost.run, 'lane.log')), 'orchestrator'), d)
+})
+test('clause 3u3: without start: the fake lists t17 under S1, and answers a tab.new in S1 with a tab and a terminal whose pane holds the argv given', () => {
+  const dir = path.join(tmp, 'core-proof'); fs.mkdirSync(dir)
+  const fake = coreFake(dir, false), env = { ...process.env, ...fake.env }
+  const ls = spawnSync(path.join(coreBin, 'herdr-app'), ['ls'], { encoding: 'utf8', env, timeout: 10000 })
+  const spaces = JSON.parse(ls.stdout).spaces
+  assert.equal(spaces[0].id, 'S1')
+  assert.ok(spaces[0].tabs.some((t) => t.terminals.some((x) => x.terminal === 't17')))
+  const argv = hcArgv('/w', 'sh /r/lanewatch.sh')
+  const made = JSON.parse(spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.new', '--space', 'S1', '--name', 'n', '--folder', '/w', '--argv', JSON.stringify(argv), '--focus', 'false'], { encoding: 'utf8', env, timeout: 10000 }).stdout)
+  assert.equal(typeof made.terminal, 'string')
+  const tab = JSON.parse(fs.readFileSync(fake.state, 'utf8')).spaces[0].tabs.find((t) => t.id === made.tab)
+  assert.deepStrictEqual(tab?.panes[0]?.argv, argv)
 })
 test('clause 3u2: without start: the herdr-core env carries HC_TERMINAL_ID, TERM_PROGRAM ghostty and the leaked HERDR_ENV=1, pane and workspace, and overrides the TUI env proc adds for a pane', () => {
   assert.ok(Boolean(CORE.HC_TERMINAL_ID))
@@ -763,7 +819,7 @@ const argvRun = (line) => {
 test('clause 2bi0: every start before this one, the 2bh start included, made no config dir', () => {
   need('clause 2bh', 'its start and rLo')
   // Every earlier test that runs start, so "every start before this one" holds only when each of them ran.
-  for (const k of ['clause 2q', 'clause 2t', 'clause 2u', 'clause 2u2', 'clause 2ad', 'clause 2ae', 'clause 2aj', 'clause 2ak', 'clause 2aq', 'clause 2ay', 'start whose tab create reply names no pane']) need(k, 'its start')
+  for (const k of ['clause 2q', 'clause 2t', 'clause 2u', 'clause 2u2', 'clause 2u3', 'clause 2ad', 'clause 2ae', 'clause 2aj', 'clause 2ak', 'clause 2aq', 'clause 2ay', 'start whose tab create reply names no pane']) need(k, 'its start')
   pm.fx = fixture({})
   write(path.join(pm.fx.run, 'model', 'orchestrator'), 'claude-opus-5-5\n')
   assert.equal(rLo.code, 0)

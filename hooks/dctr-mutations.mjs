@@ -4291,14 +4291,6 @@ const MUTATIONS = [
     clause: "clause 2af2 \u2014 stop on a fresh lock whose pid has exite\u2026", test: "clause 2af2: stop on a fresh lock whose pid has exited: exit 0 and the lock removed",
     from: "  if (!takeRunLock(lock)) return 'left'\n  releaseRunLock(lock)\n",
     to: "  if (!takeRunLock(lock)) return 'left'\n" },
-  { name: "the pane runs the inlined launch line (WB15) (R2-WB15)", file: "dctr-lanewatch.mjs",
-    clause: "clause 2aj — with a PATH over 1024 bytes start exits 0…", test: "clause 2aj: start with a PATH over 1024 bytes: exit 0, one pane run line, not refused, under 1024 bytes, and the watcher it ran holds the lock",
-    from: "  try { herdr(['pane', 'run', watcher, `sh ${shq(script)}`]) }",
-    to: "  try { herdr(['pane', 'run', watcher, fs.readFileSync(script, 'utf8').replace(/^exec /, '')]) }" },
-  { name: "a failed start leaves its tab (WB16) (R2-WB16)", file: "dctr-lanewatch.mjs",
-    clause: "clause 2ak — a start whose pane run fails exits 1 with…", test: "clause 2ak: start whose pane run fails: exit 1, one stderr line naming pane_send_failed, the last call tab close w5:t5, no lock, start lock or tmpdir, and no create line",
-    from: "  const undo = (m) => { if (tab) { try { herdr(['tab', 'close', tab]) } catch { /* gone already */ } } fail(m) }",
-    to: "  const undo = (m) => fail(m)" },
   { name: "a failed start leaves its lock (WB16) (R2-WB16b)", file: "dctr-lanewatch.mjs",
     clause: "clause 2ak \u2014 a start whose pane run fails exits 1 with\u2026", test: "clause 2ak: start whose pane run fails: exit 1, one stderr line naming pane_send_failed, the last call tab close w5:t5, no lock, start lock or tmpdir, and no create line",
     from: "  process.on('exit', () => releaseRunLock(startLock))\n",
@@ -4307,10 +4299,6 @@ const MUTATIONS = [
     clause: "clause 2ay \u2014 a start whose own watcher never runs fail\u2026", test: "clause 2ay: start whose own watcher never runs (no node on its PATH) while a watcher launched directly takes the lock during its wait: exit 1, says it did not take, and no create line",
     from: "    if (h && h.token === token && holderAlive(h, ownPidNs()) === true) break",
     to: "    if (h && holderAlive(h, ownPidNs()) === true) break" },
-  { name: "a failed pane run still writes the records (WB16) (R2-WB16d)", file: "dctr-lanewatch.mjs",
-    clause: "clause 2ak — a start whose pane run fails exits 1 with…", test: "clause 2ak: start whose pane run fails: exit 1, one stderr line naming pane_send_failed, the last call tab close w5:t5, no lock, start lock or tmpdir, and no create line",
-    from: "  try { herdr(['pane', 'run', watcher, `sh ${shq(script)}`]) } catch (e) { undo(",
-    to: "  try { herdr(['pane', 'run', watcher, `sh ${shq(script)}`]) } catch (e) { (() => {})(" },
   { name: "deadline keyed by seat name (WB17) (R2-WB17)", file: "dctr-lanewatch.mjs",
     clause: "clause 2al — after a restart a later late seat of the …", test: "clause 2f: s1 past its deadline whose handle never grows, over three polls: one deadline event naming s1",
     from: "raise(`deadline ${role} ${w.seat} line ${w.line}`)",
@@ -4503,9 +4491,6 @@ const MUTATIONS = [
   { name: "the prompt gate in herdr-core reads the restore file of the pane id it inherited", file: "dctr-promptgate.mjs", test: "gate on a marked string prompt in a herdr-core terminal that inherited a pane id whose restore file names its session returns the no-pane block and writes no gated marker",
     clause: "clause 2w \u2014 marked in herdr-core blocks and writes no gated marker, though the leaked pane's restore file names the session",
     from: "    const pane = herdrPane(env)", to: "    const pane = env.HERDR_PANE_ID || null" },
-  { name: "the watcher's start in herdr-core takes the pane id it inherited as the orchestrator's", file: "dctr-lanewatch.mjs",
-    clause: "clause 2u2 \u2014 in herdr-core with the leaked HERDR_*, start exits non-zero naming the missing herdr pane", test: "clause 2u2: start in herdr-core with the leaked HERDR_*: non-zero naming the missing herdr pane, no shim call, no tmpdir and no orchestrator create line",
-    from: "  const pane = herdrPane(process.env), workspace = process.env.HERDR_WORKSPACE_ID", to: "  const pane = process.env.HERDR_PANE_ID, workspace = process.env.HERDR_WORKSPACE_ID" },
   // e15-repair (E15-SK2, E15-SK3): create's launch file and its wait for the session /clear started.
   { name: 'create types the launch command inline, PATH and all, not sh <run>/launch/<role>.sh (E15-D251)', file: 'dctr-lane.mjs',
     clause: 'clause 2am — create with a PATH of more than 1,300 bytes, under a herdr refusing a typed line over 1,024 bytes, exits 0 with its create line (E15-D251)',
@@ -5287,7 +5272,7 @@ if (ARGS.length && !(ARGS.length === 1 && ARGS[0] === '--anchors') && !ORACLE) {
 // retire an entry's text without anyone noticing; this is what keeps the table usable for its one remaining job.
 // It is decided here, before DCTR_SHARD is read, so it always covers the whole table.
 /** The most entries the table may hold. Lower it in the commit that deletes entries; nothing raises it. */
-const TABLE_CEILING = 1482
+const TABLE_CEILING = 1478
 if (ARGS.length === 1) {
   let bad = 0
   for (const m of MUTATIONS) {

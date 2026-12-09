@@ -13,7 +13,8 @@
 // takes <run>/lanewatch.lock itself as its first act (takeRunLock, its token written beside its pid), and refuses while
 // another holds it. start waits up to WAIT_MS for a live holder carrying its own token, and only then writes its TMPDIR
 // to <run>/tmpdir, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
-// `orchestrator`, naming the orchestrator's herdr TUI pane (herdrPane: start refuses without one, in herdr-core too), its checkout and the launch line
+// `orchestrator`, naming the orchestrator's pane as laneCaller in dctr-host.mjs gives it (its herdr TUI pane, or its herdr-core
+// terminal; start refuses where laneCaller does), its checkout and the launch line
 // `sh <run>/launch/orchestrator.sh`, the file holding the launch command built from its own environment (carrying
 // launchFlags for the mode file of the pane start runs in, read when the file runs, then the file's own arguments), so the line
 // stays short whatever the length of its PATH. A start whose tab, pane or wait fails closes the tab it made, releases
@@ -77,7 +78,8 @@ import { followKickoff } from './dctr-kickoff.mjs'
 import { repoOf, standingPauses, ownPauses, pausingStates, pauseCode, lastOnOffEntry, sessionWarned, endsReady, READY_STATUSES } from './dctr-pauses.mjs'
 import { resolveTier, firstUsage, HANDOFF_COST_TOKENS } from './dctr-usage.mjs'
 import { transcriptEntries, entryText } from './dctr-typerstep.mjs'
-import { tabCreateArgs, shq, PREFIX, herdrPane } from './dctr-naming.mjs'
+import { shq, PREFIX } from './dctr-naming.mjs'
+import { hostFor, laneCaller } from './dctr-host.mjs'
 import { bridgeFile } from './dctr-bridge.mjs'
 
 /** WS-1: the poll interval, the ready limit and the bridge expiry. */
@@ -314,8 +316,9 @@ const why = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0]
 function start(run) {
   const checkout = repoOf(path.join(process.cwd(), '.git'), fs.existsSync)
   if (laneLogPathRefusal(checkout)) fail(laneLogPathRefusal(checkout))
-  const pane = herdrPane(process.env), workspace = process.env.HERDR_WORKSPACE_ID
-  if (!pane || !workspace) fail('no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID: start runs in the orchestrator\'s pane')
+  const host = hostFor(process.env), caller = laneCaller(process.env, host)
+  if (caller.refusal) fail(`${caller.refusal}: start runs in the orchestrator's pane`)
+  const pane = caller.id
   fs.mkdirSync(run, { recursive: true })
   const lock = path.join(run, 'lanewatch.lock'), startLock = path.join(run, 'lanewatch.start.lock')
   if (!takeRunLock(startLock)) fail(`another start holds ${startLock}`)
@@ -327,14 +330,18 @@ function start(run) {
   const script = path.join(run, 'lanewatch.sh'), token = crypto.randomUUID()
   fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} node ${shq(SELF)}\n`)
   let tab = null
-  const undo = (m) => { if (tab) { try { herdr(['tab', 'close', tab]) } catch { /* gone already */ } } fail(m) }
+  const undo = (m) => { if (tab) { try { host.closeLaneTab(tab) } catch { /* gone already */ } } fail(m) }
   let made
-  // A failed create is a refusal: no tab is known yet, so it closes nothing. Its reply is read below, outside the try.
-  try { made = herdr(tabCreateArgs(workspace, `${PREFIX} · watcher`, checkout)) } catch (e) { undo(`the watcher's tab was not made: ${why(e)}`) }
-  tab = made?.result?.tab?.tab_id ?? null
-  const watcher = made?.result?.root_pane?.pane_id
-  if (!watcher) undo('no pane was made for the watcher')
-  try { herdr(['pane', 'run', watcher, `sh ${shq(script)}`]) } catch (e) { undo(`the watcher's pane did not run it: ${why(e)}`) }
+  // A failed create is a refusal: no tab is known yet, so it closes nothing; one that answered with no lane id may have
+  // made a tab, which its throw names.
+  const watchLine = `sh ${shq(script)}`
+  try { made = host.laneTab(caller.space, `${PREFIX} · watcher`, checkout, watchLine) } catch (e) {
+    if (e.noId) { tab = e.tabId; undo('no pane was made for the watcher') }
+    undo(`the watcher's tab was not made: ${why(e)}`)
+  }
+  tab = made.tabId
+  const watcher = made.id
+  if (!host.startsAtCreation) try { host.runLine(watcher, watchLine) } catch (e) { undo(`the watcher's pane did not run it: ${why(e)}`) }
   const until = Date.now() + WAIT_MS
   for (;;) {
     const h = runLockHolder(lock)

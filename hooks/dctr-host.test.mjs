@@ -1,7 +1,10 @@
 // node:test suite over hooks/dctr-host.mjs where it runs no process: the not-found readers on built error objects,
 // hcArgv's argv, sameHost, hostFor and each host object's static fields, the TUI's self and both hosts' mine, the
 // herdr-core no-ops and relabelOwn, typeText's byte limit with attachWrite replaced in process, handoffPath and
-// dropHandoff, and gateAnswer over host objects whose lookups are stubbed. No test here spawns a child or puts a fake on
+// dropHandoff, gateAnswer over host objects whose lookups are stubbed, the lane methods (laneTab, runLine, laneReading) of
+// each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet` and `hc` on herdr-core) replaced by
+// a stub that records each argv and answers a built reply or throws a built error, and laneCaller on built environments
+// and stub hosts. No test here spawns a child or puts a fake on
 // PATH; dropHandoff's files go under a temp dir this file makes and removes. What reaches a process, the fake host and
 // the hooks, is hooks/dctr-host.integration.test.mjs. Every module-scope table, emptied, trips a test. Titles name the
 // case each test's fixture belongs to and that fixture's answer (the outcome asserted).
@@ -11,8 +14,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff,
+  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller,
 } from './dctr-host.mjs'
+import { tabCreateArgs } from './dctr-naming.mjs'
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
@@ -176,4 +180,120 @@ test('gateAnswer, each host: a pane gate is found or not_found by paneInfo of it
     assert.equal(gateAnswer(s.host, { paneId: 'P2', ...foreign }), 'failed', h)
     assert.deepStrictEqual(s.asked, [], h)
   }
+})
+
+// ---------------------------------------------------------------- the lane methods (S1) over a stubbed transport
+
+/** A host with transport property `prop` replaced: each call's arguments are recorded, and the answer is the next of
+ *  `answers`, thrown when it is an Error. */
+const wired = (host, prop, ...answers) => {
+  const seen = []
+  host[prop] = (...a) => { seen.push(a); const r = answers.shift(); if (r instanceof Error) throw r; return r }
+  return { host, seen }
+}
+const err = (stream, text) => Object.assign(new Error('failed'), { [stream]: text })
+const HERDR_GONE = () => err('stderr', '{"error":{"code":"pane_not_found","message":"pane w1:p9 not found"}}')
+const HERDR_DOWN = () => err('stderr', '{"error":{"code":"transport_error","message":"no route to server"}}')
+const HC_GONE = () => err('stderr', '{"error":{"kind":"not_found","message":"not_found: t9"}}')
+const HC_DOWN = () => err('stderr', '{"error":{"kind":"transport","message":"core not running"}}')
+
+test('herdrHost laneTab: one call, tabCreateArgs(space, label, cwd) exactly, answering { id: the root pane, tabId }; the launch is not typed', () => {
+  const { host, seen } = wired(herdrHost(HOST_ENV.herdr), 'herdr', { result: { tab: { tab_id: 'w5:t5' }, root_pane: { pane_id: 'w5:p5' } } })
+  assert.deepStrictEqual(host.laneTab('S1', 'dctr · a', '/w/a', 'sh /r/launch/a.sh'), { id: 'w5:p5', tabId: 'w5:t5' })
+  assert.deepStrictEqual(seen, [[tabCreateArgs('S1', 'dctr · a', '/w/a')]])
+})
+
+test('herdrHost laneTab: a reply with a tab and no root pane throws noId carrying the tab id; a failed create throws its own error, with no tab id', () => {
+  let { host } = wired(herdrHost(HOST_ENV.herdr), 'herdr', { result: { tab: { tab_id: 'w5:t5' } } })
+  let e = null
+  try { host.laneTab('S1', 'l', '/w', 'x') } catch (x) { e = x }
+  assert.deepStrictEqual([e?.noId, e?.tabId], [true, 'w5:t5'])
+  ;({ host } = wired(herdrHost(HOST_ENV.herdr), 'herdr', HERDR_DOWN()))
+  e = null
+  try { host.laneTab('S1', 'l', '/w', 'x') } catch (x) { e = x }
+  assert.deepStrictEqual([e?.message, e?.noId, e?.tabId], ['failed', undefined, undefined])
+})
+
+test('hcHost laneTab: one herdr-app call, do tab.new with --space, --name, --folder, --argv hcArgv(cwd, launch) and --focus false, answering { id: the terminal, tabId: the tab }', () => {
+  const { host, seen } = wired(hcHost(HOST_ENV.hc), 'herdrApp', { space: 'S1', tab: 'T7', terminal: 't7' })
+  assert.deepStrictEqual(host.laneTab('S1', 'dctr · a', '/w/a', 'sh /r/launch/a.sh'), { id: 't7', tabId: 'T7' })
+  assert.deepStrictEqual(seen, [[['do', 'tab.new', '--space', 'S1', '--name', 'dctr · a', '--folder', '/w/a', '--argv', JSON.stringify(hcArgv('/w/a', 'sh /r/launch/a.sh')), '--focus', 'false']]])
+})
+
+test('hcHost laneTab: a reply with a tab and no terminal throws noId carrying the tab id', () => {
+  const { host } = wired(hcHost(HOST_ENV.hc), 'herdrApp', { space: 'S1', tab: 'T7' })
+  let e = null
+  try { host.laneTab('S1', 'l', '/w', 'x') } catch (x) { e = x }
+  assert.deepStrictEqual([e?.noId, e?.tabId], [true, 'T7'])
+})
+
+test('runLine: the TUI sends herdr pane run <id> <line>; herdr-core sends hc send <id> <line>', () => {
+  const t = wired(herdrHost(HOST_ENV.herdr), 'herdr', { result: {} })
+  t.host.runLine('w5:p5', 'sh /r/x.sh')
+  assert.deepStrictEqual(t.seen, [[['pane', 'run', 'w5:p5', 'sh /r/x.sh']]])
+  const c = wired(hcHost(HOST_ENV.hc), 'hc', '{"ok":true}')
+  c.host.runLine('t7', '/clear')
+  assert.deepStrictEqual(c.seen, [[['send', 't7', '/clear']]])
+})
+
+test('herdrHost laneReading: herdr pane get <id> with the timeout given; a pane with status and session is read, one with no session reads session null, a reply with no pane and a failed call are null, pane_not_found is { exists: false }', () => {
+  const pane = (p) => ({ result: { pane: { pane_id: 'w5:p5', ...p } } })
+  const { host, seen } = wired(herdrHost(HOST_ENV.herdr), 'herdr',
+    pane({ agent_status: 'idle', agent_session: { value: 'S-a' } }), pane({ agent_status: 'unknown' }), pane({ agent_status: 'idle', agent_session: { value: '' } }), { result: {} }, HERDR_DOWN(), HERDR_GONE())
+  assert.deepStrictEqual(host.laneReading('w5:p5', 1234), { exists: true, status: 'idle', session: 'S-a' })
+  assert.deepStrictEqual(host.laneReading('w5:p5'), { exists: true, status: 'unknown', session: null })
+  assert.deepStrictEqual(host.laneReading('w5:p5'), { exists: true, status: 'idle', session: null })
+  assert.equal(host.laneReading('w5:p5'), null)
+  assert.equal(host.laneReading('w5:p5'), null)
+  assert.deepStrictEqual(host.laneReading('w5:p5'), { exists: false })
+  assert.deepStrictEqual(seen.map((a) => a[0]), Array(6).fill(['pane', 'get', 'w5:p5']))
+  assert.deepStrictEqual(seen.map((a) => a[1]), [1234, undefined, undefined, undefined, undefined, undefined])
+})
+
+test('hcHost laneReading: hc get <id>; a Claude Code status reads its state, status null reads unknown, the session is null (Q1); a reply with no state or a status with no state is null, a failed call null, not_found { exists: false }', () => {
+  const { host, seen } = wired(hcHost(HOST_ENV.hc), 'hcGet',
+    { state: 'live', status: { app: 'claude-code', state: 'working' } }, { state: 'live', status: null }, {}, { state: 'live', status: {} }, HC_DOWN(), HC_GONE())
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'working', session: null })
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'unknown', session: null })
+  assert.equal(host.laneReading('t7'), null)
+  assert.equal(host.laneReading('t7'), null)
+  assert.equal(host.laneReading('t7'), null)
+  assert.deepStrictEqual(host.laneReading('t7'), { exists: false })
+  assert.deepStrictEqual(seen, Array(6).fill(['t7']))
+})
+
+test('clause 3: the built errors are what the readers take them for: HERDR_GONE and HC_GONE not-found, HERDR_DOWN and HC_DOWN not', async () => {
+  const { isPaneNotFound } = await import('./dctr-state.mjs')
+  assert.deepStrictEqual([isPaneNotFound(HERDR_GONE()), isPaneNotFound(HERDR_DOWN()), isHcNotFound(HC_GONE()), isHcNotFound(HC_DOWN())], [true, false, true, false])
+})
+
+// ---------------------------------------------------------------- laneCaller (S2)
+
+/** A herdr-core host whose self() answers `me`, counting its calls. */
+const selfStub = (me) => { const h = hcHost(HOST_ENV.hc); h.calls = 0; h.self = () => { h.calls += 1; return me }; return h }
+
+test('laneCaller in a herdr TUI pane: { id: HERDR_PANE_ID, space: HERDR_WORKSPACE_ID }; with no workspace, no pane, or an empty environment, a refusal naming both', () => {
+  const refusal = { refusal: 'no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID' }
+  assert.deepStrictEqual(laneCaller(HOST_ENV.herdr), { id: 'S1:p1', space: 'S1' })
+  const { HERDR_WORKSPACE_ID, ...noSpace } = HOST_ENV.herdr
+  const { HERDR_PANE_ID, ...noPane } = HOST_ENV.herdr
+  assert.deepStrictEqual(laneCaller(noSpace), refusal)
+  assert.deepStrictEqual(laneCaller(noPane), refusal)
+  assert.deepStrictEqual(laneCaller({}), refusal)
+})
+
+test('laneCaller in herdr-core: { id: HC_TERMINAL_ID, space: self()\'s space }; a null self refuses with the host\'s noSelf', () => {
+  let h = selfStub({ pane: 'P1', tab: 'T1', space: 'S9' })
+  assert.deepStrictEqual(laneCaller(HOST_ENV.hc, h), { id: 't1', space: 'S9' })
+  assert.equal(h.calls, 1)
+  h = selfStub(null)
+  assert.deepStrictEqual(laneCaller(HOST_ENV.hc, h), { refusal: 'herdr-app ls could not place this terminal (HC_TERMINAL_ID t1) in a pane' })
+})
+
+test('laneCaller contained (DCTR_VIEW_REQUEST_DIR set), in either host: a refusal, and self() is never called', () => {
+  const h = selfStub({ pane: 'P1', tab: 'T1', space: 'S9' })
+  const r = laneCaller({ ...HOST_ENV.hc, DCTR_VIEW_REQUEST_DIR: '/vr' }, h)
+  assert.match(r.refusal ?? '', /contained/)
+  assert.equal(h.calls, 0)
+  assert.match(laneCaller({ ...HOST_ENV.herdr, DCTR_VIEW_REQUEST_DIR: '/vr' }).refusal ?? '', /contained/)
 })

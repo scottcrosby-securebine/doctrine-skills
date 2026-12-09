@@ -12,6 +12,8 @@
 // launcher, every row run once per host. Across the table, a row's assertions read some of: the model the fake keeps,
 // its call log, the launcher's status and output, result and count files, markers, the state directory and what a
 // pane printed; and every row asserts each host called only its own CLIs.
+// Part A2, the lane methods laneTab, runLine, laneReading and closeLaneTab, one table over both hosts: a title starting
+// `lane <host>:` names the case, the call the fake logs or the model it keeps, and the answer asserted.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
 // Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
@@ -31,7 +33,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { SIDE_CAP, shq } from './dctr-naming.mjs'
+import { SIDE_CAP, shq, tabCreateArgs } from './dctr-naming.mjs'
 
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const HERE = import.meta.dirname
@@ -667,6 +669,65 @@ for (const [h, host] of Object.entries(HOSTS)) {
     assert.equal(ans({ tabId: 'T404', paneId: 'P2', ...tag }), 'not_found')
     assert.equal(ans({ paneId: 'P2', ...tag }, { [READ[h].pane]: 'transport' }), 'failed')
     assert.equal(ans({ paneId: 'P404', ...foreign }), 'failed')
+  })
+}
+
+// ------------------------------------------------------------------ part A2: the lane methods (S1), one table, both hosts
+// Per host: the CLI call laneTab makes and the one runLine makes, as the fake logs them (bin and argv), and the
+// laneReading fault key.
+const LANE = {
+  herdr: { tab: (space, label, cwd) => ({ bin: 'herdr', args: tabCreateArgs(space, label, cwd) }), run: (id, line) => ({ bin: 'herdr', args: ['pane', 'run', id, line] }), read: 'herdr pane get', create: 'herdr tab create' },
+  hc: { tab: (space, label, cwd, launch) => ({ bin: 'herdr-app', args: ['do', 'tab.new', '--space', space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, launch)), '--focus', 'false'] }), run: (id, line) => ({ bin: 'hc', args: ['send', id, line] }), read: 'hc get', create: 'herdr-app do tab.new' },
+}
+test('LANE holds a herdr row and an hc row', () => assert.deepStrictEqual(rows(LANE).map(([k]) => k), ['herdr', 'hc']))
+for (const [h, host] of Object.entries(HOSTS)) {
+  const L = LANE[h]
+  let made
+  test(`lane ${h}: laneTab makes tab lbl in S1 with one call, the argv S1 names, and answers { id: its pane (TUI) or terminal (herdr-core), tabId }; no line is typed`, () => {
+    fresh()
+    made = host.laneTab('S1', 'dctr · a', '/w d', 'sh /r/a.sh')
+    const tab = allTabs(model()).find((x) => x.id === made.tabId)
+    assert.equal(tab?.name, 'dctr · a')
+    assert.deepStrictEqual(made, { id: h === 'hc' ? tab?.panes[0]?.terminal : tab?.panes[0]?.pane, tabId: tab?.id })
+    assert.equal(typeof made.id, 'string')
+    assert.deepStrictEqual(calls(), [L.tab('S1', 'dctr · a', '/w d', 'sh /r/a.sh')])
+    if (h === 'hc') assert.deepStrictEqual(tab?.panes[0]?.argv, hcArgv('/w d', 'sh /r/a.sh'))
+  })
+  test(`lane ${h}: runLine types its line with one call, the argv S1 names`, () => {
+    fresh()
+    made = host.laneTab('S1', 'dctr · a', '/w', 'sh /r/a.sh')
+    host.runLine(made.id, 'sh /r/a.sh')
+    assert.deepStrictEqual(calls().slice(1), [L.run(made.id, 'sh /r/a.sh')])
+  })
+  test(`lane ${h}: laneTab whose create answers empty throws noId with no tab id; one whose create failed throws without noId`, () => {
+    fresh()
+    const empty = withFail({ [L.create]: 'empty' }, () => { try { host.laneTab('S1', 'l', '/w', 'x'); return null } catch (e) { return [e.noId, e.tabId] } })
+    const failed = withFail({ [L.create]: 'transport' }, () => { try { host.laneTab('S1', 'l', '/w', 'x'); return null } catch (e) { return [e.noId ?? null, e.tabId ?? null] } })
+    assert.deepStrictEqual(empty, [true, null])
+    assert.deepStrictEqual(failed, [null, null])
+  })
+  test(`lane ${h}: laneReading of a lane tab is a reading with session null, of an id the host does not have { exists: false }, and under a failed read null`, () => {
+    fresh(h === 'hc' ? { hcGet: { status: { app: 'claude-code', state: 'idle' } } } : {})
+    made = host.laneTab('S1', 'l', '/w', 'x')
+    const read = v(() => host.laneReading(made.id))
+    // The fake's TUI pane get carries no agent_status; its hc get carries the status this model merges in.
+    assert.deepStrictEqual(read, h === 'hc' ? { exists: true, status: 'idle', session: null } : { exists: true, status: undefined, session: null })
+    assert.deepStrictEqual(v(() => host.laneReading(h === 'hc' ? 't404' : 'P404')), { exists: false })
+    assert.equal(withFail({ [L.read]: 'transport' }, () => v(() => host.laneReading(made.id))), null)
+  })
+  if (h === 'hc') {
+    test('lane hc: laneReading of a terminal whose hc get carries status null reads unknown', () => {
+      fresh({ hcGet: { status: null } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'unknown', session: null })
+    })
+  }
+  test(`lane ${h}: closeLaneTab of the lane tab is closed, again gone, and the tab is out of the model`, () => {
+    fresh()
+    made = host.laneTab('S1', 'l', '/w', 'x')
+    assert.equal(threwOr(() => host.closeLaneTab(made.tabId)), 'closed')
+    assert.equal(threwOr(() => host.closeLaneTab(made.tabId)), 'gone')
+    assert.ok(!allTabs(model()).some((x) => x.id === made.tabId))
   })
 }
 

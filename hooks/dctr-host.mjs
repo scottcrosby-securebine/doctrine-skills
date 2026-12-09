@@ -33,7 +33,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
+import { termHost, herdrPane, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
 import { herdr, hostExec, isPaneNotFound, isTabNotFound } from './dctr-state.mjs'
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either
@@ -142,10 +142,30 @@ const ATTACH = path.join(import.meta.dirname, 'dctr-attach.py')
 const TYPE_BYTES = 1000
 /** An error thrown before anything could reach the terminal. Any other throw from a write leaves that unknown. */
 const nothingTyped = (msg) => Object.assign(new Error(msg), { nothingTyped: true })
+/** laneTab's throw for a create that answered with no lane id: `tabId` is the tab it may still have made, for the caller to close. */
+const noLaneId = (what, tabId) => Object.assign(new Error(`${what} answered with no ${what === 'tab.new' ? 'terminal' : 'root pane'}`), { noId: true, tabId: tabId || null })
 
 export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } = {}) => ({
   name: 'herdr',
   startsAtCreation: false,   // a TUI pane's line is typed in by run(), after its record is written
+  herdr,   // the transport the lane methods call, a property so a fast test can stub it
+  /** A lane's tab (S1): `{ id: its root pane, tabId }`. The launch is not run here: the caller types it with runLine. */
+  laneTab(space, label, cwd) {
+    const tab = this.herdr(tabCreateArgs(space, label, cwd))
+    const tabId = tab?.result?.tab?.tab_id ?? null, id = tab?.result?.root_pane?.pane_id ?? null
+    if (!id) throw noLaneId('tab create', tabId)
+    return { id, tabId }
+  },
+  runLine(id, line) { this.herdr(['pane', 'run', id, line]) },
+  /** `{ exists: true, status, session }`, `{ exists: false }` on pane_not_found, or null: a failed call or a reply with no pane. */
+  laneReading(id, timeout) {
+    let p
+    try { p = this.herdr(['pane', 'get', id], timeout)?.result?.pane ?? null } catch (e) { if (isPaneNotFound(e)) return { exists: false }; return null }
+    if (!p) return null
+    const session = p.agent_session?.value
+    return { exists: true, status: p.agent_status, session: typeof session === 'string' && session !== '' ? session : null }
+  },
+  closeLaneTab(tabId) { return this.closeTab(tabId) },
   tag: {},   // what a marker records about its host: nothing, as every TUI marker always has
   self: () => ({ pane: env.HERDR_PANE_ID, tab: env.HERDR_TAB_ID, space }),
   noSelf: 'no HERDR_PANE_ID in the environment',
@@ -204,6 +224,31 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
 export const hcHost = (env = process.env) => ({
   name: 'herdr-core',
   startsAtCreation: true,    // the command is the pane's program, running from the moment it is created
+  // The transports the lane methods call, properties so a fast test can stub them.
+  herdrApp,
+  hcGet,
+  hc: (args) => hostExec('hc', args),
+  /** A lane's tab (S1): `{ id: its terminal, tabId }`, the launch running from creation and the shell hcArgv ends in after it. */
+  laneTab(space, label, cwd, launch) {
+    const args = ['do', 'tab.new', '--space', space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, launch)), '--focus', 'false']
+    const r = this.herdrApp(args)
+    if (typeof r?.terminal !== 'string' || !r.terminal) throw noLaneId('tab.new', typeof r?.tab === 'string' ? r.tab : null)
+    return { id: r.terminal, tabId: typeof r.tab === 'string' && r.tab ? r.tab : null }
+  },
+  /** Measured: hc send types the text and presses Enter, waiting up to 60 s for a draft, and refuses on `blocked`. */
+  runLine(id, line) { this.hc(['send', id, line]) },
+  /** `{ exists: true, status, session }` from hc get, `{ exists: false }` on not_found, or null: a failed call, or a reply
+   *  with no state or a status that is neither null nor one naming its state. */
+  laneReading(id) {
+    let t
+    try { t = this.hcGet(id) } catch (e) { if (isHcNotFound(e)) return { exists: false }; return null }
+    if (t?.state !== 'live' && t?.state !== 'finished') return null
+    const status = t.status === null ? 'unknown' : typeof t.status?.state === 'string' ? t.status.state : null
+    if (status === null) return null
+    // Q1: session id in herdr-core awaits the owner's ruling
+    return { exists: true, status, session: null }
+  },
+  closeLaneTab(tabId) { return this.closeTab(tabId) },
   tag: { host: 'herdr-core' },   // so another host's placement never judges this pane (gateAnswer)
   /** This terminal's pane, tab and space from herdr-app ls, or null when it cannot be read or is not there. */
   self() {
@@ -333,6 +378,18 @@ function appSplit(pane, direction, cwd, command) {
 
 /** The host this environment's session runs in. Anything but herdr-core is the herdr TUI, as it always was. */
 export const hostFor = (env = process.env, opts = {}) => (termHost(env) === 'herdr-core' ? hcHost(env) : herdrHost(env, opts))
+
+/** Who makes a lane (S2): `{ id, space }`, the id a lane.log create line names as the caller's pane and the space its
+ *  lane tabs go in, or `{ refusal }`. Contained, it refuses with no host call. */
+export function laneCaller(env = process.env, host = hostFor(env)) {
+  if (env.DCTR_VIEW_REQUEST_DIR) return { refusal: 'contained (DCTR_VIEW_REQUEST_DIR set): no host call is made' }
+  if (host.name === 'herdr') {
+    const id = herdrPane(env), space = env.HERDR_WORKSPACE_ID
+    return id && space ? { id, space } : { refusal: 'no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID' }
+  }
+  const space = env.HC_TERMINAL_ID ? host.self()?.space : null
+  return space ? { id: env.HC_TERMINAL_ID, space } : { refusal: host.noSelf }
+}
 
 /**
  * A moved gate's server-wide answer for dropGoneGates: 'found', 'not_found' or 'failed'. A gate another host placed
