@@ -8,8 +8,8 @@
 // no argument, as the sender calls them, under the environment and cwd the test sets); followKickoff from
 // dctr-kickoff.mjs given repoOf's answer, as the sender's recordOf builds the call; repoOf, sessionWarned, pauseCode,
 // READY_STATUSES and RESUME_LINE from dctr-pauses.mjs; transcriptEntries from dctr-typerstep.mjs; paneToken from
-// dctr-naming.mjs; hostFor from dctr-host.mjs, whose laneReading (with the note the sender passes) and runLine it calls,
-// here on a herdr-core host whose hc get is replaced in process (the seam's own tests are in hooks/dctr-host.test.mjs). It also holds the fixture proofs of hooks/dctr-send.selftest.mjs that need no process (clause 3i,
+// dctr-naming.mjs (hostFor from dctr-host.mjs, whose laneReading and runLine the sender calls, is tested in
+// hooks/dctr-host.test.mjs). It also holds the fixture proofs of hooks/dctr-send.selftest.mjs that need no process (clause 3i,
 // beside clause 2s, which it proves). Everything the sender does as a process, and every proof that needs a process,
 // git or the herdr shim, is in hooks/dctr-send.integration.test.mjs. Files go under a temp directory this file makes,
 // sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names the case its fixture
@@ -29,7 +29,6 @@ import {
 } from './dctr-state.mjs'
 import { laneOf, parseLimits, parseWakeLines, runRole, runRoot } from './dctr-run.mjs'
 import { followKickoff } from './dctr-kickoff.mjs'
-import { hostFor } from './dctr-host.mjs'
 import { repoOf, sessionWarned, pauseCode, pausedLine, pauseReason, READY_STATUSES, RESUME_LINE } from './dctr-pauses.mjs'
 import { transcriptEntries } from './dctr-typerstep.mjs'
 import { paneToken, PREFIX } from './dctr-naming.mjs'
@@ -335,15 +334,3 @@ test('sleepMs(120) blocks for at least 120 ms', () => {
   assert.ok(Date.now() - t0 >= 120)
 })
 
-test('hostFor in herdr-core terminal t1, as the sender calls it, reading the lane\'s terminal t5: herdr-core; idle with t5\'s restore file naming S reads { status idle, session S }, the sender\'s session; an hc get that fails is null and notes failed; one answering {} is null and notes empty', () => fresh(() => {
-  const host = hostFor({ HC_TERMINAL_ID: 't1', TERM_PROGRAM: 'ghostty' })
-  assert.equal(host.name, 'herdr-core')
-  writeMarker(restoreFile('t5'), { session_id: 'S', transcript_path: null })
-  const answers = [{ state: 'live', status: { app: 'claude-code', state: 'idle' } }, Object.assign(new Error('down'), { stderr: '{"error":{"kind":"transport"}}' }), {}]
-  host.hcGet = () => { const r = answers.shift(); if (r instanceof Error) throw r; return r }
-  const notes = [], note = (k) => notes.push(k)
-  assert.deepStrictEqual(host.laneReading('t5', 1000, note), { exists: true, status: 'idle', session: 'S' })
-  assert.equal(host.laneReading('t5', 1000, note), null)
-  assert.equal(host.laneReading('t5', 1000, note), null)
-  assert.deepStrictEqual(notes, ['failed', 'empty'])
-}))

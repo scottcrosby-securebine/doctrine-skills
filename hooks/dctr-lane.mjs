@@ -32,7 +32,7 @@
 // `sh <run>/launch/<role>.sh`, `/clear` and RESUME_LINE each once the pane reads ready, and only then appends
 // `create <role> <pane> <worktree> <launch line>`. Every host call goes through the seam in dctr-host.mjs (hostFor):
 // the tab is laneTab's in the space laneSpace names, each line is runLine's, each wait waitLaneReady's, and the undo's
-// close closeLaneTab's. In the herdr TUI the tab is made first and the launch file written after it, and the launch line
+// close closeTab's. In the herdr TUI the tab is made first and the launch file written after it, and the launch line
 // is typed like the other two; in herdr-core (startsAtCreation) the launch file is written first and the launch line is
 // the new terminal's program from its creation, so it is never typed or waited for, and `<pane>` is the terminal id.
 // The launch line carries no PATH value, so it stays within herdr's
@@ -271,7 +271,8 @@ function create() {
   const undo = () => {
     if (pane && !tabId) return 'tab create returned no tab id to close'
     if (tabId) {
-      try { host.closeLaneTab(tabId) } catch (e) { return `the tab ${tabId} could not be closed (${why(e)})` }
+      // herdr-lint: closeTab answers a gone tab itself; a throw is a failed close, which stops the undo and removes nothing.
+      try { host.closeTab(tabId) } catch (e) { return `the tab ${tabId} could not be closed (${why(e)})` }
       undid.push(`closed the tab ${tabId}`)
       drop('the herdr pane')
     }

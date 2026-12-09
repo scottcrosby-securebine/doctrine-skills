@@ -2,7 +2,7 @@
 // sites in dctr-lane.mjs pass: runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags and launchCommand
 // from dctr-run.mjs; kickoffHandoff and handoffHeader from dctr-kickoff.mjs; RESUME_LINE from dctr-pauses.mjs;
 // AGENT_NAME_RE, PREFIX, shq and herdrPane from dctr-naming.mjs; modeFile from dctr-state.mjs; hostFor from
-// dctr-host.mjs, whose laneSpace and noSpace create reads; parseDoc from dctr-project.mjs; and tabCreateArgs, termHost
+// dctr-host.mjs, on the environments the host's own tests do not hold; parseDoc from dctr-project.mjs; and tabCreateArgs, termHost
 // and isTabNotFound, which create reached directly before it went through the host seam and the seam now calls for it
 // (the seam's lane methods are tested in hooks/dctr-host.test.mjs). dctr-lane.mjs exports nothing and runs on import, so it is
 // never imported here; hooks/dctr-lane.integration.test.mjs spawns it. No process is spawned and herdr is never
@@ -218,13 +218,9 @@ test('the ENVS rows\' HC_TERMINAL_ID, TERM_PROGRAM and HERDR_ENV, read as data w
     [['', 'herdr', '1'], [null, 'herdr', '1'], [null, 'tmux', '1'], ['t17', 'ghostty', '1'], ['t17', 'herdr', '1'], [null, null, null]])
 })
 
-test('hostFor as create calls it, on the ENVS rows: the herdr TUI host for every row but the herdr-core terminal with leaked HERDR_*, which gets herdr-core; laneSpace w1 for the rows carrying HERDR_WORKSPACE_ID w1 in the TUI, null for the TUI rows without it, whose noSpace is create\'s refusal', () => {
-  const got = rows(ENVS).map(([name, [env]]) => { const h = hostFor(env); return [name, h.name, h.name === 'herdr' ? h.laneSpace() : 'not asked'] })
-  assert.deepStrictEqual(got, [
-    ['a herdr TUI pane', 'herdr', 'w1'], ['a herdr TUI pane with no pane id', 'herdr', 'w1'], ['HERDR_ENV=1 under another TERM_PROGRAM', 'herdr', null],
-    ['a herdr-core terminal with leaked HERDR_*', 'herdr-core', 'not asked'], ['herdr nested inside herdr-core', 'herdr', null], ['no host', 'herdr', null],
-  ])
-  assert.equal(hostFor({}).noSpace, 'no HERDR_WORKSPACE_ID, so there is no herdr workspace to make the pane in')
+test('hostFor as create calls it, on the ENVS rows hooks/dctr-host.test.mjs does not hold: the herdr TUI host for a TUI pane with HC_TERMINAL_ID empty, for HERDR_ENV=1 under another TERM_PROGRAM and for herdr nested inside herdr-core', () => {
+  const got = rows(ENVS).filter(([name]) => ['a herdr TUI pane', 'HERDR_ENV=1 under another TERM_PROGRAM', 'herdr nested inside herdr-core'].includes(name)).map(([name, [env]]) => [name, hostFor(env).name])
+  assert.deepStrictEqual(got, [['a herdr TUI pane', 'herdr'], ['HERDR_ENV=1 under another TERM_PROGRAM', 'herdr'], ['herdr nested inside herdr-core', 'herdr']])
 })
 
 test('tabCreateArgs(w1, `${PREFIX} · a`, the worktree), as create calls it under HOME /home/t, is tab create in workspace w1 labelled dctr · a, unfocused, with HISTFILE /home/t/.dctr_history and the worktree as cwd', () => {

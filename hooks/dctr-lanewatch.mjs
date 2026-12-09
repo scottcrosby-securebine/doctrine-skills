@@ -329,7 +329,8 @@ function start(run) {
   const script = path.join(run, 'lanewatch.sh'), token = crypto.randomUUID()
   fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} node ${shq(SELF)}\n`)
   let tab = null
-  const undo = (m) => { if (tab) { try { host.closeLaneTab(tab) } catch { /* gone already */ } } fail(m) }
+  // herdr-lint: closeTab answers a gone tab itself; a failed close is left as it is, and nothing is removed on it.
+  const undo = (m) => { if (tab) { try { host.closeTab(tab) } catch { /* a failed close leaves the tab */ } } fail(m) }
   let made
   // A failed create is a refusal: no tab is known yet, so it closes nothing; one that answered with no lane id may have
   // made a tab, which its throw names.

@@ -12,7 +12,7 @@
 // launcher, every row run once per host. Across the table, a row's assertions read some of: the model the fake keeps,
 // its call log, the launcher's status and output, result and count files, markers, the state directory and what a
 // pane printed; and every row asserts each host called only its own CLIs.
-// Part A2, the lane methods laneTab, runLine, laneReading, waitLaneReady and closeLaneTab, one table over both hosts: a title starting
+// Part A2, the lane methods laneTab, runLine, laneReading, waitLaneReady and closeTab, one table over both hosts: a title starting
 // `lane <host>:` names the case, the call the fake logs or the model it keeps, and the answer asserted.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
@@ -749,11 +749,11 @@ for (const [h, host] of Object.entries(HOSTS)) {
       } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was }
     })
   }
-  test(`lane ${h}: closeLaneTab of the lane tab is closed, again gone, and the tab is out of the model`, () => {
+  test(`lane ${h}: closeTab of the lane tab is closed, again gone, and the tab is out of the model`, () => {
     fresh()
     made = host.laneTab('S1', 'l', '/w', 'x')
-    assert.equal(threwOr(() => host.closeLaneTab(made.tabId)), 'closed')
-    assert.equal(threwOr(() => host.closeLaneTab(made.tabId)), 'gone')
+    assert.equal(threwOr(() => host.closeTab(made.tabId)), 'closed')
+    assert.equal(threwOr(() => host.closeTab(made.tabId)), 'gone')
     assert.ok(!allTabs(model()).some((x) => x.id === made.tabId))
   })
 }

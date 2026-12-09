@@ -34,7 +34,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { termHost, herdrPane, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
-import { herdr, hostExec, isPaneNotFound, isTabNotFound, waitReady, restoreFile, restored, sleepMs } from './dctr-state.mjs'
+import { herdr, hostExec, isPaneNotFound, isTabNotFound, restoreFile, restored, sleepMs } from './dctr-state.mjs'
 import { READY_STATUSES } from './dctr-pauses.mjs'
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either
@@ -144,7 +144,22 @@ const TYPE_BYTES = 1000
 /** An error thrown before anything could reach the terminal. Any other throw from a write leaves that unknown. */
 const nothingTyped = (msg) => Object.assign(new Error(msg), { nothingTyped: true })
 /** laneTab's throw for a create that answered with no lane id: `tabId` is the tab it may still have made, for the caller to close. */
-const noLaneId = (what, tabId) => Object.assign(new Error(`${what} answered with no ${what === 'tab.new' ? 'terminal' : 'root pane'}`), { noId: true, tabId: tabId || null })
+const noLaneId = (tabId) => Object.assign(new Error('the tab create answered with no lane id'), { noId: true, tabId: tabId || null })
+/** Polls `host.laneReading(id)` every `times.poll` ms until it reads ready (L7), calling `fail`, which must not return,
+ *  past `times.ready` ms or once the pane is gone. `fresh`: no session and status unknown, as a new pane reads before
+ *  anything runs in it; else a status in READY_STATUSES; `resume`: also the restore file naming the session the
+ *  reading reports. A reading that fails or comes back empty is not ready. dctr-state.mjs's waitReady keeps the same
+ *  rules for the orchestrator's start. */
+function waitLaneReady(host, id, { fresh, resume, times, fail }) {
+  for (let waited = 0; ; waited += times.poll) {
+    let r = host.laneReading(id)
+    if (r && !r.exists) fail(`the pane ${id} is gone`)
+    if (resume && r && !restored(id, r.session)) r = null
+    if (r?.exists && (fresh ? !r.session && r.status === 'unknown' : READY_STATUSES.includes(r.status))) return
+    if (waited >= times.ready) fail(`the pane ${id} did not read ready ${fresh ? 'for the launch line' : resume ? 'after /clear, its restore file naming the session herdr reports there,' : 'after the launch line'} within ${times.ready}ms`)
+    sleepMs(times.poll)
+  }
+}
 
 export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } = {}) => ({
   name: 'herdr',
@@ -154,7 +169,7 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
   laneTab(space, label, cwd) {
     const tab = this.herdr(tabCreateArgs(space, label, cwd))
     const tabId = tab?.result?.tab?.tab_id ?? null, id = tab?.result?.root_pane?.pane_id ?? null
-    if (!id) throw noLaneId('tab create', tabId)
+    if (!id) throw noLaneId(tabId)
     return { id, tabId }
   },
   runLine(id, line) { this.herdr(['pane', 'run', id, line]) },
@@ -169,9 +184,7 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
     const session = p.agent_session?.value
     return { exists: true, status: p.agent_status, session: session === '' || session == null ? null : session }
   },
-  /** dctr-state.mjs's waitReady, unchanged: its rules are the ones hcHost.waitLaneReady keeps. */
-  waitLaneReady: (id, opts) => waitReady(id, opts),
-  closeLaneTab(tabId) { return this.closeTab(tabId) },
+  waitLaneReady(id, opts) { return waitLaneReady(this, id, opts) },
   notify(title) { this.herdr(['notification', 'show', title, '--sound', 'request']) },
   /** The space a lane's tab goes in, or null; `noSpace` says why there is none. */
   laneSpace: () => space || null,
@@ -242,7 +255,7 @@ export const hcHost = (env = process.env) => ({
   laneTab(space, label, cwd, launch) {
     const args = ['do', 'tab.new', '--space', space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, launch)), '--focus', 'false']
     const r = this.herdrApp(args)
-    if (typeof r?.terminal !== 'string' || !r.terminal) throw noLaneId('tab.new', typeof r?.tab === 'string' ? r.tab : null)
+    if (typeof r?.terminal !== 'string' || !r.terminal) throw noLaneId(typeof r?.tab === 'string' ? r.tab : null)
     return { id: r.terminal, tabId: typeof r.tab === 'string' && r.tab ? r.tab : null }
   },
   /** Measured: hc send types the text and presses Enter, waiting up to 60 s for a draft, and refuses on `blocked`. */
@@ -261,21 +274,7 @@ export const hcHost = (env = process.env) => ({
     if (t.status !== null) try { session = JSON.parse(fs.readFileSync(restoreFile(id), 'utf8'))?.session_id ?? null } catch { /* none */ }
     return { exists: true, status, session: typeof session === 'string' && session !== '' ? session : null }
   },
-  /** waitReady's rules (dctr-state.mjs), read from laneReading: polls every `times.poll` ms until ready, calling `fail`,
-   *  which must not return, past `times.ready` ms or once the terminal is gone. `fresh`: no session and status unknown;
-   *  else a status in READY_STATUSES; `resume`: also the restore file naming the session the reading reports. A reading
-   *  that fails or comes back empty is not ready. */
-  waitLaneReady(id, { fresh, resume, times, fail }) {
-    for (let waited = 0; ; waited += times.poll) {
-      let r = this.laneReading(id)
-      if (r && !r.exists) fail(`the pane ${id} is gone`)
-      if (resume && r && !restored(id, r.session)) r = null
-      if (r?.exists && (fresh ? !r.session && r.status === 'unknown' : READY_STATUSES.includes(r.status))) return
-      if (waited >= times.ready) fail(`the pane ${id} did not read ready ${fresh ? 'for the launch line' : resume ? 'after /clear, its restore file naming the session herdr reports there,' : 'after the launch line'} within ${times.ready}ms`)
-      sleepMs(times.poll)
-    }
-  },
-  closeLaneTab(tabId) { return this.closeTab(tabId) },
+  waitLaneReady(id, opts) { return waitLaneReady(this, id, opts) },
   notify() {},   // no notification command is measured in herdr-core, so none is shown
   /** The space a lane's tab goes in: this terminal's, from herdr-app ls, or null, with no call when HC_TERMINAL_ID is unset. */
   laneSpace() { return (env.HC_TERMINAL_ID && this.self()?.space) || null },
@@ -411,9 +410,8 @@ function appSplit(pane, direction, cwd, command) {
 export const hostFor = (env = process.env, opts = {}) => (termHost(env) === 'herdr-core' ? hcHost(env) : herdrHost(env, opts))
 
 /** Who makes a lane (S2): `{ id, space }`, the id a lane.log create line names as the caller's pane and the space its
- *  lane tabs go in, or `{ refusal }`. Contained, it refuses with no host call. */
+ *  lane tabs go in, or `{ refusal }`. Its caller refuses a contained session before it runs. */
 export function laneCaller(env = process.env, host = hostFor(env)) {
-  if (env.DCTR_VIEW_REQUEST_DIR) return { refusal: 'contained (DCTR_VIEW_REQUEST_DIR set): no host call is made' }
   if (host.name === 'herdr') {
     const id = herdrPane(env), space = env.HERDR_WORKSPACE_ID
     return id && space ? { id, space } : { refusal: 'no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID' }

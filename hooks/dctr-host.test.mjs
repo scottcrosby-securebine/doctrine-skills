@@ -5,7 +5,7 @@
 // and herdr-core's waitLaneReady) of each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet`
 // and `hc` on herdr-core) replaced by a stub that records each argv and answers a built reply or throws a built error,
 // and laneCaller on built environments and stub hosts. No test here spawns a child or puts a fake on PATH; the TUI's
-// waitLaneReady, which calls herdr itself, is tested against the fake in the integration file. dropHandoff's files, and
+// waitLaneReady, the same loop over its own laneReading, is driven against the fake in the integration file. dropHandoff's files, and
 // the restore files herdr-core's laneReading reads (TMPDIR pointed under it for those tests), go under a temp dir this
 // file makes and removes. What reaches a process, the fake host and
 // the hooks, is hooks/dctr-host.integration.test.mjs. Every module-scope table, emptied, trips a test. Titles name the
@@ -342,11 +342,6 @@ test('hcHost waitLaneReady: hc get not_found fails at once with the pane t7 is g
   for (const opts of [{ fresh: true }, {}, { resume: true }]) assert.deepStrictEqual(waitOn(opts, HC_GONE()), ['the pane t7 is gone', 1])
 }))
 
-test('herdrHost waitLaneReady is a method; dctr-state\'s waitReady, which it calls, is the one exported', () => {
-  assert.equal(typeof herdrHost(HOST_ENV.herdr).waitLaneReady, 'function')
-  assert.equal(typeof state.waitReady, 'function')
-})
-
 test('clause 3: the built errors are what the readers take them for: HERDR_GONE and HC_GONE not-found, HERDR_DOWN and HC_DOWN not', async () => {
   const { isPaneNotFound } = await import('./dctr-state.mjs')
   assert.deepStrictEqual([isPaneNotFound(HERDR_GONE()), isPaneNotFound(HERDR_DOWN()), isHcNotFound(HC_GONE()), isHcNotFound(HC_DOWN())], [true, false, true, false])
@@ -388,12 +383,4 @@ test('laneCaller in herdr-core: { id: HC_TERMINAL_ID, space: self()\'s space }; 
   assert.equal(h.calls, 1)
   h = selfStub(null)
   assert.deepStrictEqual(laneCaller(HOST_ENV.hc, h), { refusal: 'herdr-app ls could not place this terminal (HC_TERMINAL_ID t1) in a pane' })
-})
-
-test('laneCaller contained (DCTR_VIEW_REQUEST_DIR set), in either host: a refusal, and self() is never called', () => {
-  const h = selfStub({ pane: 'P1', tab: 'T1', space: 'S9' })
-  const r = laneCaller({ ...HOST_ENV.hc, DCTR_VIEW_REQUEST_DIR: '/vr' }, h)
-  assert.match(r.refusal ?? '', /contained/)
-  assert.equal(h.calls, 0)
-  assert.match(laneCaller({ ...HOST_ENV.herdr, DCTR_VIEW_REQUEST_DIR: '/vr' }).refusal ?? '', /contained/)
 })
