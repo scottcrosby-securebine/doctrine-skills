@@ -72,10 +72,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { herdr } from './dctr-state.mjs'
 import { restoreFile, modeFile, stateDir, takeRunLock, releaseRunLock, ownsRunLock, runLockHolder, runLockDead, holderAlive, ownPidNs, sameHolder, sleepMs } from './dctr-state.mjs'
-import {
-  laneOf, laneRoles, parseLimits, parseWakeLines, runRoot, followKickoff, repoOf, standingPauses, ownPauses, pausingStates, resolveTier, pauseCode,
-  lastOnOffEntry, sessionWarned, endsReady, READY_STATUSES, transcriptEntries, entryText, firstUsage, HANDOFF_COST_TOKENS, tabCreateArgs, shq, PREFIX, laneLogPathRefusal, launchFlags, launchCommand, herdrPane,
-} from './dctr-lib.mjs'
+import { laneOf, laneRoles, parseLimits, parseWakeLines, runRoot, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
+import { followKickoff } from './dctr-kickoff.mjs'
+import { repoOf, standingPauses, ownPauses, pausingStates, pauseCode, lastOnOffEntry, sessionWarned, endsReady, READY_STATUSES } from './dctr-pauses.mjs'
+import { resolveTier, firstUsage, HANDOFF_COST_TOKENS } from './dctr-usage.mjs'
+import { transcriptEntries, entryText } from './dctr-typerstep.mjs'
+import { tabCreateArgs, shq, PREFIX, herdrPane } from './dctr-naming.mjs'
 import { bridgeFile } from './dctr-bridge.mjs'
 
 /** WS-1: the poll interval, the ready limit and the bridge expiry. */
