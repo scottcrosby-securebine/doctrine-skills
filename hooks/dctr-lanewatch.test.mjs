@@ -13,7 +13,7 @@
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
 // inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, the direct tests of createWatcher's returned methods and of clearDeadLock, watch called as start calls it, and the herdr-core tests (a watcher handed a herdr-core host whose hc get is replaced in process, and each host's notify), each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, the direct tests of createWatcher's returned methods and of clearDeadLock, watch called as start calls it, and the herdr-core tests (a watcher handed a herdr-core host whose hc get is replaced in process, its lane's session named by a restore file or by the session file the cycle hook writes (E20-R51), and each host's notify), each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left,
 // and each of those first calls need(), which throws a plain Error, never an assertion, when that earlier test did not
@@ -34,7 +34,7 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-lanewatc
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const T = path.join(tmp, 'T'); fs.mkdirSync(T)
 process.env.TMPDIR = T
-// Nothing here names a mode file, but the config dir must never be the real one.
+// The herdr-core tests write session files under the config dir, which must never be the real one.
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'config')
 for (const k of Object.keys(process.env)) if (/^(DCTR_|HERDR_)/.test(k)) delete process.env[k]
 const write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t) }
@@ -77,7 +77,7 @@ const lanewatch = await import('./dctr-lanewatch.mjs')
 const { createWatcher, POLL_MS, READY_LIMIT_MS, BRIDGE_EXPIRY_MS } = lanewatch
 const { restoreFile, stateDir, takeRunLock, ownsRunLock, releaseRunLock } = await import('./dctr-state.mjs')
 const { bridgeFile } = await import('./dctr-bridge.mjs')
-const { hcHost, herdrHost } = await import('./dctr-host.mjs')
+const { hcHost, herdrHost, sessionFileOf } = await import('./dctr-host.mjs')
 const { pausedLine, pauseReason, pauseCode, standingPauses, pausingStates } = await import('./dctr-pauses.mjs')
 const { parseWakeLines, parseLimits } = await import('./dctr-run.mjs')
 const { parseRecord } = await import('./dctr-record.mjs')
@@ -928,6 +928,19 @@ test('herdr-core watcher, lane a on terminal t5 reading idle, its restore file n
   polls(fx, coreWatcher(fx, h))
   assert.deepEqual(events(fx), ['held a m1.md'], show(fx))
   assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('herdr-core watcher, lane a on terminal t6 reading idle, never cleared: no restore file, its session file naming S-a as the cycle hook writes it (E20-R51): one poll raises no event, no exit, and reads t6 through hc get once', () => {
+  const fx = fixture({ a: { pane: 't6' } }), h = coreHost('idle')
+  write(sessionFileOf('t6'), 'S-a\n')
+  polls(fx, coreWatcher(fx, h))
+  assert.deepEqual(events(fx), [], show(fx))
+  assert.deepEqual(h.asked, ['t6'])
+  assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('herdr-core watcher fixture, without the watcher: t6 has no restore file and its session file, under this file\'s CLAUDE_CONFIG_DIR, names S-a', () => {
+  assert.ok(!fs.existsSync(restoreFile('t6')))
+  assert.ok(sessionFileOf('t6').startsWith(process.env.CLAUDE_CONFIG_DIR + path.sep))
+  assert.equal(fs.readFileSync(sessionFileOf('t6'), 'utf8'), 'S-a\n')
 })
 test('herdr-core watcher, an account limit line for a and an unwoken line naming the orchestrator: the limit event and the notified line are written to events.log as in the herdr TUI, with their WAITING ON YOU lines, and no notification is shown: no herdr call at all', () => {
   const fx = fixture({ a: { pane: 't5' } }), h = coreHost('idle')

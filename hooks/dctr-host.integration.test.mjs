@@ -45,6 +45,8 @@ if (tmpRoot.includes(':')) throw new Error(`the temp directory ${JSON.stringify(
 if (/cat_x/.test(tmpRoot) || /cat_x/.test(HERE)) throw new Error(`the temp directory ${JSON.stringify(tmpRoot)} or the checkout ${JSON.stringify(HERE)} holds cat_x, which clause 1o2 would find in an argument on correct code`)
 const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dctr-host-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+// The session files herdr-core's laneReading reads in this process sit under the config dir, which must never be the real one here.
+process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'cfg')
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 for (const name of ['herdr', 'herdr-app', 'hc']) {
   fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec node ${shq(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
@@ -111,7 +113,7 @@ const v = (fn) => { try { return fn() } catch (e) { return { threw: e.message } 
 /** The fake called directly, no seam: clause 3's witness. */
 const direct = (name, args, fail = {}) => spawnSync(path.join(bin, name), args, { encoding: 'utf8', env: { ...process.env, DCTR_FAKE_FAIL: JSON.stringify(fail) }, ...LIMIT })
 
-const { herdrHost, hcHost, gateAnswer, hcArgv } = await import('./dctr-host.mjs')
+const { herdrHost, hcHost, gateAnswer, hcArgv, sessionFileOf } = await import('./dctr-host.mjs')
 const { restoreFile } = await import('./dctr-state.mjs')
 const HOST_ENV = {
   herdr: { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' },
@@ -721,6 +723,19 @@ for (const [h, host] of Object.entries(HOSTS)) {
       fresh({ hcGet: { status: null } })
       made = host.laneTab('S1', 'l', '/w', 'x')
       assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'unknown', session: null })
+    })
+    test('lane hc: a lane terminal whose hc get reads idle, with no restore file, reads session null with no session file and S-live once its session file names S-live, as the cycle hook writes it for a session never cleared (E20-R51)', () => {
+      fresh({ hcGet: { status: { app: 'claude-code', state: 'idle' } } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      const was = process.env.TMPDIR
+      process.env.TMPDIR = fs.mkdtempSync(path.join(tmp, 'sf-'))
+      try {
+        assert.ok(!fs.existsSync(restoreFile(made.id)))
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: null })
+        fs.mkdirSync(path.dirname(sessionFileOf(made.id)), { recursive: true })
+        fs.writeFileSync(sessionFileOf(made.id), 'S-live\n')
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: 'S-live' })
+      } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; fs.rmSync(sessionFileOf(made.id), { force: true }) }
     })
   }
   test(`lane ${h}: waitLaneReady of an id the host does not have (P404, t404) calls fail with the pane <id> is gone after one read, in each of fresh, after the launch line and for RESUME_LINE`, () => {

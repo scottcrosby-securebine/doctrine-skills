@@ -34,8 +34,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { termHost, herdrPane, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
-import { herdr, hostExec, isPaneNotFound, isTabNotFound, restoreFile, restored, sleepMs } from './dctr-state.mjs'
+import { herdr, hostExec, isPaneNotFound, isTabNotFound, restoreFile, restored, sleepMs, modeFile } from './dctr-state.mjs'
 import { READY_STATUSES } from './dctr-pauses.mjs'
+
+/** The session file of a session pane (E20-R51): beside its mode file, the one line the cycle hook writes there from a
+ *  Claude Code main session's hook payload, its session id, which herdr-core's laneReading reads since hc get names none. */
+export const sessionFileOf = (pane) => modeFile(pane).replace(/\.mode$/, '.session')
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either
  *  stream, or null. Parsed, never grepped, for the reason herdrErrorCode in dctr-state.mjs gives. */
@@ -145,6 +149,16 @@ const TYPE_BYTES = 1000
 const nothingTyped = (msg) => Object.assign(new Error(msg), { nothingTyped: true })
 /** laneTab's throw for a create that answered with no lane id: `tabId` is the tab it may still have made, for the caller to close. */
 const noLaneId = (tabId) => Object.assign(new Error('the tab create answered with no lane id'), { noId: true, tabId: tabId || null })
+/** The session a herdr-core terminal runs, or null: of the session file the cycle hook writes on each of a Claude Code main
+ *  session's hook events (E20-R51) and the restore file the restore hook writes for the session a /clear started (E20-R48),
+ *  the one modified last that names a session, the session file on a tie. The restore file is kept because after a /clear
+ *  it names the new session before any hook event of that session rewrites the session file, which a wake's wait for the
+ *  resume line reads; a session file alone names a session never cleared, such as an orchestrator's. */
+function terminalSession(id) {
+  const read = (file, parse) => { try { const s = parse(fs.readFileSync(file, 'utf8')); return typeof s === 'string' && s ? { s, at: fs.statSync(file).mtimeMs } : null } catch { return null } }
+  const own = read(sessionFileOf(id), (t) => t.trim()), rf = read(restoreFile(id), (t) => JSON.parse(t)?.session_id)
+  return (rf && (!own || rf.at > own.at) ? rf : own)?.s ?? null
+}
 /** Polls `host.laneReading(id)` every `times.poll` ms until it reads ready (L7), calling `fail`, which must not return,
  *  past `times.ready` ms or once the pane is gone. `fresh`: no session and status unknown, as a new pane reads before
  *  anything runs in it; else a status in READY_STATUSES; `resume`: also the restore file naming the session the
@@ -262,17 +276,14 @@ export const hcHost = (env = process.env) => ({
   runLine(id, line) { this.hc(['send', id, line]) },
   /** `{ exists: true, status, session }` from hc get, `{ exists: false }` on not_found, or null: a failed call, or a reply
    *  with no state or a status that is neither null nor one naming its state, which `note` hears of as ('failed', error)
-   *  or ('empty'). hc get carries no session id, so `session` is the one this terminal's restore file names (E20-R48),
-   *  written by the restore hook for the session a /clear started; null when the file is absent, unreadable or names
-   *  none, and null while hc reports no agent (status null), as herdr reports no agent session for a plain shell. */
+   *  or ('empty'). hc get carries no session id, so `session` is terminalSession's, null while hc reports no agent
+   *  (status null), as herdr reports no agent session for a plain shell. */
   laneReading(id, timeout, note = () => {}) {
     let t
     try { t = this.hcGet(id) } catch (e) { if (isHcNotFound(e)) return { exists: false }; note('failed', e); return null }
     const status = t?.state !== 'live' && t?.state !== 'finished' ? null : t.status === null ? 'unknown' : typeof t.status?.state === 'string' ? t.status.state : null
     if (status === null) { note('empty'); return null }
-    let session = null
-    if (t.status !== null) try { session = JSON.parse(fs.readFileSync(restoreFile(id), 'utf8'))?.session_id ?? null } catch { /* none */ }
-    return { exists: true, status, session: typeof session === 'string' && session !== '' ? session : null }
+    return { exists: true, status, session: t.status === null ? null : terminalSession(id) }
   },
   waitLaneReady(id, opts) { return waitLaneReady(this, id, opts) },
   notify() {},   // no notification command is measured in herdr-core, so none is shown

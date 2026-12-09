@@ -4,10 +4,10 @@
 // dropHandoff, gateAnswer over host objects whose lookups are stubbed, the lane methods (laneTab, runLine, laneReading,
 // and herdr-core's waitLaneReady) of each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet`
 // and `hc` on herdr-core) replaced by a stub that records each argv and answers a built reply or throws a built error,
-// and laneCaller on built environments and stub hosts. No test here spawns a child or puts a fake on PATH; the TUI's
+// laneCaller on built environments and stub hosts, and sessionFileOf's path. No test here spawns a child or puts a fake on PATH; the TUI's
 // waitLaneReady, the same loop over its own laneReading, is driven against the fake in the integration file. dropHandoff's files, and
-// the restore files herdr-core's laneReading reads (TMPDIR pointed under it for those tests), go under a temp dir this
-// file makes and removes. What reaches a process, the fake host and
+// the restore files herdr-core's laneReading reads (TMPDIR pointed under it for those tests), and the session files it
+// reads (CLAUDE_CONFIG_DIR under it for the whole file), go under a temp dir this file makes and removes. What reaches a process, the fake host and
 // the hooks, is hooks/dctr-host.integration.test.mjs. Every module-scope table, emptied, trips a test. Titles name the
 // case each test's fixture belongs to and that fixture's answer (the outcome asserted).
 import { test, after } from 'node:test'
@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller,
+  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller, sessionFileOf,
 } from './dctr-host.mjs'
 import { tabCreateArgs } from './dctr-naming.mjs'
 import * as state from './dctr-state.mjs'
@@ -136,6 +136,8 @@ test('clause 1p: handoffPath gives agents a1 and a2 under one marker two files, 
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-host-test-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+// The session files herdr-core's laneReading reads sit under the config dir, which must never be the real one here.
+process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'config')
 
 test('dropHandoff: agent a1\'s hand-off file and its .partial are removed, agent a2\'s under the same marker stays, and no agent id removes nothing', () => {
   const marker = path.join(tmp, 'dctr-explore-1.json')
@@ -298,6 +300,43 @@ test('hcHost laneReading: hc get <id>; a Claude Code status reads its state and 
   assert.deepStrictEqual(host.laneReading('t7'), { exists: false })
   assert.deepStrictEqual(seen, Array(9).fill(['t7']))
 }))
+
+/** Writes `id`'s session file, as the cycle hook does (E20-R51), or `value` as given when it is not a session id; `at` sets its mtime in ms. */
+const sessionFile = (id, value, at) => {
+  const f = sessionFileOf(id)
+  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, value)
+  if (at !== undefined) fs.utimesSync(f, at / 1000, at / 1000)
+}
+const stamp = (f, at) => fs.utimesSync(f, at / 1000, at / 1000)
+
+test('hcHost laneReading, the session file (E20-R51): a live claude-code terminal t8 reading idle with a session file naming S-f and no restore file reads session S-f; with neither file it reads session null; status null reads session null though the session file names S-f; a session file holding an empty line reads null', () => inTmp(() => {
+  const idle = { state: 'live', status: { app: 'claude-code', state: 'idle' } }
+  const { host } = wired(hcHost(HOST_ENV.hc), 'hcGet', idle, idle, { state: 'live', status: null }, idle)
+  assert.deepStrictEqual(host.laneReading('t8'), { exists: true, status: 'idle', session: null })
+  sessionFile('t8', 'S-f\n')
+  assert.deepStrictEqual(host.laneReading('t8'), { exists: true, status: 'idle', session: 'S-f' })
+  assert.deepStrictEqual(host.laneReading('t8'), { exists: true, status: 'unknown', session: null })
+  sessionFile('t8', '\n')
+  assert.deepStrictEqual(host.laneReading('t8'), { exists: true, status: 'idle', session: null })
+}))
+
+test('hcHost laneReading, both files: the newer one names the session: a restore file naming S-new written after the session file naming S-old (a /clear, before the new session\'s first hook event) reads S-new; a session file naming S-next written after it reads S-next; the same mtime reads the session file', () => inTmp(() => {
+  const idle = { state: 'live', status: { app: 'claude-code', state: 'idle' } }
+  const { host } = wired(hcHost(HOST_ENV.hc), 'hcGet', idle, idle, idle)
+  const t0 = Date.parse('2026-12-10T00:00:00Z')
+  sessionFile('t9', 'S-old\n', t0)
+  restore('t9', { session_id: 'S-new', transcript_path: null }); stamp(state.restoreFile('t9'), t0 + 1000)
+  assert.deepStrictEqual(host.laneReading('t9'), { exists: true, status: 'idle', session: 'S-new' })
+  sessionFile('t9', 'S-next\n', t0 + 2000)
+  assert.deepStrictEqual(host.laneReading('t9'), { exists: true, status: 'idle', session: 'S-next' })
+  stamp(state.restoreFile('t9'), t0 + 2000)
+  assert.deepStrictEqual(host.laneReading('t9'), { exists: true, status: 'idle', session: 'S-next' })
+}))
+
+test('sessionFileOf, without laneReading: t8\'s session file under CLAUDE_CONFIG_DIR is its mode file\'s path with .mode replaced by .session, and the files the two tests above write sit there', () => {
+  assert.equal(sessionFileOf('t8'), path.join(process.env.CLAUDE_CONFIG_DIR, 'doctrine', 'modes', 'pane-t8.session'))
+  assert.equal(sessionFileOf('w1:p3'), state.modeFile('w1:p3').replace(/\.mode$/, '.session'))
+})
 
 // ---------------------------------------------------------------- herdr-core's waitLaneReady, waitReady's rules over laneReading
 

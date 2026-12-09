@@ -34,8 +34,8 @@
 // makes appends one relay line to its own record. Contained (DCTR_VIEW_REQUEST_DIR set) it writes its files and
 // makes no pane call. Every pane call goes through the host seam in dctr-host.mjs (hostFor): a reading is laneReading's
 // and a typed line runLine's, so a lane on a herdr TUI pane or on a herdr-core terminal is reached the same way. In
-// herdr-core a reading's session is the one the terminal's restore file names while hc reports an agent there, since
-// hc get names no session.
+// herdr-core a reading's session is the one the terminal's session file or restore file names while hc reports an agent
+// there (terminalSession in dctr-host.mjs), since hc get names no session.
 //
 // wake-all <run> (E15 Recovery) runs from any shell: it sets DCTR_RUN to <run>, takes TMPDIR from <run>/tmpdir, which
 // the lane watcher's start writes, and tags every call `sender:watcher`; contained, or with no <run>/tmpdir, it refuses

@@ -45,7 +45,8 @@
 //   limit <role> <kind> <L> ...  each new limits.log line: an account line names its reset time and the wake-all
 //                                command, a model line `/model`, an other line its error
 // Every pane read goes through the host seam in dctr-host.mjs (hostFor): laneReading, a herdr TUI pane's `pane get` or a
-// herdr-core terminal's `hc get`, whose session is the one the terminal's restore file names while hc reports an agent.
+// herdr-core terminal's `hc get`, whose session is the one the terminal's session file or restore file names while hc
+// reports an agent (terminalSession in dctr-host.mjs).
 // A pane read that fails or comes back empty is unknown: no exit event, and the watcher types nothing ever. In the herdr
 // TUI it shows a `herdr notification show` notification for the first account line of an episode, and none for later ones until events.log holds a woken line
 // written after that notification, and one for each unwoken, unfinished or skip line naming the orchestrator; each

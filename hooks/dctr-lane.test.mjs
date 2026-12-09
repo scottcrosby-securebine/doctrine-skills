@@ -1,7 +1,8 @@
 // node:test suite over the decisions hooks/dctr-lane.mjs imports, each called in process with the arguments its call
 // sites in dctr-lane.mjs pass: runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags and launchCommand
 // from dctr-run.mjs; kickoffHandoff and handoffHeader from dctr-kickoff.mjs; RESUME_LINE from dctr-pauses.mjs;
-// AGENT_NAME_RE, PREFIX, shq and herdrPane from dctr-naming.mjs; modeFile from dctr-state.mjs; hostFor from
+// AGENT_NAME_RE, PREFIX, shq and sessionPane from dctr-naming.mjs, with herdrPane, which create called before E20-R50
+// and sessionPane now calls; modeFile from dctr-state.mjs; hostFor from
 // dctr-host.mjs, on the environments the host's own tests do not hold; parseDoc from dctr-project.mjs; and tabCreateArgs, termHost
 // and isTabNotFound, which create reached directly before it went through the host seam and the seam now calls for it
 // (the seam's lane methods are tested in hooks/dctr-host.test.mjs). dctr-lane.mjs exports nothing and runs on import, so it is
@@ -17,7 +18,7 @@ import path from 'node:path'
 import { runRole, runRoot, laneOf, LANE_LINE, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
 import { kickoffHandoff, handoffHeader } from './dctr-kickoff.mjs'
 import { RESUME_LINE } from './dctr-pauses.mjs'
-import { AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane, termHost } from './dctr-naming.mjs'
+import { AGENT_NAME_RE, PREFIX, tabCreateArgs, shq, herdrPane, sessionPane, termHost } from './dctr-naming.mjs'
 import { isTabNotFound, modeFile } from './dctr-state.mjs'
 import { parseDoc } from './dctr-project.mjs'
 import { hostFor } from './dctr-host.mjs'
@@ -240,12 +241,12 @@ test('modeFile(w1:p3) under CLAUDE_CONFIG_DIR /cfg is /cfg/doctrine/modes/pane-w
 })
 
 const BYPASS = (file) => ` $([ "$(cat '${file}' 2>/dev/null)" = bypassPermissions ] && echo --permission-mode bypassPermissions)`
-// create's flags expression, launchFlags(herdrPane(env) ? modeFile(herdrPane(env)) : null), under CLAUDE_CONFIG_DIR /cfg.
-const flagsFor = (env) => withEnv({ CLAUDE_CONFIG_DIR: '/cfg' }, () => launchFlags(herdrPane(env) ? modeFile(herdrPane(env)) : null))
-test('launchFlags as create calls it: the bypassPermissions test on /cfg/doctrine/modes/pane-w1_p3.mode in herdr TUI pane w1:p3, and the empty string with no pane id, in herdr-core with leaked HERDR_PANE_ID and with no host', () => {
+// create's flags expression, launchFlags(sessionPane(env) ? modeFile(sessionPane(env)) : null), under CLAUDE_CONFIG_DIR /cfg.
+const flagsFor = (env) => withEnv({ CLAUDE_CONFIG_DIR: '/cfg' }, () => launchFlags(sessionPane(env) ? modeFile(sessionPane(env)) : null))
+test('launchFlags as create calls it: the bypassPermissions test on /cfg/doctrine/modes/pane-w1_p3.mode in herdr TUI pane w1:p3, and on /cfg/doctrine/modes/pane-t17.mode in herdr-core terminal t17 with leaked HERDR_PANE_ID w1:p3; the empty string with no pane id and with no host', () => {
   assert.equal(flagsFor(ENVS['a herdr TUI pane'][0]), BYPASS('/cfg/doctrine/modes/pane-w1_p3.mode'))
   assert.equal(flagsFor(ENVS['a herdr TUI pane with no pane id'][0]), '')
-  assert.equal(flagsFor(ENVS['a herdr-core terminal with leaked HERDR_*'][0]), '')
+  assert.equal(flagsFor(ENVS['a herdr-core terminal with leaked HERDR_*'][0]), BYPASS('/cfg/doctrine/modes/pane-t17.mode'))
   assert.equal(flagsFor(ENVS['no host'][0]), '')
 })
 
