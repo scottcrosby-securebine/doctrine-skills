@@ -31,12 +31,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { followKickoff } from './dctr-kickoff.mjs'
 import {
-  followKickoff, lastOnOffEntry, repoOf, stopFileRepo, autoCycleActive, pausingStates, endsReady, nonEmpty, backgroundLive, inFlightIds, treeExcludes,
+  lastOnOffEntry, repoOf, stopFileRepo, autoCycleActive, pausingStates, endsReady, nonEmpty, backgroundLive, inFlightIds, treeExcludes,
   cycleDecision, cycleProgress, notifyDecision, sessionWarned, pausedAfterWarned, autocycleToken, claimKey, pauseReason, R17_WHY, LAUNCH_MESSAGE,
-  runRole, runRoot, limitLine,
-  hostOf, codexAncestor, codexBackground, codexUnderClaude, UNDER_CLAUDE_WHY, herdrPane,
-} from './dctr-lib.mjs'
+} from './dctr-pauses.mjs'
+import { runRole, runRoot, limitLine } from './dctr-run.mjs'
+import { hostOf, codexAncestor, codexBackground, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
+import { herdrPane } from './dctr-naming.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import {
   hookLog, standDown, stateDir, writeMarker, herdr, claimFile, stopFactsFile, stopHeldFile, paneClaimHeld,
@@ -47,7 +49,7 @@ const EVENTS = ['Stop', 'Notification', 'StopFailure', 'UserPromptSubmit']
 
 /** The hook, over one event's payload: `input` is its text or a function that reads it, called inside the guarded
  *  path so a read that fails stands down with exit 0 (RB8-2). Every path ends in process.exit. Run as a script it
- *  reads stdin; the cycle selftest's event enumeration (clause 1x) calls it in-process with process.exit and stdout
+ *  reads stdin; the cycle tests' event enumeration (1x, hooks/dctr-cycle.test.mjs and hooks/dctr-cycle.integration.test.mjs) calls it in-process with process.exit and stdout
  *  stubbed. */
 export function runHook(input) {
 let sessionId = null, event = 'Stop'
