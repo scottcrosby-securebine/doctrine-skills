@@ -1040,7 +1040,7 @@ const closeCoreTabs = (c) => { for (const t of c.tabs().filter((x) => x.id !== '
 for (const [n, mode, what] of [[3000, 'after', 'fails as a transport error after making the terminal'], [3100, 'empty', 'answers {}']]) {
   const f = fixture(), c = coreFake(f, n)
   const r = await coreCreate(f, c, { restore: false, env: { DCTR_FAKE_FAIL: JSON.stringify({ 'herdr-app do tab.new': mode }) } })
-  const calls = c.log(), script = path.join(f.run, 'launch', 'a.sh'), tabs = c.tabs().map((t) => t.id)
+  const calls = c.log(), script = path.join(f.run, 'launch', 'a.sh')
   closeCoreTabs(c)
   await test(`under herdr-core, when tab.new ${what}, create exits 1 removing nothing: no close sent, the worktree, branch a and the launch file still there and named as left in place beside "the lane may be running", nothing typed, and lane.log as it was (r5-F1)`, () => {
     const why = () => detail(() => `exit ${r.code} ${said(r)} ${JSON.stringify(calls)}`)
@@ -1060,7 +1060,10 @@ for (const [n, mode, what] of [[3000, 'after', 'fails as a transport error after
     let reply = null; try { reply = JSON.parse(res.stdout) } catch { /* no reply */ }
     assert.ok(res.status !== 0 || !reply?.terminal, res.stdout + res.stderr)
     assert.deepStrictEqual(d.tabs().length, mode === 'after' ? 2 : 1)
-    if (mode === 'after') assert.equal(tabs.length, 2, JSON.stringify(tabs))
+    if (mode === 'after') {
+      const made = d.tabs().at(-1).panes[0]?.terminal
+      assert.equal(d.model().terminals?.[made], 'live', JSON.stringify(d.model()))
+    }
     closeCoreTabs(d)
   })
 }
