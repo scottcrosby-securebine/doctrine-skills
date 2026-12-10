@@ -1,6 +1,8 @@
 // node:test suite driving hooks/dctr-restore.mjs as hooks.json registers it: one process per run, its payload on stdin.
-// It is the port of the deleted hooks/dctr-restore.selftest.mjs's clauses that run the hook (2a to 2h, 1a to 1l) and
-// its fixture proofs (3a, 3b, 3c, 3e). The old file's runs happen as it ran them: once, in its order, over one sandbox
+// A title starting with an old clause id, or a range of them, ports those clauses of the deleted
+// hooks/dctr-restore.selftest.mjs, its clauses that run the hook (2a to 2h, 1a to 1l) or its fixture proofs (3a, 3b,
+// 3c, 3e); a title starting "codex" and a clause id ports that restore case of hooks/dctr-codex.hooks.selftest.mjs,
+// named below; a title with no clause id ports no clause. The old file's runs happen as it ran them: once, in its order, over one sandbox
 // built at load (a temp dir set as every child's TMPDIR, holding the old file's fixture projects and a tripwire `herdr`
 // first on PATH that touches a file if it is ever run). seq() makes those runs the first time any test calls it and
 // records what each old clause observed at the point the old file observed it (the restore files after 2f's no-pane
@@ -172,6 +174,7 @@ function seq() {
     o.w7p4 = fs.existsSync(sb.restored('w7_p4'))
     o.rCore = sb.run(clear(openIn.proj, { session_id: 'sess-core' }), CORE)
     o.w2Zp1 = fs.existsSync(sb.restored('w2Z_p1'))
+    o.rfCore = readJson(sb.restored('t17'))
     o.filesAfterCore = sb.restoredFiles()
     o.started = readJson(sb.startFile(openIn.recordAbs))
     o.openLines = lineCount(openIn.recordAbs)
@@ -218,11 +221,12 @@ test('2f: after 2a to 2e, the Open in-repo record cleared again with no pane inj
   assert.equal(o.w7p4, false)
 })
 
-test('2h: after 2f, in herdr-core with the leaked HERDR_* variables (pane id w2Z:p1) the Open in-repo record injects the facts and no restore file is written for the leaked pane id: the only restore file is 2f\'s pane-w7_p3.restored', () => {
+test('2h: after 2f, in herdr-core terminal t17 with the leaked HERDR_* variables (pane id w2Z:p1), session sess-core and transcript /t.jsonl, the Open in-repo record injects the facts and writes pane-t17.restored holding exactly that session id and transcript path, and none for the leaked pane id: the restore files are pane-t17.restored and 2f\'s pane-w7_p3.restored (E20-R48)', () => {
   const o = seq()
   assertFacts(o.rCore, openIn, 'Open', 'herdr-core')
   assert.equal(o.w2Zp1, false)
-  assert.deepEqual(o.filesAfterCore, ['pane-w7_p3.restored'])
+  assert.deepEqual(o.rfCore, { session_id: 'sess-core', transcript_path: '/t.jsonl' })
+  assert.deepEqual(o.filesAfterCore, ['pane-t17.restored', 'pane-w7_p3.restored'])
 })
 
 test('2g: after 2a to 2h, the Open in-repo record\'s session start is its line count, 6, and the Exited record, stood down in 2f\'s pane w7:p4, has none (RB3-2)', () => {

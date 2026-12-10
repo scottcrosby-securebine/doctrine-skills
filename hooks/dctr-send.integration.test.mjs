@@ -10,16 +10,24 @@
 // empty reading, no create line, an unreadable record, containment, an unhanded wake, a pane never ready) sits beside
 // its known-good twin, and a sender that types nothing fails the twins that assert typing. A send or wake runs with TMPDIR set to its
 // fixture's own directory, so the claims and restore files live there; wake-all starts with no TMPDIR (clean) or another
-// directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The tests whose titles start "clause 3" prove, without running the sender,
+// directory, and a run that gets past its start takes its fixture's from <run>/tmpdir. The herdr-core tests run the
+// sender against hooks/dctr-host.fake.mjs as herdr-app and hc, in a herdr-core terminal unless the title says the shell
+// has no HC_TERMINAL_ID, with the herdr shim still on PATH so that any herdr call it made would be logged; the comment
+// above them says what the fake plays. The tests whose titles start "clause 3" prove, without running the sender,
 // that the fixtures carry what the clause 2 tests rest on, with the shim, git and the git shims where a proof needs
-// them. This file ports hooks/dctr-send.selftest.mjs: each title starts with the id of the clause it ports, and its
-// assertions hold every conjunct of that clause in that clause's order, some made stricter (2i, for one, asserts the
-// unknown kind's exit code is 1) and 2x4 with one added (its first run not killed); the in-process clauses 2s and 3i are in
-// hooks/dctr-send.test.mjs. Four tests are new and port no clause: 2a3 (a role name holding / or .), 2f2 (a reading
-// whose session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title names the case its fixture belongs to and the answer the test asserts for it,
+// them. This file ports hooks/dctr-send.selftest.mjs (deleted in 941cebb): a title starting "clause <id>:" whose id that
+// file carried ports that clause, and its assertions hold every conjunct of that clause in that clause's order, some
+// made stricter (2i, for one, asserts the unknown kind's exit code is 1) and 2x4 with one added (its first run not
+// killed); the in-process clauses 2s and 3i are in hooks/dctr-send.test.mjs. A title starting "clause <id>:" whose id
+// that file did not carry is a new test and ports no clause: 2a3 (a role name holding / or .), 2f2 (a reading whose
+// session is empty), 2k2 (a meta user entry after the handoff) and 2x6b (retries spaced by the interval alone). A title
+// with no clause id ports no clause: one starting "herdr-core" is a new test of the sender on a herdr-core run, and one
+// starting "without the sender" proves, without running the sender, that the fixtures of the herdr-core tests above it
+// carry what those tests rest on. A title names the case its fixture belongs to and the answer the test asserts for it,
 // nothing beyond those inputs. A sender or wake-all this file spawns is killed with SIGKILL past
 // 30 s or 60 s and then resolves with code null and killed true: a test asserting an exit code of 0 or 1 then fails,
-// and an assertion that a refused run's code is only non-zero (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b) accepts it,
+// and an assertion that a run's code is only non-zero (2n, 2x11, 2x12, 2x14, 2x16, 2x17, 2x17b and the r3-P1 tests
+// of a run with no <run>/host and one whose <run>/host names tmux) accepts it,
 // so whether such a test fails on that run's kill rests on its other assertions; a
 // failed spawn rejects. Every other child this file spawns itself has a timeout. Through sp a timeout or failed spawn
 // throws; gitOf, which the clause 3l proofs run, returns spawnSync's result instead, so a gitOf call that times out
@@ -46,6 +54,7 @@ import { transcriptEntries } from './dctr-typerstep.mjs'
 import { mapPool } from './dctr-pool.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import { autoCycleDir, stateDir, restoreFile, paneClaimHeld, handoffLanded } from './dctr-state.mjs'
+import { sessionFileOf } from './dctr-host.mjs'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-send-int-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }))
@@ -284,6 +293,82 @@ test('clause 2a2: every call of that send carries DCTR_CALLER sender:orchestrato
   assert.ok(shimLog(idle).length > 0)
   const callers = shimLog(idle).map((e) => e.caller)
   assert.deepEqual(callers, callers.map(() => 'sender:orchestrator'))
+})
+
+// herdr-core (E20-D9b): the lane's create line names terminal t5, and herdr-app and hc are hooks/dctr-host.fake.mjs, in a
+// bin of their own, whose hc get answers t5 with the Claude Code status the case sets (its `hcGet` key) and whose hc send
+// is logged and changes nothing. The sender runs in terminal t1 (HC_TERMINAL_ID t1, TERM_PROGRAM ghostty), with
+// CLAUDE_CONFIG_DIR under the fixture. The session a reading reports is the one t5's restore file names, which the case
+// writes under the fixture's TMPDIR, or, for the never-cleared orchestrator below, t5's session file (E20-R51).
+const coreBin = path.join(tmp, 'corebin')
+for (const name of ['herdr-app', 'hc']) write(path.join(coreBin, name), `#!/bin/sh\nexec '${process.execPath}' '${path.join(import.meta.dirname, 'dctr-host.fake.mjs')}' "$0" "$@"\n`), fs.chmodSync(path.join(coreBin, name), 0o755)
+function coreFixture({ state = 'idle', session = 'S', laneRecord } = {}) {
+  const fx = fixture({ laneRecord, laneLog: (lane, launch) => `2026-11-08T09:00:00Z orchestrator create a t5 ${lane} ${launch}\n` })
+  const st = path.join(fx.dir, 'core.json'), calls = path.join(fx.dir, 'core.calls')
+  write(st, JSON.stringify({ n: 100, exec: false, focus: { tab: 'T1', pane: 'P1' }, hcGet: { status: state === null ? null : { app: 'claude-code', state } },
+    spaces: [{ id: 'S1', name: 'proj', tabs: [{ id: 'T1', name: '1', panes: [{ pane: 'P1', terminal: 't1' }, { pane: 'P5', terminal: 't5' }] }] }], terminals: { t1: 'live', t5: 'live' } }))
+  write(calls, '')
+  if (session) at(fx, () => write(restoreFile('t5'), JSON.stringify({ session_id: session, transcript_path: null })))
+  fx.coreEnv = { HC_TERMINAL_ID: 't1', TERM_PROGRAM: 'ghostty', CLAUDE_CONFIG_DIR: path.join(fx.dir, 'config'), DCTR_FAKE_STATE: st, DCTR_FAKE_CALLS: calls, DCTR_FAKE_OWNER: String(process.pid), PATH: `${coreBin}:${fx.bin}:${process.env.PATH}` }
+  fx.coreLog = () => fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  return fx
+}
+const coreSent = (fx) => fx.coreLog().filter((c) => c.bin === 'hc' && c.args[0] === 'send').map((c) => c.args.slice(1).join('|'))
+const CORE_SEND = [
+  ['an idle terminal whose restore file names S', {}, ['t5|' + NUDGE]],
+  ['a terminal reading done', { state: 'done' }, ['t5|' + NUDGE]],
+  ['a terminal reading working', { state: 'working' }, []],
+  ['a terminal with no restore file, so no session', { session: null }, []],
+  ['a terminal hc reports no agent on (status null), its restore file naming S', { state: null }, []],
+  ['an idle terminal whose session S a warned line names', { laneRecord: '- State: Open\n- auto-cycle: warned S 20%\n' }, []],
+]
+test('herdr-core send, sender in terminal t1 and the lane on t5: exit 0, the message held, no herdr call, every hc get of t5, and the nudge typed by hc send t5 for an idle or done terminal whose restore file names S and no warned line names it; nothing typed for one reading working, one with no restore file, one hc reports no agent on, or one whose session a warned line names (E20-D9b)', async () => {
+  for (const [label, opts, want] of rows(CORE_SEND)) {
+    const fx = coreFixture(opts)
+    const r = await sender(fx, ['send', 'a', 'hello lane'], { env: fx.coreEnv })
+    assert.equal(r.code, 0, `${label}: ${show(fx, r)}`)
+    assert.equal(held(fx).length, 1, label)
+    assert.deepEqual(coreSent(fx), want, `${label}: ${JSON.stringify(fx.coreLog())}`)
+    assert.equal(shimLog(fx).length, 0, label)
+    assert.ok(fx.coreLog().some((c) => c.bin === 'hc' && c.args[0] === 'get' && c.args[1] === 't5'), label)
+    assert.deepEqual(pendingOf(fx), want.length ? [] : [path.basename(held(fx)[0])], label)
+  }
+})
+test('herdr-core wake of an idle terminal on t5 whose session S no warned line names: exit 0, the nudge alone typed by hc send t5, no herdr call', async () => {
+  const fx = coreFixture()
+  const r = await sender(fx, ['wake', 'a'], { env: fx.coreEnv })
+  assert.equal(r.code, 0, show(fx, r))
+  assert.match(r.out, /woke t5: nudged/)
+  assert.deepEqual(coreSent(fx), ['t5|' + NUDGE])
+  assert.equal(shimLog(fx).length, 0)
+})
+// r8-F1: clause 2q on herdr-core. A bin first on PATH whose hc takes 6 s over every get, then runs the fake.
+const slowCoreBin = path.join(tmp, 'slowcorebin')
+write(path.join(slowCoreBin, 'hc'), `#!/bin/sh\n[ "$1" = get ] && sleep 6\nexec '${path.join(coreBin, 'hc')}' "$@"\n`), fs.chmodSync(path.join(slowCoreBin, 'hc'), 0o755)
+const slowCore = coreFixture({ state: 'working' })
+slowCore.slowEnv = { ...slowCore.coreEnv, PATH: `${slowCoreBin}:${slowCore.coreEnv.PATH}` }
+test('herdr-core wake of a terminal on t5 reading working, whose hc takes 6 s over every get: exit 0 no sooner than 9.5 s and by 10.8 s, typing nothing, its reads bounded by the time left (r8-F1, clause 2q in herdr-core)', async () => {
+  const r = await sender(slowCore, ['wake', 'a'], { env: slowCore.slowEnv })
+  assert.equal(r.code, 0, show(slowCore, r))
+  assert.ok(r.took >= 9500, `${r.took} ms`)
+  assert.ok(r.took <= 10800, `${r.took} ms`)
+  assert.deepEqual(coreSent(slowCore), [])
+})
+test('without the sender, the slow hc on the r8-F1 fixture\'s PATH takes at least 6 s over hc get t5 and answers it as the fake does, reading working', () => {
+  const t0 = Date.now()
+  const out = execFileSync('hc', ['get', 't5'], { encoding: 'utf8', env: { ...process.env, ...slowCore.slowEnv }, timeout: 20000 })
+  assert.ok(Date.now() - t0 >= 6000, `${Date.now() - t0} ms`)
+  assert.equal(JSON.parse(out).status?.state, 'working', out)
+})
+test('without the sender, the herdr-core fixture answers hc get t5 with the status its case sets and logs the call, and t5\'s restore file under the fixture\'s TMPDIR names S, or is absent for the no-session case', () => {
+  for (const [label, opts] of rows(CORE_SEND)) {
+    const fx = coreFixture(opts)
+    const got = JSON.parse(spawnSync(path.join(coreBin, 'hc'), ['get', 't5'], { encoding: 'utf8', env: { ...process.env, ...fx.coreEnv }, ...LIMIT }).stdout)
+    assert.deepEqual(got.status, opts.state === null ? null : { app: 'claude-code', state: opts.state ?? 'idle' }, label)
+    assert.deepEqual(fx.coreLog(), [{ bin: 'hc', args: ['get', 't5'] }], label)
+    const rf = at(fx, () => { try { return JSON.parse(fs.readFileSync(restoreFile('t5'), 'utf8')).session_id } catch { return null } })
+    assert.equal(rf, opts.session === null ? null : 'S', label)
+  }
 })
 
 test('clause 2b: a warned line naming the pane\'s session, written while the first pane read answers: exit 0, the message held, nothing typed (D6)', async () => {
@@ -969,6 +1054,127 @@ test('clause 2x: wake-all restarts and then wakes the orchestrator (done), a and
   assert.equal(rSel.code, 0, wshow(sel, rSel))
   for (const r of ['orchestrator', 'a', 'e']) assert.deepEqual(textsTo(sel, r), restarted(sel, r, NUDGE), r)
   assert.deepEqual(rSel.words, ['orchestrator woken', 'a woken', 'e woken'])
+})
+
+// herdr-core wake-all of an orchestrator never cleared (E20-R51), beside clause 2x: coreFixture's fake plays t5, the
+// orchestrator's terminal, whose session file names S-orch and which has no restore file. The test writes that session
+// file where the real cycle hook would on the orchestrator's events, and plays the restart the fake cannot: while
+// wake-all runs it rewrites the fake's hc get status, done until /exit is sent, then null (no agent, the session gone),
+// then idle once the --resume line is sent; the session file is left naming S-orch, as a resumed session keeps its id.
+// neverCleared builds that run with the session file under `cfg` (the fixture's CLAUDE_CONFIG_DIR by default), and
+// writes <run>/configdir naming `configdir` and <run>/host naming `host` where each is given, as the lane watcher's start does.
+function neverCleared({ cfg, configdir, host } = {}) {
+  const fx = coreFixture({ state: 'done', session: null })
+  const launch = `cd ${fx.own} && env DCTR_ROLE=orchestrator claude`
+  write(path.join(fx.run, 'lane.log'), `2026-11-08T09:00:00Z orchestrator create orchestrator t5 ${fx.own} ${launch}\n`)
+  write(path.join(fx.run, 'tmpdir'), fx.T)
+  if (configdir) write(path.join(fx.run, 'configdir'), configdir)
+  if (host) write(path.join(fx.run, 'host'), host)
+  write(path.join(fx.run, 'limits.log'), `${L(0)} orchestrator account 2026-11-09T12:00:00Z\n`)
+  write(path.join(fx.run, 'events.log'), '')
+  const was = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfg ?? fx.coreEnv.CLAUDE_CONFIG_DIR
+  try { fx.sessionFile = sessionFileOf('t5') } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was }
+  write(fx.sessionFile, 'S-orch\n')
+  fx.launch = launch
+  return fx
+}
+const coreOrch = neverCleared()
+/** Sets the fake's hc get status to the Claude Code state `st`, or null for no agent, renamed into place. */
+const setCoreStatus = (fx, st) => {
+  const p = fx.coreEnv.DCTR_FAKE_STATE, j = JSON.parse(fs.readFileSync(p, 'utf8'))
+  j.hcGet = { status: st === null ? null : { app: 'claude-code', state: st } }
+  fs.writeFileSync(`${p}.t`, JSON.stringify(j)); fs.renameSync(`${p}.t`, p)
+}
+/** wake-all on a neverCleared run with `env`, playing the restart, and its result with `show`, the facts a failure prints. */
+async function wakeNeverCleared(fx, env) {
+  let now = 'done'
+  const play = setInterval(() => {
+    let sent = []
+    try { sent = coreSent(fx) } catch { return }   // a line the fake is still appending
+    const want = sent.some((l) => l.includes(' --resume ')) ? 'idle' : sent.includes('t5|/exit') ? null : 'done'
+    if (want !== now) { now = want; setCoreStatus(fx, want) }
+  }, 20)
+  let r
+  try { r = await wakeAll(fx, { env }) } finally { clearInterval(play) }
+  r.show = JSON.stringify({ code: r.code, out: r.out, err: r.err, events: evWords(fx), sent: coreSent(fx) })
+  return r
+}
+/** The answer the never-cleared tests assert: restarted, nudged, woken, exit 0, no herdr call. */
+function assertRestarted(fx, r) {
+  assert.deepEqual(coreSent(fx), ['t5|/exit', `t5|${fx.launch} --resume S-orch`, `t5|${NUDGE}`], r.show)
+  assert.deepEqual(r.words, ['orchestrator woken'], r.show)
+  assert.deepEqual(evWords(fx), [`intent orchestrator ${L(0)}`, `woken orchestrator ${L(0)}`], r.show)
+  assert.equal(r.code, 0, r.show)
+  assert.equal(shimLog(fx).length, 0, r.show)
+}
+test('herdr-core wake-all of a never-cleared orchestrator on t5, its session file naming S-orch and no restore file: it restarts it (/exit, then its launch line with --resume S-orch) and then nudges it, all by hc send t5; it prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (E20-R51)', async () => {
+  assertRestarted(coreOrch, await wakeNeverCleared(coreOrch, coreOrch.coreEnv))
+})
+// r2-F1: the orchestrator's session file sits under the config dir its launch line pinned, /cfgA here, which
+// <run>/configdir names; wake-all runs from a shell whose CLAUDE_CONFIG_DIR is another directory.
+const cfgA = neverCleared({ cfg: path.join(tmp, 'cfgA'), configdir: path.join(tmp, 'cfgA') })
+test('herdr-core wake-all of that never-cleared orchestrator whose session file sits under the config dir <run>/configdir names, run with another CLAUDE_CONFIG_DIR: it restarts and nudges it by hc send t5, prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (r2-F1)', async () => {
+  assertRestarted(cfgA, await wakeNeverCleared(cfgA, cfgA.coreEnv))
+})
+// A run started before start wrote <run>/configdir: the shell's CLAUDE_CONFIG_DIR, where the session file sits, is kept.
+const noCfgFile = neverCleared({ cfg: path.join(tmp, 'cfgB') })
+test('herdr-core wake-all of that never-cleared orchestrator with no <run>/configdir, run with the CLAUDE_CONFIG_DIR its session file sits under: it does not refuse, restarts and nudges it by hc send t5, prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (r2-F1)', async () => {
+  assertRestarted(noCfgFile, await wakeNeverCleared(noCfgFile, { ...noCfgFile.coreEnv, CLAUDE_CONFIG_DIR: path.join(tmp, 'cfgB') }))
+})
+test('without the sender, the r2-F1 fixtures: the first\'s session file names S-orch under the dir its <run>/configdir names, which is not the CLAUDE_CONFIG_DIR its wake-all runs with; the second has no <run>/configdir and its session file names S-orch under cfgB', () => {
+  assert.equal(fs.readFileSync(path.join(cfgA.run, 'configdir'), 'utf8'), path.join(tmp, 'cfgA'))
+  assert.ok(cfgA.sessionFile.startsWith(path.join(tmp, 'cfgA') + path.sep))
+  assert.notEqual(cfgA.coreEnv.CLAUDE_CONFIG_DIR, path.join(tmp, 'cfgA'))
+  assert.ok(!cfgA.sessionFile.startsWith(cfgA.coreEnv.CLAUDE_CONFIG_DIR + path.sep))
+  assert.equal(fs.readFileSync(cfgA.sessionFile, 'utf8'), 'S-orch\n')
+  assert.equal(fs.existsSync(path.join(noCfgFile.run, 'configdir')), false)
+  assert.ok(noCfgFile.sessionFile.startsWith(path.join(tmp, 'cfgB') + path.sep))
+  assert.equal(fs.readFileSync(noCfgFile.sessionFile, 'utf8'), 'S-orch\n')
+})
+// r3-P1: wake-all run from a shell outside herdr-core (no HC_TERMINAL_ID) on a herdr-core run. <run>/host, which the
+// lane watcher's start writes, names the run's host; a run with no <run>/host takes the host from the shell, as before.
+/** A fixture's herdr-core environment with HC_TERMINAL_ID taken out: a plain shell, or a herdr TUI pane's, beside its fake. */
+const plainShell = (fx) => Object.fromEntries(Object.entries(fx.coreEnv).filter(([k]) => k !== 'HC_TERMINAL_ID'))
+const hostCore = neverCleared({ host: 'herdr-core' })
+test('herdr-core wake-all of that never-cleared orchestrator whose <run>/host names herdr-core, run from a shell with no HC_TERMINAL_ID: it restarts and nudges it by hc send t5, prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (r3-P1)', async () => {
+  assertRestarted(hostCore, await wakeNeverCleared(hostCore, plainShell(hostCore)))
+})
+const hostNone = neverCleared()
+test('herdr-core wake-all of that never-cleared orchestrator with no <run>/host, run from a shell with no HC_TERMINAL_ID: it takes the shell\'s host, the herdr TUI, asks herdr pane get t5, types nothing by hc, and does not report it woken (r3-P1)', async () => {
+  const r = await wakeNeverCleared(hostNone, plainShell(hostNone))
+  assert.ok(shimLog(hostNone).some((e) => e.argv[0] === 'pane' && e.argv[1] === 'get' && e.argv[2] === 't5'), r.show)
+  assert.deepEqual(coreSent(hostNone), [], r.show)
+  assert.ok(!r.words.includes('orchestrator woken'), r.show)
+  assert.notEqual(r.code, 0, r.show)
+})
+const hostOdd = neverCleared({ host: 'tmux' })
+test('herdr-core wake-all of that never-cleared orchestrator whose <run>/host names tmux, run from a shell with no HC_TERMINAL_ID: non-zero naming that file, no pane call and no events.log line (r3-P1)', async () => {
+  const r = await wakeNeverCleared(hostOdd, plainShell(hostOdd))
+  assert.notEqual(r.code, 0, r.show)
+  assert.match(r.err, /host names "tmux", neither herdr nor herdr-core/, r.show)
+  assert.deepEqual(hostOdd.coreLog(), [], r.show)
+  assert.equal(shimLog(hostOdd).length, 0, r.show)
+  assert.deepEqual(evWords(hostOdd), [], r.show)
+})
+test('without the sender, the r3-P1 fixtures: the first\'s <run>/host reads herdr-core, the second has no <run>/host, the third\'s reads tmux, the shell they run from has no HC_TERMINAL_ID and the fixture\'s CLAUDE_CONFIG_DIR, and each session file names S-orch under it', () => {
+  assert.equal(fs.readFileSync(path.join(hostCore.run, 'host'), 'utf8'), 'herdr-core')
+  assert.equal(fs.existsSync(path.join(hostNone.run, 'host')), false)
+  assert.equal(fs.readFileSync(path.join(hostOdd.run, 'host'), 'utf8'), 'tmux')
+  for (const fx of [hostCore, hostNone]) {
+    assert.equal('HC_TERMINAL_ID' in plainShell(fx), false)
+    assert.ok(fx.sessionFile.startsWith(plainShell(fx).CLAUDE_CONFIG_DIR + path.sep))
+    assert.equal(fs.readFileSync(fx.sessionFile, 'utf8'), 'S-orch\n')
+  }
+})
+test('without the sender, the never-cleared orchestrator fixture: t5 has no restore file under the run\'s TMPDIR, its session file under the fixture\'s CLAUDE_CONFIG_DIR names S-orch, and the fake answers hc get t5 with done before the test plays it', () => {
+  const fx = coreFixture({ state: 'done', session: null })
+  assert.equal(at(coreOrch, () => fs.existsSync(restoreFile('t5'))), false)
+  assert.ok(coreOrch.sessionFile.startsWith(coreOrch.coreEnv.CLAUDE_CONFIG_DIR + path.sep))
+  assert.equal(fs.readFileSync(coreOrch.sessionFile, 'utf8'), 'S-orch\n')
+  assert.equal(fs.readFileSync(path.join(coreOrch.run, 'tmpdir'), 'utf8'), coreOrch.T)
+  const got = JSON.parse(spawnSync(path.join(coreBin, 'hc'), ['get', 't5'], { encoding: 'utf8', env: { ...process.env, ...fx.coreEnv }, ...LIMIT }).stdout)
+  assert.deepEqual(got.status, { app: 'claude-code', state: 'done' })
 })
 
 test('clause 2x2: every call that wake-all makes carries sender:watcher, though it inherited DCTR_CALLER=orchestrator (E15-D232, D161)', () => {

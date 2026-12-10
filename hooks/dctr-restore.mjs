@@ -10,8 +10,9 @@
 // case prints nothing to stdout, so the session starts exactly as it would without the plugin.
 //
 // When it injected it records the session start, `<autocycle dir>/start-<hash of record path>` holding the record's
-// line count, which the auto-cycle pause model anchors on (RB3-2). When it injected in a herdr TUI pane (herdrPane: never
-// in herdr-core, whose HERDR_PANE_ID names another session's pane), it also writes the restore file `<autocycle dir>/pane-<token>.restored`
+// line count, which the auto-cycle pause model anchors on (RB3-2). When it injected in a herdr TUI pane or a herdr-core
+// terminal (sessionPane: the terminal's HC_TERMINAL_ID in herdr-core, never the leaked HERDR_PANE_ID that names another
+// session's pane), it also writes the restore file `<autocycle dir>/pane-<token>.restored`
 // carrying the new session id and transcript path, which the auto-cycle typer waits for before it types the resume
 // line (B5, E8-D15). It always exits 0 and calls no herdr and nothing on the network. Every reason it stood down is printed
 // to stderr and logged, so a skip and a silent success are never the same signal. The decisions are pure,
@@ -20,7 +21,7 @@
 import fs from 'node:fs'
 import { restoreSkip, followKickoff, restoreContext } from './dctr-kickoff.mjs'
 import { hostOf, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
-import { herdrPane } from './dctr-naming.mjs'
+import { sessionPane } from './dctr-naming.mjs'
 import { hookLog, standDown, restoreFile, writeMarker, writeSessionStart } from './dctr-state.mjs'
 
 let sessionId = null
@@ -50,9 +51,9 @@ try {
   // The session start the pause model anchors on (RB3-2), written whenever this hook injects, pane or no pane: a
   // /clear and a typed resume in a contained session also starts a session that must not inherit old pauses.
   try { writeSessionStart(recordPath) } catch (e) { hookLog(sessionId, `SessionStart session start not recorded (${e.code || e.message})`) }
-  if (herdrPane(process.env)) {
+  if (sessionPane(process.env)) {
     try {
-      writeMarker(restoreFile(herdrPane(process.env)), { session_id: sessionId, transcript_path: payload.transcript_path || null })
+      writeMarker(restoreFile(sessionPane(process.env)), { session_id: sessionId, transcript_path: payload.transcript_path || null })
     } catch (e) { hookLog(sessionId, `SessionStart restore file not written (${e.code || e.message})`) }
   }
   hookLog(sessionId, `SessionStart restore injected — ${header.phase || 'unnamed phase'} ${state}, record ${recordPath}`)

@@ -11,6 +11,7 @@ import {
   metadataTokenArgs, paneToken, splitTarget, splitPaneArgs, errorLabel, CODEX_ROLE, codexTerminal, codexJobMatch,
   GATE_ROLE, sweepAction, movedGateName, movedGateVerdict, SELF_PANE, gateRunCommand, exitLine,
 } from './dctr-naming.mjs'
+import * as naming from './dctr-naming.mjs'
 
 const HIST = ['--env', `HISTFILE=${os.homedir()}/.dctr_history`]
 const side = (paneId) => ({ paneId, tabId: null })
@@ -152,6 +153,17 @@ test('herdrPane gives w1:p8 in a herdr TUI with that pane id and a workspace id 
   assert.equal(herdrPane({ HERDR_PANE_ID: 'w1:p8' }), null)
   assert.equal(herdrPane({ TERM_PROGRAM: 'ghostty' }), null)
   assert.equal(herdrPane({}), null)
+})
+
+test('sessionPane gives w1:p8 in a herdr TUI pane w1:p8, also with HC_TERMINAL_ID t1 nested; t1 in herdr-core with HC_TERMINAL_ID t1, also with a leaked HERDR_ENV=1 and pane id w1:p8; and null with only a pane id, with TERM_PROGRAM=herdr and HERDR_ENV=1 and no pane id, and for an empty environment', () => {
+  const sessionPane = (env) => naming.sessionPane?.(env)
+  assert.equal(sessionPane(FULL_TUI), 'w1:p8')
+  assert.equal(sessionPane({ ...FULL_TUI, HC_TERMINAL_ID: 't1' }), 'w1:p8')
+  assert.equal(sessionPane({ HC_TERMINAL_ID: 't1' }), 't1')
+  assert.equal(sessionPane({ HC_TERMINAL_ID: 't1', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p8' }), 't1')
+  assert.equal(sessionPane({ HERDR_PANE_ID: 'w1:p8' }), null)
+  assert.equal(sessionPane({ TERM_PROGRAM: 'herdr', HERDR_ENV: '1' }), null)
+  assert.equal(sessionPane({}), null)
 })
 
 const CORE_REASON = /^running in herdr-core \(HC_TERMINAL_ID set/

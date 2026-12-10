@@ -12,9 +12,10 @@
 // the hook clock's time, the role, the kind and its field; no reset.txt, and nothing holds on the reset time).
 //
 // The order of the first steps: it stands down on an unreadable payload, on a Codex session under Claude Code, on an
-// event that is not one of the four, and on a subagent's event; then, for a Claude Code session in a herdr TUI pane
-// (herdrPane: never in herdr-core) whose payload carries permission_mode, it writes that mode as the one line of the pane's mode file
-// (modeFile, in the user's config dir), whatever the role, the run or the record; then the StopFailure limits.log
+// event that is not one of the four, and on a subagent's event; then, for a Claude Code session in a herdr TUI pane or a herdr-core terminal
+// (sessionPane: the herdr TUI pane id, or the hc terminal id in herdr-core, E20-R50) whose payload carries permission_mode, it writes that mode as the one line of the pane's mode file
+// (modeFile, in the user's config dir), and, on every such event, the payload's session id as the one line of the pane's
+// session file beside it (sessionFileOf in dctr-host.mjs, E20-R51), whatever the role, the run or the record; then the StopFailure limits.log
 // line; then every other stand-down. Any process of the owner's can write the mode file, so the mode a launch file
 // reads from it is trusted, not verified. Every paused line goes through appendPaused, whose dedup is pauseStands.
 // Stop, StopFailure and UserPromptSubmit record the session's turn end (writeTurnEnd), which that dedup reads. Past
@@ -38,7 +39,8 @@ import {
 } from './dctr-pauses.mjs'
 import { runRole, runRoot, limitLine } from './dctr-run.mjs'
 import { hostOf, codexAncestor, codexBackground, codexUnderClaude, UNDER_CLAUDE_WHY } from './dctr-codexhost.mjs'
-import { herdrPane } from './dctr-naming.mjs'
+import { herdrPane, sessionPane } from './dctr-naming.mjs'
+import { sessionFileOf } from './dctr-host.mjs'
 import { parseRecord } from './dctr-record.mjs'
 import {
   hookLog, standDown, stateDir, writeMarker, herdr, claimFile, stopFactsFile, stopHeldFile, paneClaimHeld,
@@ -76,16 +78,26 @@ try {
   if (!EVENTS.includes(event)) stand_down(`not a Stop, Notification, StopFailure or UserPromptSubmit event (${event})`)
   if ('agent_id' in payload) stand_down('a subagent event')
   // The session's latest permission mode, which a launch file written in this pane reads when it runs (launchFlags),
-  // so a session it starts runs in this one's mode; whatever auto-cycle or the record says. Only on Claude Code: an
-  // orchestrated run is Claude Code only, and a Codex-only machine gains no .claude directory from this. Renamed into
-  // place, so a reader never sees a partial file and a symlink at the path is replaced, never followed.
-  if (host === 'claude' && herdrPane(process.env) && typeof payload.permission_mode === 'string') {
+  // so a session it starts runs in this one's mode; whatever auto-cycle or the record says. Beside it the session id,
+  // which herdr-core's laneReading reads since hc get names none (E20-R51), on every event so the first one records it.
+  // Only on Claude Code: an orchestrated run is Claude Code only, and a Codex-only machine gains no .claude directory
+  // from this. Renamed into place, so a reader never sees a partial file and a symlink at the path is replaced, never followed.
+  const pane = host === 'claude' && sessionPane(process.env)
+  if (pane && typeof payload.permission_mode === 'string') {
     try {
-      const file = modeFile(herdrPane(process.env)), tmp = `${file}.tmp.${process.pid}`
+      const file = modeFile(pane), tmp = `${file}.tmp.${process.pid}`
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(tmp, `${payload.permission_mode}\n`)
       fs.renameSync(tmp, file)
     } catch (e) { hookLog(payload.session_id || 'none', `mode file not written (${String(e.message).split('\n')[0]})`) }
+  }
+  if (pane && typeof payload.session_id === 'string' && payload.session_id) {
+    try {
+      const file = sessionFileOf(pane), tmp = `${file}.tmp.${process.pid}`
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(tmp, `${payload.session_id}\n`)
+      fs.renameSync(tmp, file)
+    } catch (e) { hookLog(payload.session_id, `session file not written (${String(e.message).split('\n')[0]})`) }
   }
   // E15 Recovery: a StopFailure in a session of the run appends its limits.log line first, before any paused line and
   // whatever auto-cycle says; outside a run nothing (E15-D114, D115). A failed append never stops the R9 below it.

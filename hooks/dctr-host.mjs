@@ -33,8 +33,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { termHost, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
-import { herdr, hostExec, isPaneNotFound, isTabNotFound } from './dctr-state.mjs'
+import { termHost, herdrPane, shq, splitPaneArgs, tabCreateArgs, paneToken } from './dctr-naming.mjs'
+import { herdr, hostExec, isPaneNotFound, isTabNotFound, restoreFile, restored, sleepMs, modeFile } from './dctr-state.mjs'
+import { READY_STATUSES } from './dctr-pauses.mjs'
+
+/** The session file of a session pane (E20-R51): beside its mode file, the one line the cycle hook writes there from a
+ *  Claude Code main session's hook payload, its session id, which herdr-core's laneReading reads since hc get names none. */
+export const sessionFileOf = (pane) => modeFile(pane).replace(/\.mode$/, '.session')
 
 /** herdr-app's error string, or hc's error kind, from a failed call, read from the top-level `error` of a JSON line on either
  *  stream, or null. Parsed, never grepped, for the reason herdrErrorCode in dctr-state.mjs gives. */
@@ -57,7 +62,7 @@ export const isHcNotFound = (e) => appError(e) === 'not_found'
 export const herdrApp = (args) => JSON.parse(hostExec('herdr-app', args))
 
 /** One terminal as `hc get` reports it. A reply that is not JSON throws. */
-const hcGet = (terminal) => JSON.parse(hostExec('hc', ['get', terminal]))
+const hcGet = (terminal, timeout) => JSON.parse(hostExec('hc', ['get', terminal], undefined, timeout))
 
 /** Whether a terminal's program still runs. Only finished and not_found say it does not; any other answer throws. */
 function terminalRuns(terminal) {
@@ -142,10 +147,62 @@ const ATTACH = path.join(import.meta.dirname, 'dctr-attach.py')
 const TYPE_BYTES = 1000
 /** An error thrown before anything could reach the terminal. Any other throw from a write leaves that unknown. */
 const nothingTyped = (msg) => Object.assign(new Error(msg), { nothingTyped: true })
+/** laneTab's throw for a create that answered with no lane id: `tabId` is the tab it may still have made, for the caller to close. */
+const noLaneId = (tabId) => Object.assign(new Error('the tab create answered with no lane id'), { noId: true, tabId: tabId || null })
+/** The session a herdr-core terminal runs, or null: of the session file the cycle hook writes on each of a Claude Code main
+ *  session's hook events (E20-R51) and the restore file the restore hook writes for the session a /clear started (E20-R48),
+ *  the one modified last that names a session, the session file on a tie. The restore file is kept because after a /clear
+ *  it names the new session before any hook event of that session rewrites the session file, which a wake's wait for the
+ *  resume line reads; a session file alone names a session never cleared, such as an orchestrator's. */
+function terminalSession(id) {
+  const read = (file, parse) => { try { const s = parse(fs.readFileSync(file, 'utf8')); return typeof s === 'string' && s ? { s, at: fs.statSync(file).mtimeMs } : null } catch { return null } }
+  const own = read(sessionFileOf(id), (t) => t.trim()), rf = read(restoreFile(id), (t) => JSON.parse(t)?.session_id)
+  return (rf && (!own || rf.at > own.at) ? rf : own)?.s ?? null
+}
+/** Polls `host.laneReading(id)` every `times.poll` ms until it reads ready (L7), calling `fail`, which must not return,
+ *  past `times.ready` ms or once the pane is gone. `fresh`: no session and status unknown, as a new pane reads before
+ *  anything runs in it; else a status in READY_STATUSES; `resume`: also the restore file naming the session the
+ *  reading reports. A reading that fails or comes back empty is not ready. dctr-state.mjs's waitReady keeps the same
+ *  rules for the orchestrator's start. */
+function waitLaneReady(host, id, { fresh, resume, times, fail }) {
+  for (let waited = 0; ; waited += times.poll) {
+    let r = host.laneReading(id)
+    if (r && !r.exists) fail(`the pane ${id} is gone`)
+    if (resume && r && !restored(id, r.session)) r = null
+    if (r?.exists && (fresh ? !r.session && r.status === 'unknown' : READY_STATUSES.includes(r.status))) return
+    if (waited >= times.ready) fail(`the pane ${id} did not read ready ${fresh ? 'for the launch line' : resume ? 'after /clear, its restore file naming the session herdr reports there,' : 'after the launch line'} within ${times.ready}ms`)
+    sleepMs(times.poll)
+  }
+}
 
 export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } = {}) => ({
   name: 'herdr',
   startsAtCreation: false,   // a TUI pane's line is typed in by run(), after its record is written
+  herdr,   // the transport the lane methods call, a property so a fast test can stub it
+  /** A lane's tab (S1): `{ id: its root pane, tabId }`. The launch is not run here: the caller types it with runLine. */
+  laneTab(space, label, cwd) {
+    const tab = this.herdr(tabCreateArgs(space, label, cwd))
+    const tabId = tab?.result?.tab?.tab_id ?? null, id = tab?.result?.root_pane?.pane_id ?? null
+    if (!id) throw noLaneId(tabId)
+    return { id, tabId }
+  },
+  runLine(id, line) { this.herdr(['pane', 'run', id, line]) },
+  /** `{ exists: true, status, session }`, `{ exists: false }` on pane_not_found, or null: a failed call or a reply with no
+   *  pane, which `note` hears of as ('failed', error) or ('empty'). `session` is agent_session's value as herdr gave it,
+   *  null when absent or empty: a value that is not a string is passed on, as waitReady reads it, and a caller that needs
+   *  an id tests that it is a string. */
+  laneReading(id, timeout, note = () => {}) {
+    let p
+    try { p = this.herdr(['pane', 'get', id], timeout)?.result?.pane ?? null } catch (e) { if (isPaneNotFound(e)) return { exists: false }; note('failed', e); return null }
+    if (!p) { note('empty'); return null }
+    const session = p.agent_session?.value
+    return { exists: true, status: p.agent_status, session: session === '' || session == null ? null : session }
+  },
+  waitLaneReady(id, opts) { return waitLaneReady(this, id, opts) },
+  notify(title) { this.herdr(['notification', 'show', title, '--sound', 'request']) },
+  /** The space a lane's tab goes in, or null; `noSpace` says why there is none. */
+  laneSpace: () => space || null,
+  noSpace: 'no HERDR_WORKSPACE_ID, so there is no herdr workspace to make the pane in',
   tag: {},   // what a marker records about its host: nothing, as every TUI marker always has
   self: () => ({ pane: env.HERDR_PANE_ID, tab: env.HERDR_TAB_ID, space }),
   noSelf: 'no HERDR_PANE_ID in the environment',
@@ -204,6 +261,35 @@ export const herdrHost = (env = process.env, { space = env.HERDR_WORKSPACE_ID } 
 export const hcHost = (env = process.env) => ({
   name: 'herdr-core',
   startsAtCreation: true,    // the command is the pane's program, running from the moment it is created
+  // The transports the lane methods call, properties so a fast test can stub them.
+  herdrApp,
+  hcGet,
+  hc: (args) => hostExec('hc', args),
+  /** A lane's tab (S1): `{ id: its terminal, tabId }`, the launch running from creation and the shell hcArgv ends in after it. */
+  laneTab(space, label, cwd, launch) {
+    const args = ['do', 'tab.new', '--space', space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, launch)), '--focus', 'false']
+    const r = this.herdrApp(args)
+    if (typeof r?.terminal !== 'string' || !r.terminal) throw noLaneId(typeof r?.tab === 'string' ? r.tab : null)
+    return { id: r.terminal, tabId: typeof r.tab === 'string' && r.tab ? r.tab : null }
+  },
+  /** Measured: hc send types the text and presses Enter, waiting up to 60 s for a draft, and refuses on `blocked`. */
+  runLine(id, line) { this.hc(['send', id, line]) },
+  /** `{ exists: true, status, session }` from hc get, `{ exists: false }` on not_found, or null: a failed call, or a reply
+   *  with no state or a status that is neither null nor one naming its state, which `note` hears of as ('failed', error)
+   *  or ('empty'). hc get carries no session id, so `session` is terminalSession's, null while hc reports no agent
+   *  (status null), as herdr reports no agent session for a plain shell. */
+  laneReading(id, timeout, note = () => {}) {
+    let t
+    try { t = this.hcGet(id, timeout) } catch (e) { if (isHcNotFound(e)) return { exists: false }; note('failed', e); return null }
+    const status = t?.state !== 'live' && t?.state !== 'finished' ? null : t.status === null ? 'unknown' : typeof t.status?.state === 'string' ? t.status.state : null
+    if (status === null) { note('empty'); return null }
+    return { exists: true, status, session: t.status === null ? null : terminalSession(id) }
+  },
+  waitLaneReady(id, opts) { return waitLaneReady(this, id, opts) },
+  notify() {},   // no notification command is measured in herdr-core, so none is shown
+  /** The space a lane's tab goes in: this terminal's, from herdr-app ls, or null, with no call when HC_TERMINAL_ID is unset. */
+  laneSpace() { return (env.HC_TERMINAL_ID && this.self()?.space) || null },
+  get noSpace() { return this.noSelf },
   tag: { host: 'herdr-core' },   // so another host's placement never judges this pane (gateAnswer)
   /** This terminal's pane, tab and space from herdr-app ls, or null when it cannot be read or is not there. */
   self() {
@@ -333,6 +419,19 @@ function appSplit(pane, direction, cwd, command) {
 
 /** The host this environment's session runs in. Anything but herdr-core is the herdr TUI, as it always was. */
 export const hostFor = (env = process.env, opts = {}) => (termHost(env) === 'herdr-core' ? hcHost(env) : herdrHost(env, opts))
+/** The host a name from hostFor's `.name` gives, or null for any other name. */
+export const hostNamed = (name, env = process.env) => (name === 'herdr-core' ? hcHost(env) : name === 'herdr' ? herdrHost(env) : null)
+
+/** Who makes a lane (S2): `{ id, space }`, the id a lane.log create line names as the caller's pane and the space its
+ *  lane tabs go in, or `{ refusal }`. Its caller refuses a contained session before it runs. */
+export function laneCaller(env = process.env, host = hostFor(env)) {
+  if (host.name === 'herdr') {
+    const id = herdrPane(env), space = env.HERDR_WORKSPACE_ID
+    return id && space ? { id, space } : { refusal: 'no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID' }
+  }
+  const space = host.laneSpace()
+  return space ? { id: env.HC_TERMINAL_ID, space } : { refusal: host.noSpace }
+}
 
 /**
  * A moved gate's server-wide answer for dropGoneGates: 'found', 'not_found' or 'failed'. A gate another host placed
