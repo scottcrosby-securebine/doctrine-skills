@@ -1,5 +1,5 @@
-// node:test suite over hooks/dctr-host.mjs where it reaches a process, ported clause by clause from the old
-// dctr-host.selftest.mjs, apart from part A2 and its LANE table test, which are new and port no clause. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
+// node:test suite over hooks/dctr-host.mjs where it reaches a process. A title starting `clause <id>` whose id the old
+// dctr-host.selftest.mjs carried ports that clause; every other title is a new test and ports no clause. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
 // so one model of spaces, tabs and panes answers whichever CLI a host calls, in that CLI's measured reply shapes, and
 // logs every call; python3 is the real one behind a wrapper that writes down its arguments.
 //
