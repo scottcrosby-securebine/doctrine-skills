@@ -71,6 +71,13 @@ jobs:
         # Exit 2 means the sidecar did not load and no clause ran.
         run: node tools/brief-registry.mjs --selftest
 
+      - name: shape report
+        # Reads the tree as text and runs no suite; handed no gate out-file, its timing lines say unknown.
+        run: node tools/shape-report.mjs
+
+      - name: shape report tests
+        run: node --test tools/shape-report.test.mjs
+
       - name: seat hook tests
         # node --test over hooks/dctr-seat.mjs: in process, the decisions it calls; then the hook spawned with a tripwire or
         # fake herdr first on PATH: the markers and the destructive SubagentStop and SessionEnd paths, the hook as
