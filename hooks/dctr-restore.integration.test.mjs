@@ -1,7 +1,7 @@
 // node:test suite driving hooks/dctr-restore.mjs as hooks.json registers it: one process per run, its payload on stdin.
 // A title starting with an old clause id, or a range of them, ports those clauses of the deleted
 // hooks/dctr-restore.selftest.mjs, its clauses that run the hook (2a to 2h, 1a to 1l) or its fixture proofs (3a, 3b,
-// 3c, 3e); a title starting "codex" and a clause id ports that restore case of hooks/dctr-codex.hooks.selftest.mjs,
+// 3c, 3e); a title starting "codex" and a clause id ports that restore case of the deleted hooks/dctr-codex.hooks.selftest.mjs,
 // named below; a title with no clause id ports no clause. The old file's runs happen as it ran them: once, in its order, over one sandbox
 // built at load (a temp dir set as every child's TMPDIR, holding the old file's fixture projects and a tripwire `herdr`
 // first on PATH that touches a file if it is ever run). seq() makes those runs the first time any test calls it and
@@ -10,7 +10,7 @@
 // 2a to 2d and after 2e, which this port adds, so
 // each test asserts its own clause's observations, whether it runs alone or with the others, and 3a to 3c read the
 // projects the hook ran on. Each old clause's conjuncts are asserted. It also carries the restore cases of
-// hooks/dctr-codex.hooks.selftest.mjs (its clauses 1a, 1a2 and the SessionStart run of 1f) on the captured Codex
+// the deleted hooks/dctr-codex.hooks.selftest.mjs (its clauses 1a, 1a2 and the SessionStart run of 1f) on the captured Codex
 // payloads in dctr-codex.fixtures.mjs, each in a sandbox of its own, with session id, transcript_path and cwd pointed at
 // it. Each child's environment is built here: the variables named in CLEARED are taken out, and each run names the
 // terminal host it stands in. A child that times out, dies on a signal or cannot be spawned throws. A title names the

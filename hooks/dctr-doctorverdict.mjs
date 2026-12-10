@@ -1,5 +1,5 @@
 // The doctor's verdict over its observations, its summary and its redaction.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import { RESUME_MARK } from './dctr-promptgate.mjs'
 import { readUsage } from './dctr-usage.mjs'
 import { READY_STATUSES } from './dctr-pauses.mjs'

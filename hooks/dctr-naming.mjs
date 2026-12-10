@@ -1,5 +1,5 @@
 // Seat, pane and herdr naming, placement and the launchers' argument lists.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import os from 'node:os'
 
 /** Prefix that marks everything doctrine owns. Scott's term; do not paraphrase it. */
@@ -365,7 +365,7 @@ export const movedGateVerdict = (answer) => (answer === 'not_found' ? 'drop' : '
 /** `tabId` and `workspace` are carried because the completion path runs INSIDE the pane, whose shell
  *  starts with a fresh environment: `HERDR_WORKSPACE_ID` is not there, and `tab list --workspace` is
  *  the only tab read this codebase has. Deriving the workspace from the tab id's prefix was rejected
- *  on evidence — dctr-seat.selftest.mjs runs workspace `w4W` with tab ids `w4Z:t9`, so the prefix is
+ *  on evidence — the deleted dctr-seat.selftest.mjs ran workspace `w4W` with tab ids `w4Z:t9`, so the prefix is
  *  not the workspace id even here, and `workspaceOf` in dctr-host.mjs only ever compares two ids
  *  with it. For a side-column gate `tabId` is empty and the WORKSPACE IS NOT: the launcher passes
  *  HERDR_WORKSPACE_ID on both paths, and only the empty tab id is what sends the completion down the
