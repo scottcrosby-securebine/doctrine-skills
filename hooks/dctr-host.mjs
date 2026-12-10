@@ -419,6 +419,8 @@ function appSplit(pane, direction, cwd, command) {
 
 /** The host this environment's session runs in. Anything but herdr-core is the herdr TUI, as it always was. */
 export const hostFor = (env = process.env, opts = {}) => (termHost(env) === 'herdr-core' ? hcHost(env) : herdrHost(env, opts))
+/** The host a name from hostFor's `.name` gives, or null for any other name. */
+export const hostNamed = (name, env = process.env) => (name === 'herdr-core' ? hcHost(env) : name === 'herdr' ? herdrHost(env) : null)
 
 /** Who makes a lane (S2): `{ id, space }`, the id a lane.log create line names as the caller's pane and the space its
  *  lane tabs go in, or `{ refusal }`. Its caller refuses a contained session before it runs. */

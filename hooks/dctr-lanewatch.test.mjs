@@ -12,8 +12,13 @@
 // parse; it never reaches a herdr server. Each defect case sits beside its known-good twin. A title starting "clause 2x:"
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
-// inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, the direct tests of createWatcher's returned methods and of clearDeadLock, watch called as start calls it, and the herdr-core tests (a watcher handed a herdr-core host whose hc get is replaced in process, its lane's session named by a restore file or by the session file the cycle hook writes (E20-R51), and each host's notify), each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// inputs. A title with no clause name ports no clause and names its cases and the answer asserted. It is one of: a
+// proof about the shim (that its log marks a typing call as typed, which clause 2e's no-typing assertion rests on, and
+// that its log keeps argument boundaries and its reply files keep pane ids apart) or about every fixture in this file,
+// a mutant sweep test, a direct test of createWatcher's returned methods, of clearDeadLock or of watch called as start
+// calls it, or a herdr-core test (a watcher handed a herdr-core host whose hc get is replaced in process, its lane's
+// session named by a restore file or by the session file the cycle hook writes (E20-R51), the proof of that fixture,
+// and each host's notify). Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left,
 // and each of those first calls need(), which throws a plain Error, never an assertion, when that earlier test did not

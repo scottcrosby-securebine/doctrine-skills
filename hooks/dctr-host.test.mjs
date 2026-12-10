@@ -1,10 +1,10 @@
 // node:test suite over hooks/dctr-host.mjs where it runs no process: the not-found readers on built error objects,
-// hcArgv's argv, sameHost, hostFor and each host object's static fields, the TUI's self and both hosts' mine, the
+// hcArgv's argv, sameHost, hostFor, hostNamed and each host object's static fields, the TUI's self and both hosts' mine, the
 // herdr-core no-ops and relabelOwn, typeText's byte limit with attachWrite replaced in process, handoffPath and
 // dropHandoff, gateAnswer over host objects whose lookups are stubbed, the lane methods (laneTab, runLine, laneReading,
 // and herdr-core's waitLaneReady) of each host with its transport property (`herdr` on the TUI host, `herdrApp`, `hcGet`
 // and `hc` on herdr-core) replaced by a stub that records each argv and answers a built reply or throws a built error,
-// laneCaller on built environments and stub hosts, and sessionFileOf's path. No test here spawns a child or puts a fake on PATH; the TUI's
+// laneSpace and laneCaller on built environments and stub hosts, and sessionFileOf's path. No test here spawns a child or puts a fake on PATH; the TUI's
 // waitLaneReady, the same loop over its own laneReading, is driven against the fake in the integration file. dropHandoff's files, and
 // the restore files herdr-core's laneReading reads (TMPDIR pointed under it for those tests), and the session files it
 // reads (CLAUDE_CONFIG_DIR under it for the whole file), go under a temp dir this file makes and removes. What reaches a process, the fake host and
@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  herdrHost, hcHost, hostFor, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller, sessionFileOf,
+  herdrHost, hcHost, hostFor, hostNamed, sameHost, gateAnswer, isAppNotFound, isHcNotFound, hcArgv, handoffPath, dropHandoff, laneCaller, sessionFileOf,
 } from './dctr-host.mjs'
 import { tabCreateArgs } from './dctr-naming.mjs'
 import * as state from './dctr-state.mjs'
@@ -67,6 +67,13 @@ test('clause 2s: hostFor picks herdr-core for the HC_TERMINAL_ID terminal with l
   assert.equal(hostFor(HOST_ENV.herdr).name, 'herdr')
   assert.equal(hostFor({ TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' }).name, 'herdr')
   assert.equal(hostFor({}).name, 'herdr')
+})
+
+test('hostNamed builds herdr-core for herdr-core and the herdr TUI for herdr whatever the environment says, and null for any other name (r3-P1)', () => {
+  assert.equal(hostNamed('herdr-core', {}).name, 'herdr-core')
+  assert.equal(hostNamed('herdr-core', HOST_ENV.herdr).name, 'herdr-core')
+  assert.equal(hostNamed('herdr', HOST_ENV.hc).name, 'herdr')
+  for (const name of ['', 'Herdr', 'herdr-core\n', 'tmux']) assert.equal(hostNamed(name, HOST_ENV.hc), null, JSON.stringify(name))
 })
 
 test('the herdr host: name herdr, startsAtCreation false, tag {}, noSelf naming HERDR_PANE_ID; the herdr-core host: name herdr-core, startsAtCreation true, tag {host: herdr-core}, noSelf naming the terminal id or unset', () => {

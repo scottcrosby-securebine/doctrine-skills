@@ -1,5 +1,5 @@
 // node:test suite over hooks/dctr-host.mjs where it reaches a process, ported clause by clause from the old
-// dctr-host.selftest.mjs. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
+// dctr-host.selftest.mjs, apart from part A2 and its LANE table test, which are new and port no clause. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
 // so one model of spaces, tabs and panes answers whichever CLI a host calls, in that CLI's measured reply shapes, and
 // logs every call; python3 is the real one behind a wrapper that writes down its arguments.
 //
@@ -16,8 +16,8 @@
 // `lane <host>:` names the case, the call the fake logs or the model it keeps, and the answer asserted.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
-// Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
-// clause started from, which an earlier test may have set, so a test selected alone by name is not a run of this
+// Tests run serially in file order: the fake's model is shared state, and each ported test starts from the model the
+// old clause started from, which an earlier test may have set, so a test selected alone by name is not a run of this
 // file. A unit call whose answer, against a throw, is the behaviour under test is captured as a value before it is
 // asserted on; any other unit call is made directly, so its throw fails the test as an error. Every
 // child this file spawns directly runs under a timeout that kills it with SIGKILL; the programs the fake runs in panes

@@ -1,7 +1,7 @@
 // doctrine — the lane watcher (E15 The lane watcher, Recovery): one process per run, outside every session.
 //
-//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir and
-//                                          <run>/configdir, and start the watcher in a pane of its own
+//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir,
+//                                          <run>/configdir and <run>/host, and start the watcher in a pane of its own
 //   node hooks/dctr-lanewatch.mjs stop     end the watcher: the orchestrator's last step of the run
 //   node hooks/dctr-lanewatch.mjs          the watcher itself, as start's pane runs it
 //
@@ -12,7 +12,8 @@
 // `sh <that file>` in its pane: the pane refuses a typed line over 1024 bytes, which an inlined PATH passes. The watcher
 // takes <run>/lanewatch.lock itself as its first act (takeRunLock, its token written beside its pid), and refuses while
 // another holds it. start waits up to WAIT_MS for a live holder carrying its own token, and only then writes its TMPDIR
-// to <run>/tmpdir and <cfg> to <run>/configdir, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
+// to <run>/tmpdir, <cfg> to <run>/configdir and the name of the host it runs in (hostFor in dctr-host.mjs: herdr or
+// herdr-core) to <run>/host, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
 // `orchestrator`, naming the orchestrator's pane as laneCaller in dctr-host.mjs gives it (its herdr TUI pane, or its herdr-core
 // terminal; start refuses where laneCaller does), its checkout and the launch line
 // `sh <run>/launch/orchestrator.sh`, the file holding the launch command built from its own environment (carrying
@@ -354,6 +355,7 @@ function start(run) {
   }
   fs.writeFileSync(path.join(run, 'tmpdir'), tmp)
   fs.writeFileSync(path.join(run, 'configdir'), cfg)
+  fs.writeFileSync(path.join(run, 'host'), host.name)
   const launchFile = path.join(run, 'launch', 'orchestrator.sh')
   const launch = launchCommand({ cwd: checkout, role: 'orchestrator', run, model: `"$(cat ${shq(path.join(run, 'model', 'orchestrator'))})"`, flags: launchFlags(modeFile(pane)) })
   fs.mkdirSync(path.dirname(launchFile), { recursive: true })

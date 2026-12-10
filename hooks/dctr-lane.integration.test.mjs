@@ -7,7 +7,9 @@
 // it and say so), what each subcommand does, and the fixture proofs, each run without dctr-lane.mjs, that the fixtures
 // carry what the other cases rest on. This file's own cases, beyond those ported from the selftest: the fixtures' git
 // identity, the inherited-token and child-binary tables, the sizes of the file-kind, mode-change, untouched-twin and
-// retargeted-link tables, and the list of refuse( calls the coverage check skips. A case resting on a file named t\xff
+// retargeted-link tables, the list of refuse( calls the coverage check skips, and every case whose title starts "under
+// herdr-core", "that herdr-core create" or "without the command, the herdr-core fixture", which replace the selftest's
+// case of a create refusing in herdr-core. A case resting on a file named t\xff
 // is skipped where the filesystem refuses that name. The decisions dctr-lane.mjs imports, laneOf among them, are tested
 // in process in hooks/dctr-lane.test.mjs. Every HERDR_*, DCTR_* and GIT_* variable, HC_TERMINAL_ID, TERM_PROGRAM and
 // CLAUDE_PROJECT_DIR is also cleared from this process's own environment, for the decisions it calls in process. The

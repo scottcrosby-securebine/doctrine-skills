@@ -9,17 +9,19 @@
 // over 1024 bytes with herdr's pane_send_failed error, and runs a `pane run` line detached in a fresh environment holding
 // only PATH=/usr/bin:/bin, HOME and its own directory, as a herdr pane does; it never reaches a herdr server. A call
 // naming a pane id runs as in a herdr TUI pane (HERDR_ENV=1, TERM_PROGRAM=herdr) unless its environment overrides that.
-// Each defect case sits beside its known-good twin. A title starting "clause 2x:" ports that clause of
-// hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that clause's order; it names
-// the case its fixture belongs to and the answer the test asserts for it, nothing beyond those inputs. A title with no
-// clause name ports no clause: the mutant sweep's tests, each naming its cases and the answer asserted. Titles starting
+// Each defect case sits beside its known-good twin. A title starting "clause 2<id>:" whose id
+// hooks/dctr-lanewatch.selftest.mjs (deleted in 6dcd465) carried ports that clause, holding every conjunct of it as its
+// own assertion in that clause's order; a title naming a clause id that file did not carry (2u3, 3u3), or naming 2u2,
+// whose start now runs in herdr-core where that file's 2u2 refused it, is a new test and ports no clause. Every title names the case its fixture belongs to and the answer the test asserts for it, nothing
+// beyond those inputs. A title with no clause id ports no clause: it is a test the mutant sweep added, or one added for
+// a review finding, whose id ends the title in parentheses, as (r2-F1) does. Titles starting
 // "clause 3" prove, without the watcher, that the fixtures and instruments carry what the clause 2 tests rest on;
 // clause 3g is split, its claude stub half here and its held fixture half in hooks/dctr-lanewatch.test.mjs. Clause 2ap2
 // runs this file's own contender `stop` and `gate` lines, read from this file's source, in a worker. A process this
 // file spawns through proc is killed with SIGKILL past 20 s and resolves with its code null, which fails a test
 // asserting code 0 or 1 and passes one asserting only a non-zero code. Every wait, sleep, kill timer and timeout in a
 // ported clause is the old selftest's for the same wait; a spawnSync call the old selftest gave no timeout has none,
-// except spawnSync('true'), which carries 10 s, as does the tab create call in the test that ports no clause, and 2ap's
+// except spawnSync('true'), which carries 10 s, as does every spawnSync call in a test that ports no clause, and 2ap's
 // three pid lenders, which run sleep 3600 where the old selftest ran sleep 300, so they outlive a slow run. The tests share
 // fixtures, TMPDIR and stub programs, and run in file order: some read what an earlier test left, and each of those
 // first calls need(), which throws a plain Error, never an assertion, when that earlier test did not run or threw
@@ -200,6 +202,11 @@ test('that start carries its CLAUDE_CONFIG_DIR: <run>/lanewatch.sh sets it, node
   assert.equal(envOf(envLog).CLAUDE_CONFIG_DIR, CFG, d)
   assert.equal(readOr(path.join(st.run, 'configdir'), null), CFG, d)
 })
+// r3-P1: wake-all, run from any shell, builds the host the run's start ran in from <run>/host.
+test('that start in a herdr TUI pane writes <run>/host holding herdr (r3-P1)', () => {
+  need('clause 2q', 'its start and st')
+  assert.equal(readOr(path.join(st.run, 'host'), null), 'herdr', JSON.stringify(rStart))
+})
 test('clause 3 for r2-F1, without start: that start ran with CLAUDE_CONFIG_DIR set to CFG, and the shim runs a pane line in an environment holding no CLAUDE_CONFIG_DIR', () => {
   assert.equal(SCRUBBED.CLAUDE_CONFIG_DIR, CFG)
   const dir = path.join(tmp, 'cfgproof'); write(path.join(dir, 'shim.json'), '{"panes":{}}'); write(path.join(dir, 'shim.log'), '')
@@ -290,6 +297,10 @@ test('clause 2u2: start in herdr-core (terminal t17 in space S1) with the leaked
   assert.equal(orch?.pane, 't17', d)
   assert.equal(orch?.worktree, core.repo, d)
   assert.equal(orch?.caller, 'orchestrator', d)
+})
+test('that herdr-core start writes <run>/host holding herdr-core (r3-P1)', () => {
+  need('clause 2u2', 'its start and core')
+  assert.equal(readOr(path.join(core.run, 'host'), null), 'herdr-core', JSON.stringify(rCore))
 })
 test('clause 2u3: a herdr-core start whose terminal herdr-app ls does not list (HC_TERMINAL_ID t99): non-zero naming the terminal, no tab.new, no tmpdir and no create line', async () => {
   const lost = fixture({}), fake = coreFake(lost.dir)

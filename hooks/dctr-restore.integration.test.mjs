@@ -1,6 +1,8 @@
 // node:test suite driving hooks/dctr-restore.mjs as hooks.json registers it: one process per run, its payload on stdin.
-// It is the port of the deleted hooks/dctr-restore.selftest.mjs's clauses that run the hook (2a to 2h, 1a to 1l) and
-// its fixture proofs (3a, 3b, 3c, 3e). The old file's runs happen as it ran them: once, in its order, over one sandbox
+// A title starting with an old clause id, or a range of them, ports those clauses of the deleted
+// hooks/dctr-restore.selftest.mjs, its clauses that run the hook (2a to 2h, 1a to 1l) or its fixture proofs (3a, 3b,
+// 3c, 3e); a title starting "codex" and a clause id ports that restore case of hooks/dctr-codex.hooks.selftest.mjs,
+// named below; a title with no clause id ports no clause. The old file's runs happen as it ran them: once, in its order, over one sandbox
 // built at load (a temp dir set as every child's TMPDIR, holding the old file's fixture projects and a tripwire `herdr`
 // first on PATH that touches a file if it is ever run). seq() makes those runs the first time any test calls it and
 // records what each old clause observed at the point the old file observed it (the restore files after 2f's no-pane

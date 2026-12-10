@@ -32,16 +32,17 @@
 // listed before it read the pane and no other, so a marker a later send wrote meanwhile stands, a marker stands while
 // its held message may have had no nudge after it, and the lane watcher raises `held <role> <name>` once the pane reads ready. Each send or wake the orchestrator
 // makes appends one relay line to its own record. Contained (DCTR_VIEW_REQUEST_DIR set) it writes its files and
-// makes no pane call. Every pane call goes through the host seam in dctr-host.mjs (hostFor): a reading is laneReading's
-// and a typed line runLine's, so a lane on a herdr TUI pane or on a herdr-core terminal is reached the same way. In
+// makes no pane call. Every pane call goes through the host seam in dctr-host.mjs (hostFor, or for wake-all the run's
+// host, below): a reading is laneReading's and a typed line runLine's, so a lane on a herdr TUI pane or on a herdr-core terminal is reached the same way. In
 // herdr-core a reading's session is the one the terminal's session file or restore file names while hc reports an agent
 // there (terminalSession in dctr-host.mjs), since hc get names no session.
 //
-// wake-all <run> (E15 Recovery) runs from any shell: it sets DCTR_RUN to <run>, takes TMPDIR from <run>/tmpdir and
-// CLAUDE_CONFIG_DIR from <run>/configdir, which the lane watcher's start writes (keeping the shell's where a run has no
-// configdir), and tags every call `sender:watcher`; contained, or with no <run>/tmpdir, it refuses
-// with no pane call. It holds <run>/wake-all.lock, takeRunLock's lock naming its pid, and refuses while a live pid, or
-// one it cannot judge, holds it; before each typing call it re-reads the lock and, once it is not its own, types nothing
+// wake-all <run> (E15 Recovery) runs from any shell: it sets DCTR_RUN to <run>, takes TMPDIR from <run>/tmpdir,
+// CLAUDE_CONFIG_DIR from <run>/configdir and its host from <run>/host (hostNamed in dctr-host.mjs), which the lane
+// watcher's start writes (keeping the shell's config dir where a run has no configdir, and taking the shell's host,
+// hostFor, where it has no host file), and tags every call `sender:watcher`; contained, with no <run>/tmpdir, or with
+// a <run>/host naming neither herdr nor herdr-core, it refuses with no pane call. It holds <run>/wake-all.lock,
+// takeRunLock's lock naming its pid, and refuses while a live pid, or one it cannot judge, holds it; before each typing call it re-reads the lock and, once it is not its own, types nothing
 // more and ends. On start every
 // `intent <role> <L>` in events.log with no later woken, retry, skip, unfinished or unwoken line for that role and <L>
 // gets `unfinished <role> <L>`. It selects each role a lane.log create line names whose latest limits.log line <L> is
@@ -63,7 +64,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { hostFor } from './dctr-host.mjs'
+import { hostFor, hostNamed } from './dctr-host.mjs'
 import { autoCycleDir, paneClaimHeld, writeMarker, restoreFile, restored, stateDir, handoffLanded, appendRecordLine, sleepMs, takeRunLock, releaseRunLock, ownsRunLock } from './dctr-state.mjs'
 import { laneOf, parseLimits, parseWakeLines, runRole, runRoot } from './dctr-run.mjs'
 import { followKickoff } from './dctr-kickoff.mjs'
@@ -161,6 +162,7 @@ function handedOff(rec, pane, session) {
 }
 
 const [sub, ...args] = process.argv.slice(2)
+let runHost
 if (sub === 'wake-all') {
   if (args.length !== 1 || !args[0]) fail('usage: wake-all <run>')
   if (process.env.DCTR_VIEW_REQUEST_DIR) fail('contained: wake-all makes no pane call')
@@ -172,9 +174,12 @@ if (sub === 'wake-all') {
   // The config dir the run's launch lines pinned, where a herdr-core session file sits; a run started before start wrote it keeps the shell's.
   const cfg = readText(path.join(runDir, 'configdir'))?.replace(/\n$/, '')
   if (cfg) process.env.CLAUDE_CONFIG_DIR = cfg
+  // The host the run's start ran in, not this shell's; a run started before start wrote it takes the shell's.
+  runHost = readText(path.join(runDir, 'host'))?.replace(/\n$/, '')
+  if (runHost != null && !hostNamed(runHost)) fail(`${path.join(runDir, 'host')} names ${JSON.stringify(runHost)}, neither herdr nor herdr-core`)
 }
+const host = runHost == null ? hostFor(process.env) : hostNamed(runHost, process.env)
 process.env.DCTR_CALLER = sub === 'wake-all' ? 'sender:watcher' : `sender:${process.env.DCTR_CALLER ?? ''}`
-const host = hostFor(process.env)
 let deadline = Date.now() + WAKE_GIVE_UP_MS
 /** A wake's time left in its current wait; a send has no give-up, so its calls keep the default bound of `herdr(`. */
 const left = () => (sub !== 'send' ? deadline - Date.now() : Infinity)

@@ -1,9 +1,10 @@
 // node:test suite, in process, over the names hooks/dctr-restore.mjs imports and calls: restoreSkip, followKickoff and
 // restoreContext from dctr-kickoff.mjs, hostOf, codexUnderClaude and UNDER_CLAUDE_WHY from dctr-codexhost.mjs and
 // sessionPane from dctr-naming.mjs; and over kickoffHandoff, handoffHeader, resolveRecordPath and RESTORE_MAX, the
-// helpers followKickoff and restoreContext route through, which the hook does not import. It is the port of the deleted
-// hooks/dctr-restore.selftest.mjs's pure clauses (1m, 1n, 1o, 1o2, 1p, 1q) and its fixture proofs that need no hook run
-// (3d, 3e), each old clause's conjuncts asserted one by one in its order. The chain the hook follows is run here over a
+// helpers followKickoff and restoreContext route through, which the hook does not import. A title starting with an old
+// clause id ports that clause of the deleted hooks/dctr-restore.selftest.mjs, one of its pure clauses (1m, 1n, 1o, 1o2,
+// 1p, 1q) or its fixture proofs that need no hook run (3d, 3e), each old clause's conjuncts asserted one by one in its
+// order; a title with no clause id ports no clause. The chain the hook follows is run here over a
 // fake filesystem holding the old selftest's fixture texts, with each call made as the hook makes it. No process is
 // spawned and no file is read or written. Every module-scope table, emptied, trips a test. A title names the inputs its
 // test runs and the outcome it asserts for each, nothing beyond those inputs.
