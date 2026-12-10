@@ -267,7 +267,8 @@ export function holderAlive(holder, ownNs) {
  *  file work and sub-second settles around it. A section of many calls (a placement reads the layout
  *  and then one pane per marker) is unbounded in total and never ages. Six times the ordinary window
  *  (60s for placement, 180s for the tee lock) clears that 30s gap with room to spare;
- *  dctr-pane.selftest.mjs pins the placement case. The one holder that does not renew is one running
+ *  the deleted dctr-pane.selftest.mjs pinned the placement case, now dctr-pane.integration.test.mjs's
+ *  renewal tests. The one holder that does not renew is one running
  *  a revision older than renewal, pid-less or foreign, and for it this window is the only bound: a
  *  section of several slow herdr calls can outlast it. The migration is what makes that reachable:
  *  these files ship to three consuming repos, and a session that has not restarted is still running
@@ -329,7 +330,8 @@ export const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer
  *  logging nothing. The LAST chance is therefore the detached `--sweep` child SessionEnd hands the
  *  sweep to on a timeout, and SWEEP_WAIT_MS is the long wait. The inline wait sits well under 1.5s
  *  because node's start-up and the closes after the lock share that budget with it.
- *  `dctr-seat.selftest.mjs` pins both. */
+ *  `dctr-seat.test.mjs` clause 1bk pins that SWEEP_WAIT_MS is the longest wait, and
+ *  `dctr-seat.integration.test.mjs` clause 1ay that SESSION_END_WAIT_MS fits the 1.5s budget. */
 export const PLACEMENT_WAIT_MS = 5000
 export const SESSION_END_WAIT_MS = 800
 /** The detached `--sweep` child's wait, which SessionEnd hands the sweep to when the lock is not free

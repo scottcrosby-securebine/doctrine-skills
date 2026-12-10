@@ -1,5 +1,5 @@
 // The mutation runner's harness: anchors, shards, suite outcomes, the ordered pool and its progress line.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 
 /**
  * How many of `expected` results a pool never produced. The mutation gate's own guard against the
@@ -27,7 +27,7 @@ export const anchorCount = (text, from) => text.split(from).length - 1
  * can reach the DECISION: `anchorCount` alone only counts, and a runner that kept counting correctly
  * while comparing wrongly — `hits === 0` in place of `hits !== 1` — accepted duplicate anchors again
  * with the counter's own clause and mutation still green. That regression is now one mutation away
- * from red. What remains unpinnable is the single `if` in dctr-mutations.mjs that consumes this, for
+ * from red. What remained unpinnable was the single `if` in the deleted dctr-mutations.mjs that consumed this, for
  * the reason poolShortfall's block gives: the gate cannot mutate the file it runs from.
  */
 export const anchorVerdict = (hits) => (hits === 1 ? 'apply' : hits === 0 ? 'missing' : 'ambiguous')
@@ -58,8 +58,8 @@ export function shardOf(spec, length) {
  *            SyntaxError prints none), which is not a clause noticing anything.
  *   error    it never rendered a verdict at all: the spawn itself failed (`code` is an errno string
  *            such as EAGAIN, not an exit status) or a signal killed it (`code` is then null, which
- *            is why one test on `code` covers both and there is no second test on `signal`; the
- *            selftest's fixtures read a real SIGKILL and a real failed spawn to hold that). Says
+ *            is why one test on `code` covers both and there is no second test on `signal`;
+ *            dctr-pool.integration.test.mjs reads a real SIGKILL and a real failed spawn to hold that). Says
  *            NOTHING about the mutation either way.
  *
  * The last one is the split this function exists for. The gate read `error` as `silent` and `silent`
@@ -134,7 +134,7 @@ export const progressLine = (settled, total, inflight, now) => {
  * mis-attribute a mutation's verdict to its neighbour, which is worse than being slow.
  *
  * `next++` is the whole synchronisation: JavaScript is single-threaded between awaits, so no two
- * workers can read the same index. Pinned by clauses 1aj, 1ak, 1al and 3u in dctr-seat.selftest.mjs.
+ * workers can read the same index. Pinned by clauses 1aj, 1ak, 1al and 3u in dctr-seat.test.mjs.
  */
 export async function mapPool(items, limit, fn) {
   const results = new Array(items.length)

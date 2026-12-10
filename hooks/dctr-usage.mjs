@@ -1,5 +1,5 @@
 // The context gauge: usage readings, tiers, the latch step and the orchestrator's capacity check.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import { hostOf, readCodexUsage } from './dctr-codexhost.mjs'
 
 // ---------------------------------------------------------------- context gauge (E8-D4, E8-D21, E8-D10, E8-D11)

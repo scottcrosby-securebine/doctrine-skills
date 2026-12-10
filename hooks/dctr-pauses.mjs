@@ -1,5 +1,5 @@
 // Auto-cycle: the pause model, its lines and tokens, live work, and the Stop, cycle and notification decisions.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import path from 'node:path'
 import { unwrapLine, restoreState } from './dctr-record.mjs'
 import { RESUME_MARK, carriesMark } from './dctr-promptgate.mjs'

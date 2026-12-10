@@ -1,5 +1,5 @@
 // The Codex host seams: which host wrote a payload, rollout readers, the composer, background work and the watcher.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import path from 'node:path'
 import { transcriptPath } from './dctr-naming.mjs'
 import { restoreSkip } from './dctr-kickoff.mjs'

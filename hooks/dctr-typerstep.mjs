@@ -1,5 +1,5 @@
 // The auto-cycle typer's step and the transcript entries it reads.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import { R17_WHY, READY_STATUSES, RESUME_ARGS, RESUME_COMMAND, pauseReason } from './dctr-pauses.mjs'
 import { codexEntry } from './dctr-codexhost.mjs'
 

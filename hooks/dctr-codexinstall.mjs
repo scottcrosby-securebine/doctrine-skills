@@ -1,5 +1,5 @@
 // The Codex install plan: hook entries, trust hashes and the config.toml line editor.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { shq } from './dctr-naming.mjs'

@@ -15,9 +15,10 @@
 // is proved as data without the unit. Titles name the inputs their test runs and the outcome asserted for them,
 // nothing beyond those inputs.
 //
-// hooks/dctr-cycle.selftest.mjs also calls writeSessionStart, sessionStartFile, turnEndFile, writeTurnEnd,
-// appendPaused, claimHeld, alertPaused, pauseMessageOnce and treeHash, and carries these cases in its clauses, which
-// are named here and not copied: 1k (appendPaused on a record with no final newline, and its dedup), 1l (claimHeld),
+// The cycle unit's tests, hooks/dctr-cycle.test.mjs and hooks/dctr-cycle.integration.test.mjs, also call
+// writeSessionStart, sessionStartFile, turnEndFile, writeTurnEnd, appendPaused, claimHeld, alertPaused, pauseMessageOnce
+// and treeHash, and carry these cases under the clause ids of the deleted hooks/dctr-cycle.selftest.mjs, which are
+// named here and not copied: 1k (appendPaused on a record with no final newline, and its dedup), 1l (claimHeld),
 // 1m, 1m2, 1n and 1o (treeHash), 1s and 1s2 (alertPaused and pauseMessageOnce behind a recorded session start), 1w
 // (appendPaused behind a turn end) and 2c7 (pauseMessageOnce after a typer pause has been raised).
 //

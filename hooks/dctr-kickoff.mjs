@@ -1,5 +1,5 @@
 // The restore hook's kickoff chain and context, with the record readers it re-exports.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import path from 'node:path'
 import { parseRecord, kickoffHandoff, handoffHeader, restoreState } from './dctr-record.mjs'
 
