@@ -254,9 +254,9 @@ test('dropGoneGates with the gates lock held by a live child, 20s old, logs "mov
 
 // ---------------------------------------------------------------- treeHash over a directory in no repo
 
-const GIT_ENV = { GIT_CEILING_DIRECTORIES: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+const GIT_ENV = { GIT_CEILING_DIRECTORIES: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
 Object.assign(process.env, GIT_ENV)
-const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 
 test('treeHash over a directory in no repo throws, and leaves no temporary index in the autocycle dir', () => {
   const tmp = fresh(), plain = path.join(tmp, 'plain')
