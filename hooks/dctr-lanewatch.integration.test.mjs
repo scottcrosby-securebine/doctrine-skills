@@ -192,6 +192,25 @@ test('clause 2s: that start\'s pane command, run in a fresh environment: node ge
   assert.match(stHolder ?? '', /^\d+$/, d)
 })
 
+// r2-F1: a herdr-core reader finds a session under the config dir its launch line pinned, and the pane does not inherit it.
+test('that start carries its CLAUDE_CONFIG_DIR: <run>/lanewatch.sh sets it, node in the pane\'s fresh environment gets it, and <run>/configdir holds it (r2-F1)', () => {
+  need('clause 2q', 'its start, st and envLog')
+  const d = JSON.stringify([rStart, readOr(path.join(st.run, 'lanewatch.sh'))])
+  assert.ok(readOr(path.join(st.run, 'lanewatch.sh')).includes(` CLAUDE_CONFIG_DIR=${shq(CFG)} `), d)
+  assert.equal(envOf(envLog).CLAUDE_CONFIG_DIR, CFG, d)
+  assert.equal(readOr(path.join(st.run, 'configdir'), null), CFG, d)
+})
+test('clause 3 for r2-F1, without start: that start ran with CLAUDE_CONFIG_DIR set to CFG, and the shim runs a pane line in an environment holding no CLAUDE_CONFIG_DIR', () => {
+  assert.equal(SCRUBBED.CLAUDE_CONFIG_DIR, CFG)
+  const dir = path.join(tmp, 'cfgproof'); write(path.join(dir, 'shim.json'), '{"panes":{}}'); write(path.join(dir, 'shim.log'), '')
+  const out = path.join(dir, 'env.out')
+  spawnSync(path.join(bin, 'herdr'), ['pane', 'run', 'w9:p9', `env > ${shq(out)}.t && mv ${shq(out)}.t ${shq(out)}`], { env: { ...process.env, SHIM_DIR: dir, CLAUDE_CONFIG_DIR: CFG }, timeout: 10000 })
+  for (let t = 0; t < 100 && !fs.existsSync(out); t++) sleep(50)
+  const env = envOf(out)
+  assert.equal(env.SHIM_DIR, dir)
+  assert.equal(env.CLAUDE_CONFIG_DIR, undefined)
+})
+
 // E15-D8: one watcher per run.
 test('clause 2t: a watcher running, then a second watcher and a second start: each non-zero, the first still alive, stop exit 0 ending it, the lock gone, and no tab call', async () => {
   const single = fixture({ a: {} })

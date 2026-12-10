@@ -37,8 +37,9 @@
 // herdr-core a reading's session is the one the terminal's session file or restore file names while hc reports an agent
 // there (terminalSession in dctr-host.mjs), since hc get names no session.
 //
-// wake-all <run> (E15 Recovery) runs from any shell: it sets DCTR_RUN to <run>, takes TMPDIR from <run>/tmpdir, which
-// the lane watcher's start writes, and tags every call `sender:watcher`; contained, or with no <run>/tmpdir, it refuses
+// wake-all <run> (E15 Recovery) runs from any shell: it sets DCTR_RUN to <run>, takes TMPDIR from <run>/tmpdir and
+// CLAUDE_CONFIG_DIR from <run>/configdir, which the lane watcher's start writes (keeping the shell's where a run has no
+// configdir), and tags every call `sender:watcher`; contained, or with no <run>/tmpdir, it refuses
 // with no pane call. It holds <run>/wake-all.lock, takeRunLock's lock naming its pid, and refuses while a live pid, or
 // one it cannot judge, holds it; before each typing call it re-reads the lock and, once it is not its own, types nothing
 // more and ends. On start every
@@ -168,6 +169,9 @@ if (sub === 'wake-all') {
   const tmp = readText(path.join(runDir, 'tmpdir'))?.replace(/\n$/, '')
   if (!tmp) fail(`no ${path.join(runDir, 'tmpdir')}: the lane watcher's start writes it, and wake-all never guesses the temp directory`)
   Object.assign(process.env, { DCTR_RUN: runDir, TMPDIR: tmp })
+  // The config dir the run's launch lines pinned, where a herdr-core session file sits; a run started before start wrote it keeps the shell's.
+  const cfg = readText(path.join(runDir, 'configdir'))?.replace(/\n$/, '')
+  if (cfg) process.env.CLAUDE_CONFIG_DIR = cfg
 }
 process.env.DCTR_CALLER = sub === 'wake-all' ? 'sender:watcher' : `sender:${process.env.DCTR_CALLER ?? ''}`
 const host = hostFor(process.env)

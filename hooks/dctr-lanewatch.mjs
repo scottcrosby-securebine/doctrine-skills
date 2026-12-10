@@ -1,18 +1,18 @@
 // doctrine — the lane watcher (E15 The lane watcher, Recovery): one process per run, outside every session.
 //
-//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir, and
-//                                          start the watcher in a pane of its own
+//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir and
+//                                          <run>/configdir, and start the watcher in a pane of its own
 //   node hooks/dctr-lanewatch.mjs stop     end the watcher: the orchestrator's last step of the run
 //   node hooks/dctr-lanewatch.mjs          the watcher itself, as start's pane runs it
 //
 // The run comes from runRoot(). `start` refuses a checkout whose path holds whitespace, which a lane.log line cannot
 // carry, takes <run>/lanewatch.start.lock so two starts never run at once, and refuses while a watcher holds
 // <run>/lanewatch.lock. It writes <run>/lanewatch.sh, `exec env DCTR_CALLER=watcher DCTR_RUN=<run> DCTR_WATCH_TOKEN=<t>
-// PATH=<path> TMPDIR=<tmp> node <this file>`, since a pane does not inherit the environment, makes a tab and runs
+// PATH=<path> TMPDIR=<tmp> CLAUDE_CONFIG_DIR=<cfg> node <this file>`, <cfg> the config dir launchCommand in dctr-run.mjs pins, since a pane does not inherit the environment, makes a tab and runs
 // `sh <that file>` in its pane: the pane refuses a typed line over 1024 bytes, which an inlined PATH passes. The watcher
 // takes <run>/lanewatch.lock itself as its first act (takeRunLock, its token written beside its pid), and refuses while
 // another holds it. start waits up to WAIT_MS for a live holder carrying its own token, and only then writes its TMPDIR
-// to <run>/tmpdir, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
+// to <run>/tmpdir and <cfg> to <run>/configdir, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
 // `orchestrator`, naming the orchestrator's pane as laneCaller in dctr-host.mjs gives it (its herdr TUI pane, or its herdr-core
 // terminal; start refuses where laneCaller does), its checkout and the launch line
 // `sh <run>/launch/orchestrator.sh`, the file holding the launch command built from its own environment (carrying
@@ -325,10 +325,12 @@ function start(run) {
   process.on('exit', () => releaseRunLock(startLock))
   if (held(lock)) fail(`a watcher already holds ${lock}`)
   const tmp = process.env.TMPDIR || os.tmpdir(), envPath = process.env.PATH ?? ''
+  // launchCommand's config dir: a herdr-core reader finds a session file under it (sessionFileOf in dctr-host.mjs).
+  const cfg = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
   // The token names this start's watcher: start waits for a lock carrying it, so a watcher launched any other way is
   // never taken for its own.
   const script = path.join(run, 'lanewatch.sh'), token = crypto.randomUUID()
-  fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} node ${shq(SELF)}\n`)
+  fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} CLAUDE_CONFIG_DIR=${shq(cfg)} node ${shq(SELF)}\n`)
   let tab = null
   // herdr-lint: closeTab answers a gone tab itself; a failed close is left as it is, and nothing is removed on it.
   const undo = (m) => { if (tab) { try { host.closeTab(tab) } catch { /* a failed close leaves the tab */ } } fail(m) }
@@ -351,6 +353,7 @@ function start(run) {
     sleepMs(100)
   }
   fs.writeFileSync(path.join(run, 'tmpdir'), tmp)
+  fs.writeFileSync(path.join(run, 'configdir'), cfg)
   const launchFile = path.join(run, 'launch', 'orchestrator.sh')
   const launch = launchCommand({ cwd: checkout, role: 'orchestrator', run, model: `"$(cat ${shq(path.join(run, 'model', 'orchestrator'))})"`, flags: launchFlags(modeFile(pane)) })
   fs.mkdirSync(path.dirname(launchFile), { recursive: true })

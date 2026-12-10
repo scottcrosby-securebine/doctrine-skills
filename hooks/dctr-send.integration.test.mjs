@@ -1037,42 +1037,75 @@ test('clause 2x: wake-all restarts and then wakes the orchestrator (done), a and
 // file where the real cycle hook would on the orchestrator's events, and plays the restart the fake cannot: while
 // wake-all runs it rewrites the fake's hc get status, done until /exit is sent, then null (no agent, the session gone),
 // then idle once the --resume line is sent; the session file is left naming S-orch, as a resumed session keeps its id.
-const coreOrch = (() => {
+// neverCleared builds that run with the session file under `cfg` (the fixture's CLAUDE_CONFIG_DIR by default), and
+// writes <run>/configdir naming `configdir` where one is given, as the lane watcher's start does.
+function neverCleared({ cfg, configdir } = {}) {
   const fx = coreFixture({ state: 'done', session: null })
   const launch = `cd ${fx.own} && env DCTR_ROLE=orchestrator claude`
   write(path.join(fx.run, 'lane.log'), `2026-11-08T09:00:00Z orchestrator create orchestrator t5 ${fx.own} ${launch}\n`)
   write(path.join(fx.run, 'tmpdir'), fx.T)
+  if (configdir) write(path.join(fx.run, 'configdir'), configdir)
   write(path.join(fx.run, 'limits.log'), `${L(0)} orchestrator account 2026-11-09T12:00:00Z\n`)
   write(path.join(fx.run, 'events.log'), '')
-  const cfg = fx.coreEnv.CLAUDE_CONFIG_DIR, was = process.env.CLAUDE_CONFIG_DIR
-  process.env.CLAUDE_CONFIG_DIR = cfg
+  const was = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfg ?? fx.coreEnv.CLAUDE_CONFIG_DIR
   try { fx.sessionFile = sessionFileOf('t5') } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was }
   write(fx.sessionFile, 'S-orch\n')
   fx.launch = launch
   return fx
-})()
+}
+const coreOrch = neverCleared()
 /** Sets the fake's hc get status to the Claude Code state `st`, or null for no agent, renamed into place. */
 const setCoreStatus = (fx, st) => {
   const p = fx.coreEnv.DCTR_FAKE_STATE, j = JSON.parse(fs.readFileSync(p, 'utf8'))
   j.hcGet = { status: st === null ? null : { app: 'claude-code', state: st } }
   fs.writeFileSync(`${p}.t`, JSON.stringify(j)); fs.renameSync(`${p}.t`, p)
 }
-test('herdr-core wake-all of a never-cleared orchestrator on t5, its session file naming S-orch and no restore file: it restarts it (/exit, then its launch line with --resume S-orch) and then nudges it, all by hc send t5; it prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (E20-R51)', async () => {
+/** wake-all on a neverCleared run with `env`, playing the restart, and its result with `show`, the facts a failure prints. */
+async function wakeNeverCleared(fx, env) {
   let now = 'done'
   const play = setInterval(() => {
     let sent = []
-    try { sent = coreSent(coreOrch) } catch { return }   // a line the fake is still appending
+    try { sent = coreSent(fx) } catch { return }   // a line the fake is still appending
     const want = sent.some((l) => l.includes(' --resume ')) ? 'idle' : sent.includes('t5|/exit') ? null : 'done'
-    if (want !== now) { now = want; setCoreStatus(coreOrch, want) }
+    if (want !== now) { now = want; setCoreStatus(fx, want) }
   }, 20)
   let r
-  try { r = await wakeAll(coreOrch, { env: coreOrch.coreEnv }) } finally { clearInterval(play) }
-  const show = JSON.stringify({ code: r.code, out: r.out, err: r.err, events: evWords(coreOrch), sent: coreSent(coreOrch) })
-  assert.deepEqual(coreSent(coreOrch), ['t5|/exit', `t5|${coreOrch.launch} --resume S-orch`, `t5|${NUDGE}`], show)
-  assert.deepEqual(r.words, ['orchestrator woken'], show)
-  assert.deepEqual(evWords(coreOrch), [`intent orchestrator ${L(0)}`, `woken orchestrator ${L(0)}`], show)
-  assert.equal(r.code, 0, show)
-  assert.equal(shimLog(coreOrch).length, 0, show)
+  try { r = await wakeAll(fx, { env }) } finally { clearInterval(play) }
+  r.show = JSON.stringify({ code: r.code, out: r.out, err: r.err, events: evWords(fx), sent: coreSent(fx) })
+  return r
+}
+/** The answer the never-cleared tests assert: restarted, nudged, woken, exit 0, no herdr call. */
+function assertRestarted(fx, r) {
+  assert.deepEqual(coreSent(fx), ['t5|/exit', `t5|${fx.launch} --resume S-orch`, `t5|${NUDGE}`], r.show)
+  assert.deepEqual(r.words, ['orchestrator woken'], r.show)
+  assert.deepEqual(evWords(fx), [`intent orchestrator ${L(0)}`, `woken orchestrator ${L(0)}`], r.show)
+  assert.equal(r.code, 0, r.show)
+  assert.equal(shimLog(fx).length, 0, r.show)
+}
+test('herdr-core wake-all of a never-cleared orchestrator on t5, its session file naming S-orch and no restore file: it restarts it (/exit, then its launch line with --resume S-orch) and then nudges it, all by hc send t5; it prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (E20-R51)', async () => {
+  assertRestarted(coreOrch, await wakeNeverCleared(coreOrch, coreOrch.coreEnv))
+})
+// r2-F1: the orchestrator's session file sits under the config dir its launch line pinned, /cfgA here, which
+// <run>/configdir names; wake-all runs from a shell whose CLAUDE_CONFIG_DIR is another directory.
+const cfgA = neverCleared({ cfg: path.join(tmp, 'cfgA'), configdir: path.join(tmp, 'cfgA') })
+test('herdr-core wake-all of that never-cleared orchestrator whose session file sits under the config dir <run>/configdir names, run with another CLAUDE_CONFIG_DIR: it restarts and nudges it by hc send t5, prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (r2-F1)', async () => {
+  assertRestarted(cfgA, await wakeNeverCleared(cfgA, cfgA.coreEnv))
+})
+// A run started before start wrote <run>/configdir: the shell's CLAUDE_CONFIG_DIR, where the session file sits, is kept.
+const noCfgFile = neverCleared({ cfg: path.join(tmp, 'cfgB') })
+test('herdr-core wake-all of that never-cleared orchestrator with no <run>/configdir, run with the CLAUDE_CONFIG_DIR its session file sits under: it does not refuse, restarts and nudges it by hc send t5, prints orchestrator woken, logs intent then woken, exits 0 and calls no herdr (r2-F1)', async () => {
+  assertRestarted(noCfgFile, await wakeNeverCleared(noCfgFile, { ...noCfgFile.coreEnv, CLAUDE_CONFIG_DIR: path.join(tmp, 'cfgB') }))
+})
+test('without the sender, the r2-F1 fixtures: the first\'s session file names S-orch under the dir its <run>/configdir names, which is not the CLAUDE_CONFIG_DIR its wake-all runs with; the second has no <run>/configdir and its session file names S-orch under cfgB', () => {
+  assert.equal(fs.readFileSync(path.join(cfgA.run, 'configdir'), 'utf8'), path.join(tmp, 'cfgA'))
+  assert.ok(cfgA.sessionFile.startsWith(path.join(tmp, 'cfgA') + path.sep))
+  assert.notEqual(cfgA.coreEnv.CLAUDE_CONFIG_DIR, path.join(tmp, 'cfgA'))
+  assert.ok(!cfgA.sessionFile.startsWith(cfgA.coreEnv.CLAUDE_CONFIG_DIR + path.sep))
+  assert.equal(fs.readFileSync(cfgA.sessionFile, 'utf8'), 'S-orch\n')
+  assert.equal(fs.existsSync(path.join(noCfgFile.run, 'configdir')), false)
+  assert.ok(noCfgFile.sessionFile.startsWith(path.join(tmp, 'cfgB') + path.sep))
+  assert.equal(fs.readFileSync(noCfgFile.sessionFile, 'utf8'), 'S-orch\n')
 })
 test('without the sender, the never-cleared orchestrator fixture: t5 has no restore file under the run\'s TMPDIR, its session file under the fixture\'s CLAUDE_CONFIG_DIR names S-orch, and the fake answers hc get t5 with done before the test plays it', () => {
   const fx = coreFixture({ state: 'done', session: null })
