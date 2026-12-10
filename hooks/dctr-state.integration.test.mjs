@@ -1,7 +1,8 @@
 // node:test suite over the exports of hooks/dctr-state.mjs that need a real process, git or a stand-in host binary,
-// the rest being tested in process in hooks/dctr-state.test.mjs, and over two exports of hooks/dctr-locks.mjs, pidAlive
-// and runLockDead, reached through dctr-state.mjs's re-export, the rest of them being tested in
-// hooks/dctr-locks.test.mjs. The calls that always exec `herdr` or a herdr-core binary (herdrText, hostExec,
+// the rest being tested in process in hooks/dctr-state.test.mjs, and over pidAlive and runLockDead of
+// hooks/dctr-locks.mjs against a child that has exited, reached through dctr-state.mjs's re-export, withDirLock serving
+// as setup in the hostExec renewal test; hooks/dctr-locks.test.mjs and the landed files its header names test the lock
+// exports otherwise. The calls that always exec `herdr` or a herdr-core binary (herdrText, hostExec,
 // publishToken, waitReady, and alertPaused given a pane) run in a child node process per case that imports
 // dctr-state.mjs, with a stub first on that child's PATH only, under the names herdr and hc: the stub logs each call as
 // one JSON line { bin, args, stdin } and answers with the reply STUB_REPLIES lists at that call's index (the last one
@@ -197,12 +198,15 @@ test('waitReady(w1:p1) at poll 10ms and ready 50ms: ready for a fresh pane with 
     assert.deepStrictEqual(calls(env.STUB_LOG), Array.from({ length: n }, () => ({ bin: 'herdr', args: ['pane', 'get', 'w1:p1'], stdin: '' })), name)
   }
 })
-test('fixture proof: the WAITS table has 10 rows, its replies parse as herdr pane get answers or carry the pane_not_found code, read without waitReady', () => {
-  assert.equal(Object.keys(WAITS).length, 10)
-  for (const [name, [, replies]] of Object.entries(WAITS)) for (const r of replies) {
+test('fixture proof: the WAITS table has 10 rows, its replies parse as herdr pane get answers or carry the pane_not_found code, and the two rows that plant a restore file write { session_id } to pane-w1_p1.restored, w1:p1 with its colon made an underscore, read without waitReady', () => {
+  const all = rows(WAITS)
+  assert.equal(all.length, 10)
+  for (const [name, [, replies]] of all) for (const r of replies) {
     if (r.out) assert.ok(JSON.parse(r.out).result.pane, name)
     if (r.err?.startsWith('{')) assert.equal(JSON.parse(r.err).error.code, 'pane_not_found', name)
   }
+  assert.deepStrictEqual(all.filter(([, [o]]) => o.restored).map(([, [o]]) => JSON.parse(JSON.stringify({ session_id: o.restored }))), [{ session_id: 's-new' }, { session_id: 's-old' }])
+  assert.equal(`pane-${'w1:p1'.replace(/[^A-Za-z0-9_-]/g, '_')}.restored`, 'pane-w1_p1.restored')
 })
 
 // ---------------------------------------------------------------- standDown

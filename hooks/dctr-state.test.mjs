@@ -334,19 +334,30 @@ test('dropGoneGates keeps a gate answered not_found whose file the answer rewrot
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(gatesDir(), 's1.dctr-gate-1.json'), 'utf8')), { tabId: '', paneId: 'w1:pNew' })
   })
 })
-test('dropGoneGates with every gate found takes no lock and logs nothing; with no gates dir it asks nothing and logs nothing', () => {
+// A regular file at <gates>/placement.lock is what a lock taken there would wait on: withDirLock cannot make its
+// directory, and dropGoneGates would log "moved gates not dropped (...)" once the wait ran out.
+const lockInTheWay = () => write(path.join(gatesDir(), 'placement.lock'), 'not a lock')
+test('dropGoneGates with every gate found, and a regular file at <gates>/placement.lock, logs nothing and leaves that file and the four markers; with no gates dir it asks nothing and logs nothing', () => {
   inState(fresh(), () => {
-    plantGates()
+    plantGates(); lockInTheWay()
     const logs = []
     dropGoneGates((m) => logs.push(m), () => 'found')
     assert.deepStrictEqual(logs, [])
-    assert.equal(fs.existsSync(path.join(gatesDir(), 'placement.lock')), false)
-    assert.equal(fs.readdirSync(gatesDir()).length, 4)
+    assert.equal(fs.readFileSync(path.join(gatesDir(), 'placement.lock'), 'utf8'), 'not a lock')
+    assert.equal(fs.readdirSync(gatesDir()).length, 5)
   })
   inState(fresh(), () => {
     const logs = [], asked = []
     dropGoneGates((m) => logs.push(m), (g) => { asked.push(g); return 'not_found' })
     assert.deepStrictEqual([logs, asked], [[], []])
+  })
+})
+test('fixture proof: with lockInTheWay planted, mkdir of <gates>/placement.lock throws EEXIST and the file is regular, read without dropGoneGates or withDirLock', () => {
+  inState(fresh(), () => {
+    lockInTheWay()
+    const lock = path.join(gatesDir(), 'placement.lock')
+    assert.equal(fs.statSync(lock).isFile(), true)
+    assert.throws(() => fs.mkdirSync(lock), { code: 'EEXIST' })
   })
 })
 test('dropGoneGates with a file at the gates dir logs "moved gates could not be listed (<error>); dropping none" and asks nothing', () => {
