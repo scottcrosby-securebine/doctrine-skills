@@ -956,9 +956,9 @@ function coreFake(f, n = 1000) {
 const coreRestore = (t) => { const prev = process.env.TMPDIR; process.env.TMPDIR = childTmp; try { return restoreFile(t) } finally { process.env.TMPDIR = prev } }
 /** create a under herdr-core, spawned: once the fake logs an hc send of /clear, and `restore` is set, the restore file of
  *  the terminal it went to is written naming s2. Resolves to lane()'s result shape and the terminal /clear went to. */
-function coreCreate(f, c, { restore = true } = {}) {
+function coreCreate(f, c, { restore = true, env = {} } = {}) {
   const e = { ...BASE_ENV, ...GIT_ENV, TMPDIR: childTmp, DCTR_ROLE: 'orchestrator', DCTR_RUN: f.run, HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'w1',
-    HERDR_SHIM_DIR: f.shim, HERDR_SHIM_LANELOG: f.laneLog, CLAUDE_CONFIG_DIR: '/x', DCTR_LANE_TIMES: JSON.stringify({ poll: 5, ready: 1500 }), ...c.env }
+    HERDR_SHIM_DIR: f.shim, HERDR_SHIM_LANELOG: f.laneLog, CLAUDE_CONFIG_DIR: '/x', DCTR_LANE_TIMES: JSON.stringify({ poll: 5, ready: 1500 }), ...c.env, ...env }
   const logBefore = bytesOf(f.laneLog)
   return new Promise((resolve, reject) => {
     const child = spawn('node', [LANE, 'create', 'a', f.repo, f.base, handoffOf(f, 'a')], { cwd: f.repo, env: e })
@@ -1032,6 +1032,36 @@ const closeCoreTabs = (c) => { for (const t of c.tabs().filter((x) => x.id !== '
     assert.ok(!exists(f.wt('a')) && !exists(script))
     assert.ok(!branches(f.repo).some((b) => b.startsWith('a ')))
     assert.deepStrictEqual(c.tabs().map((t) => t.id), ['T1'])
+  })
+}
+// herdr-core's launch line runs from tab.new on, so a tab.new that fails leaving no tab id (a transport error after the
+// terminal was made, or an empty reply, which cannot say whether one was) may leave the lane's session working: create
+// removes nothing and names what it left (r5-F1). The undo of a failure carrying a tab id is the restore case above.
+for (const [n, mode, what] of [[3000, 'after', 'fails as a transport error after making the terminal'], [3100, 'empty', 'answers {}']]) {
+  const f = fixture(), c = coreFake(f, n)
+  const r = await coreCreate(f, c, { restore: false, env: { DCTR_FAKE_FAIL: JSON.stringify({ 'herdr-app do tab.new': mode }) } })
+  const calls = c.log(), script = path.join(f.run, 'launch', 'a.sh'), tabs = c.tabs().map((t) => t.id)
+  closeCoreTabs(c)
+  await test(`under herdr-core, when tab.new ${what}, create exits 1 removing nothing: no close sent, the worktree, branch a and the launch file still there and named as left in place beside "the lane may be running", nothing typed, and lane.log as it was (r5-F1)`, () => {
+    const why = () => detail(() => `exit ${r.code} ${said(r)} ${JSON.stringify(calls)}`)
+    assert.equal(r.code, 1, why())
+    assert.ok(r.err.includes('the lane may be running'), why())
+    assert.ok(r.err.endsWith(`, so made the worktree ${f.wt('a')}, the branch a, the launch file ${script}, left in place, and lane.log not written\n`), why())
+    assert.ok(!r.err.includes('undid'), why())
+    assert.ok(!calls.some((x) => /close/.test(x.args[1] ?? '') || x.args[0] === 'send'), why())
+    assert.ok(exists(f.wt('a')) && exists(script), why())
+    assert.ok(branches(f.repo).some((b) => b.startsWith('a ')), why())
+    assert.deepStrictEqual(r.logAfter, r.logBefore)
+  })
+  await test(`without the command, the herdr-core fixture's tab.new under DCTR_FAKE_FAIL ${mode} exits non-zero or answers no terminal, and ${mode === 'after' ? 'has made the tab and its terminal' : 'makes no tab'}`, () => {
+    const g = fixture(), d = coreFake(g, n + 50)
+    const res = spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', g.root, '--argv', JSON.stringify(['true']), '--focus', 'false'],
+      { encoding: 'utf8', env: { ...BASE_ENV, ...d.env, DCTR_FAKE_FAIL: JSON.stringify({ 'herdr-app do tab.new': mode }) }, timeout: 10000 })
+    let reply = null; try { reply = JSON.parse(res.stdout) } catch { /* no reply */ }
+    assert.ok(res.status !== 0 || !reply?.terminal, res.stdout + res.stderr)
+    assert.deepStrictEqual(d.tabs().length, mode === 'after' ? 2 : 1)
+    if (mode === 'after') assert.equal(tabs.length, 2, JSON.stringify(tabs))
+    closeCoreTabs(d)
   })
 }
 {

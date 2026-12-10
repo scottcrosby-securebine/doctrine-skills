@@ -11,9 +11,10 @@
 // it closes the tab by the id its own tab create returned, then removes the worktree, a lane's branch (never merge's,
 // the integration branch) and the launch file. It stops at the first step that fails, a tab close failing other than
 // the tab being gone among them, and removes nothing past it; where tab create returned a pane and no tab id it
-// removes nothing. Its line names what it undid and each thing still in place, and with everything undone the same
-// create can run again. Any other failure leaves what it made: a create failing at or after that call, a
-// failed send of RESUME_LINE included, its pane, worktree, a lane's branch and launch file, which it names, since the
+// removes nothing, and in herdr-core, where the launch line runs from the tab's creation, neither does a tab create that
+// failed with no tab id, a reply with no pane or any other throw, since the lane's session may be running. Its line
+// names what it undid and each thing still in place, and with everything undone the same create can run again. Any
+// other failure leaves what it made: a create failing at or after that call, a failed send of RESUME_LINE included, its pane, worktree, a lane's branch and launch file, which it names, since the
 // role's session may already be working; a reset, its side
 // branch, which it names, with HEAD already at the revision when only the memory file's restore or the lane.log append
 // failed; an archive, the copies it made and any epic it repointed before an epic write failed, naming the copies'
@@ -255,7 +256,7 @@ function create() {
   let before
   try { before = there() } catch (e) { refuse(`${wt} could not be read (${why(e)})`) }
   const made = []
-  let tabId = null, pane = null, script = null, resumeTyped = false
+  let tabId = null, pane = null, script = null, resumeTyped = false, tabAsked = false
   const fail = (why) => {
     const left = resumeTyped ? null : undo()
     if (left === '') process.stderr.write(`dctr-lane: create failed, ${why}; undid what it made (${undid.join(', ')}), and lane.log not written\n`)
@@ -267,9 +268,10 @@ function create() {
   /** Closes the tab by the id its own tab create returned, removes the worktree and the branch where `made` names them
    *  and the launch file, in that order, dropping each from `made` as it goes. Returns '' when all
    *  is undone, else why it stopped, having removed nothing past that step; a tab close that fails other than the tab
-   *  being gone, or a pane with no tab id, removes nothing. */
+   *  being gone, or a pane with no tab id, removes nothing, nor in herdr-core does a tab create that failed with no tab id. */
   const undo = () => {
     if (pane && !tabId) return 'tab create returned no tab id to close'
+    if (host.startsAtCreation && tabAsked && !tabId) return 'tab create failed with no tab id to close, and the lane may be running from its creation'
     if (tabId) {
       // herdr-lint: closeTab answers a gone tab itself; a throw is a failed close, which stops the undo and removes nothing.
       try { host.closeTab(tabId) } catch (e) { return `the tab ${tabId} could not be closed (${why(e)})` }
@@ -331,6 +333,7 @@ function create() {
     }
     // herdr-core runs the launch line as the new terminal's program, so its file must exist before the tab does.
     if (host.startsAtCreation) writeLaunch()
+    tabAsked = true
     // herdr-lint: a failed or empty tab create fails the create, which closes only a tab id this reply carries
     try { ({ id: pane, tabId } = host.laneTab(workspace, `${PREFIX} · ${role}`, wt, launch)) } catch (e) { if (!e.noId) throw e; tabId = e.tabId; fail('herdr made no pane') }
     made.push(`the herdr pane ${pane}`)
