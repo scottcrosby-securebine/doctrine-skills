@@ -1055,7 +1055,7 @@ for (const [n, mode, what] of [[3000, 'after', 'fails as a transport error after
   })
   await test(`without the command, the herdr-core fixture's tab.new under DCTR_FAKE_FAIL ${mode} exits non-zero or answers no terminal, and ${mode === 'after' ? 'has made the tab and its terminal' : 'makes no tab'}`, () => {
     const g = fixture(), d = coreFake(g, n + 50)
-    const res = spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', g.root, '--argv', JSON.stringify(['true']), '--focus', 'false'],
+    const res = spawnSync(path.join(coreBin, 'herdr-app'), ['do', 'tab.new', '--space', 'S1', '--name', 'x', '--folder', g.root, '--argv', JSON.stringify(['sh']), '--focus', 'false'],
       { encoding: 'utf8', env: { ...BASE_ENV, ...d.env, DCTR_FAKE_FAIL: JSON.stringify({ 'herdr-app do tab.new': mode }) }, timeout: 10000 })
     let reply = null; try { reply = JSON.parse(res.stdout) } catch { /* no reply */ }
     assert.ok(res.status !== 0 || !reply?.terminal, res.stdout + res.stderr)
