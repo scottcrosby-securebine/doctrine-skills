@@ -62,7 +62,7 @@ export const isHcNotFound = (e) => appError(e) === 'not_found'
 export const herdrApp = (args) => JSON.parse(hostExec('herdr-app', args))
 
 /** One terminal as `hc get` reports it. A reply that is not JSON throws. */
-const hcGet = (terminal) => JSON.parse(hostExec('hc', ['get', terminal]))
+const hcGet = (terminal, timeout) => JSON.parse(hostExec('hc', ['get', terminal], undefined, timeout))
 
 /** Whether a terminal's program still runs. Only finished and not_found say it does not; any other answer throws. */
 function terminalRuns(terminal) {
@@ -280,7 +280,7 @@ export const hcHost = (env = process.env) => ({
    *  (status null), as herdr reports no agent session for a plain shell. */
   laneReading(id, timeout, note = () => {}) {
     let t
-    try { t = this.hcGet(id) } catch (e) { if (isHcNotFound(e)) return { exists: false }; note('failed', e); return null }
+    try { t = this.hcGet(id, timeout) } catch (e) { if (isHcNotFound(e)) return { exists: false }; note('failed', e); return null }
     const status = t?.state !== 'live' && t?.state !== 'finished' ? null : t.status === null ? 'unknown' : typeof t.status?.state === 'string' ? t.status.state : null
     if (status === null) { note('empty'); return null }
     return { exists: true, status, session: t.status === null ? null : terminalSession(id) }

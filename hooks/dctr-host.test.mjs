@@ -287,13 +287,13 @@ const inTmp = (fn) => {
 }
 const restore = (id, value) => fs.writeFileSync(state.restoreFile(id), typeof value === 'string' ? value : JSON.stringify(value))
 
-test('hcHost laneReading: hc get <id>; a Claude Code status reads its state and the session the terminal\'s restore file names (S-r, E20-R48); status null reads unknown with session null though the restore file names S-r; idle with no restore file, one that is not JSON and one naming an empty session read session null; a reply with no state or a status with no state is null, a failed call null, not_found { exists: false }', () => inTmp(() => {
+test('hcHost laneReading: hc get <id>; a Claude Code status reads its state and the session the terminal\'s restore file names (S-r, E20-R48); status null reads unknown with session null though the restore file names S-r; idle with no restore file, one that is not JSON and one naming an empty session read session null; a reply with no state or a status with no state is null, a failed call null, not_found { exists: false }; the bound a caller gives reaches hc get, and none is passed where it gives none (r8-F1)', () => inTmp(() => {
   const { host, seen } = wired(hcHost(HOST_ENV.hc), 'hcGet',
     { state: 'live', status: { app: 'claude-code', state: 'working' } }, { state: 'live', status: null },
     { state: 'live', status: { app: 'claude-code', state: 'idle' } }, { state: 'live', status: { app: 'claude-code', state: 'idle' } }, { state: 'live', status: { app: 'claude-code', state: 'idle' } },
     {}, { state: 'live', status: {} }, HC_DOWN(), HC_GONE())
   restore('t7', { session_id: 'S-r', transcript_path: '/t.jsonl' })
-  assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'working', session: 'S-r' })
+  assert.deepStrictEqual(host.laneReading('t7', 4321), { exists: true, status: 'working', session: 'S-r' })
   assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'unknown', session: null })
   fs.rmSync(state.restoreFile('t7'))
   assert.deepStrictEqual(host.laneReading('t7'), { exists: true, status: 'idle', session: null })
@@ -305,7 +305,7 @@ test('hcHost laneReading: hc get <id>; a Claude Code status reads its state and 
   assert.equal(host.laneReading('t7'), null)
   assert.equal(host.laneReading('t7'), null)
   assert.deepStrictEqual(host.laneReading('t7'), { exists: false })
-  assert.deepStrictEqual(seen, Array(9).fill(['t7']))
+  assert.deepStrictEqual(seen, [['t7', 4321], ...Array(8).fill(['t7', undefined])])
 }))
 
 /** Writes `id`'s session file, as the cycle hook does (E20-R51), or `value` as given when it is not a session id; `at` sets its mtime in ms. */

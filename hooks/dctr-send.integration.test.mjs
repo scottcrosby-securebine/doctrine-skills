@@ -342,6 +342,24 @@ test('herdr-core wake of an idle terminal on t5 whose session S no warned line n
   assert.deepEqual(coreSent(fx), ['t5|' + NUDGE])
   assert.equal(shimLog(fx).length, 0)
 })
+// r8-F1: clause 2q on herdr-core. A bin first on PATH whose hc takes 6 s over every get, then runs the fake.
+const slowCoreBin = path.join(tmp, 'slowcorebin')
+write(path.join(slowCoreBin, 'hc'), `#!/bin/sh\n[ "$1" = get ] && sleep 6\nexec '${path.join(coreBin, 'hc')}' "$@"\n`), fs.chmodSync(path.join(slowCoreBin, 'hc'), 0o755)
+const slowCore = coreFixture({ state: 'working' })
+slowCore.slowEnv = { ...slowCore.coreEnv, PATH: `${slowCoreBin}:${slowCore.coreEnv.PATH}` }
+test('herdr-core wake of a terminal on t5 reading working, whose hc takes 6 s over every get: exit 0 no sooner than 9.5 s and by 10.8 s, typing nothing, its reads bounded by the time left (r8-F1, clause 2q in herdr-core)', async () => {
+  const r = await sender(slowCore, ['wake', 'a'], { env: slowCore.slowEnv })
+  assert.equal(r.code, 0, show(slowCore, r))
+  assert.ok(r.took >= 9500, `${r.took} ms`)
+  assert.ok(r.took <= 10800, `${r.took} ms`)
+  assert.deepEqual(coreSent(slowCore), [])
+})
+test('without the sender, the slow hc on the r8-F1 fixture\'s PATH takes at least 6 s over hc get t5 and answers it as the fake does, reading working', () => {
+  const t0 = Date.now()
+  const out = execFileSync('hc', ['get', 't5'], { encoding: 'utf8', env: { ...process.env, ...slowCore.slowEnv }, timeout: 20000 })
+  assert.ok(Date.now() - t0 >= 6000, `${Date.now() - t0} ms`)
+  assert.equal(JSON.parse(out).status?.state, 'working', out)
+})
 test('without the sender, the herdr-core fixture answers hc get t5 with the status its case sets and logs the call, and t5\'s restore file under the fixture\'s TMPDIR names S, or is absent for the no-session case', () => {
   for (const [label, opts] of rows(CORE_SEND)) {
     const fx = coreFixture(opts)
