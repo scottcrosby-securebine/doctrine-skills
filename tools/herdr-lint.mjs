@@ -40,8 +40,8 @@
 //   - E2 over seam answers, by design (see THE SEAM below).
 
 //   - Whether the separation a catch DOES make is the right one. `isPaneNotFound` where
-//     `isTabNotFound` was meant satisfies this lint and is still a defect; a mutation entry is what
-//     catches that, and dctr-mutations.mjs carries one.
+//     `isTabNotFound` was meant satisfies this lint and is still a defect; a test of that call site
+//     is what catches that.
 //   - Whether a decision downstream of a correctly-separated call is correct.
 //   - Anything in a selftest. Fixtures deliberately drive degenerate replies; that is their job.
 //   - Data flow. It reads text, not a syntax tree, so it cannot see a herdr result stored in one

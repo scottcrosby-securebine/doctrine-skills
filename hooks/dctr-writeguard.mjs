@@ -1,5 +1,5 @@
 // The orchestrator's write guard: the allowed paths, the path spelling it compares and its context.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import fs from 'node:fs'
 import path from 'node:path'
 import { followKickoff } from './dctr-kickoff.mjs'

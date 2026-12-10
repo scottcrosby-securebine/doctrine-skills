@@ -1,5 +1,5 @@
 // The round guard's decision, the shell lexer it reads commands with, and the symlink walk.
-// Moved out of dctr-lib.mjs, which re-exports what it exported (e20-split).
+// Moved out of dctr-lib.mjs by e20-split; e20-table deleted that file.
 import os from 'node:os'
 import path from 'node:path'
 import { parseRecord } from './dctr-record.mjs'

@@ -3,7 +3,8 @@
 // The seat hook (dctr-seat.mjs) writes its markers, and the gate runner (dctr-gate.mjs) and pane launcher place
 // panes beside one session, all under one lock over one marker directory: a gate that placed itself without the
 // lock would found a second column the next one never sees. Everything here is I/O; the decisions
-// stay pure in the modules dctr-lib.mjs re-exports so the selftests can run them with no herdr present.
+// stay pure in the decision modules beside it (dctr-naming.mjs and the others e20-split moved out of the deleted
+// dctr-lib.mjs), so their tests run them with no herdr present.
 
 import fs from 'node:fs'
 import os from 'node:os'

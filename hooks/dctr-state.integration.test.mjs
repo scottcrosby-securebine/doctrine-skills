@@ -8,8 +8,9 @@
 // one JSON line { bin, args, stdin } and answers with the reply STUB_REPLIES lists at that call's index (the last one
 // past the end), a reply being { out, err, code }. The child prints its result as JSON, which is compared whole.
 // standDown runs in a child too, since it exits. treeHash runs in process over a directory under the temp dir, with
-// GIT_CEILING_DIRECTORIES at it and no system or global git config; its cases over repos are hooks/dctr-cycle.selftest.mjs
-// clauses 1m, 1m2, 1n and 1o, named here and not copied, as are the cases of its clauses 1k, 1l, 1s, 1s2, 1w and 2c7
+// GIT_CEILING_DIRECTORIES at it and no system or global git config; its cases over repos are clauses 1m, 1m2, 1n and 1o of
+// hooks/dctr-cycle.integration.test.mjs, named here and not copied, as are the cases of its clauses 1l and 2c7 and of
+// hooks/dctr-cycle.test.mjs's clauses 1k, 1s, 1s2 and 1w
 // (appendPaused, claimHeld, alertPaused and pauseMessageOnce without a pane), but for one: the test that reads the pid
 // of a child that has exited with pidAlive and runLockDead also reads it with claimHeld, as clause 1l does.
 // dropGoneGates' lock wait runs in process against a lock whose holder is a live child. Every HERDR_*, DCTR_* and GIT_*
