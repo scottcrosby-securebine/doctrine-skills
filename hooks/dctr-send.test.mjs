@@ -8,7 +8,8 @@
 // no argument, as the sender calls them, under the environment and cwd the test sets); followKickoff from
 // dctr-kickoff.mjs given repoOf's answer, as the sender's recordOf builds the call; repoOf, sessionWarned, pauseCode,
 // READY_STATUSES and RESUME_LINE from dctr-pauses.mjs; transcriptEntries from dctr-typerstep.mjs; paneToken from
-// dctr-naming.mjs. It also holds the fixture proofs of hooks/dctr-send.selftest.mjs that need no process (clause 3i,
+// dctr-naming.mjs (hostFor and hostNamed from dctr-host.mjs, which build the host whose laneReading and runLine the
+// sender calls, are tested in hooks/dctr-host.test.mjs). It also holds the fixture proofs of hooks/dctr-send.selftest.mjs that need no process (clause 3i,
 // beside clause 2s, which it proves). Everything the sender does as a process, and every proof that needs a process,
 // git or the herdr shim, is in hooks/dctr-send.integration.test.mjs. Files go under a temp directory this file makes,
 // sets as TMPDIR and removes. Every module-scope table, emptied, trips a test. A title names the case its fixture
@@ -332,3 +333,4 @@ test('sleepMs(120) blocks for at least 120 ms', () => {
   sleepMs(120)
   assert.ok(Date.now() - t0 >= 120)
 })
+

@@ -7,7 +7,7 @@
 //     R13 and R17; R14, R15, R16 and R18 are the typer's; the one paused line it writes with no code, the Codex
 //     watcher's unknown-background line, is 1d12 in hooks/dctr-codex.hooks.integration.test.mjs),
 //     the Notification, StopFailure and UserPromptSubmit events, the alerts and the token, the limits.log line, the
-//     permission mode file, the contained case, a symlinked hooks directory and unreadable stdin; dctr-restore.mjs is
+//     permission mode file and the session file beside it (2pm10 to 2pm12, E20-R50 and R51), the contained case, a symlinked hooks directory and unreadable stdin; dctr-restore.mjs is
 //     spawned once (2c10) and dctr-project.mjs status for 2g2 and 3a18;
 //   - runHook from dctr-cycle.mjs called in this process over every hook-event sequence of up to 4 steps (1x), whose
 //     cost (about a minute of filesystem calls) keeps it out of the fast file, which walks the same oracle to 3 steps;
@@ -56,6 +56,7 @@ import { runRoot, resetTime } from './dctr-run.mjs'
 import { hostOf } from './dctr-codexhost.mjs'
 import * as state from './dctr-state.mjs'
 import { runHook } from './dctr-cycle.mjs'
+import { sessionFileOf } from './dctr-host.mjs'
 
 // No variable of a live session or run reaches this process's in-process calls (a DCTR_RUN would send 1x's
 // StopFailure to that run's limits.log), and its git calls read no config of the caller's.
@@ -1198,7 +1199,7 @@ test('2pm3: the mode is written with auto-cycle off and no role, with no kickoff
   }
 })
 test("2pm4: a subagent's event carrying bypassPermissions writes no mode file, the hook having stood down on the subagent with exit 0", () => {
-  PM.seat = fixture('pm-seat'); const sp = pmPane()
+  PM.seat = fixture('pm-seat'); const sp = PM.sp = pmPane()
   const seat = run(PM.seat, { agent_id: 'seat-1', permission_mode: 'bypassPermissions' }, { HERDR_PANE_ID: sp })
   done.add('2pm4')
   assert.equal(seat.code, 0)
@@ -1217,12 +1218,44 @@ test('2pm6: an event carrying no permission_mode writes no mode file', () => {
   done.add('2pm6')
   assert.equal(modeOf(p), null)
 })
-test('2pm10: in herdr-core with the leaked HERDR_*, an event carrying bypassPermissions exits 0 and writes no mode file, none for the leaked pane id', () => {
-  const f = fixture('pm-core'), before = modes()
+// E20-R51: the session id beside the mode file, keyed the same way, written whether or not the event carries a mode.
+const sessionOf = (p) => { try { return fs.readFileSync(sessionFileOf(p), 'utf8') } catch { return null } }
+test("2pm11: in herdr-core terminal t17 with the leaked HERDR_* (pane id w2Z:p1), an event carrying no permission_mode exits 0 and writes t17's session file holding the payload's session id as its one line, and none for the leaked pane id", () => {
+  // Earlier tests ran events in t17, which leave its session file, so it is removed first.
+  fs.rmSync(sessionFileOf(CORE.HC_TERMINAL_ID), { force: true })
+  PM.coreSess = fixture('pm-core-session'); PM.sessBefore = [sessionOf(CORE.HC_TERMINAL_ID), sessionOf(CORE.HERDR_PANE_ID)]
+  const ps = run(PM.coreSess, {}, CORE)
+  done.add('2pm11')
+  assert.equal(ps.code, 0)
+  assert.equal(sessionOf(CORE.HC_TERMINAL_ID), `${PM.coreSess.session}\n`)
+  assert.equal(sessionOf(CORE.HERDR_PANE_ID), null)
+})
+test("3pm11: without the hook: before the 2pm11 event neither t17 nor the leaked pane id had a session file, the payload carries a non-empty session_id and no permission_mode, and t17's session file is its mode file's path ending .session", () => {
+  need('2pm11')
+  const sent = payload(PM.coreSess)
+  assert.deepStrictEqual(PM.sessBefore, [null, null])
+  assert.equal(typeof sent.session_id, 'string')
+  assert.notEqual(sent.session_id, '')
+  assert.equal('permission_mode' in sent, false)
+  assert.equal(sessionFileOf(CORE.HC_TERMINAL_ID), state.modeFile(CORE.HC_TERMINAL_ID).replace(/\.mode$/, '.session'))
+})
+test("2pm12: the subagent's event of 2pm4, in herdr TUI pane w9:pm<n>, wrote no session file either", () => {
+  need('2pm4')
+  assert.equal(sessionOf(PM.sp), null)
+})
+// E20-R50: herdr-core keys the mode file on the terminal (sessionPane), so a lane launched from it reads its mode.
+test("2pm10: in herdr-core terminal t17 with the leaked HERDR_* (pane id w2Z:p1), an event carrying bypassPermissions exits 0 and writes t17's mode file holding the mode, and none for the leaked pane id", () => {
+  const f = fixture('pm-core'); PM.coreBefore = modes()
   const pc = run(f, { permission_mode: 'bypassPermissions' }, CORE)
+  done.add('2pm10')
   assert.equal(pc.code, 0)
-  assert.deepStrictEqual(modes(), before)
+  assert.equal(modeOf(CORE.HC_TERMINAL_ID), 'bypassPermissions\n')
   assert.equal(modeOf(CORE.HERDR_PANE_ID), null)
+})
+test('3pm10: without the hook: before the 2pm10 event neither t17 nor the leaked pane id had a mode file', () => {
+  need('2pm10')
+  assert.equal(PM.coreBefore.includes(path.basename(state.modeFile(CORE.HC_TERMINAL_ID))), false)
+  assert.equal(PM.coreBefore.includes(path.basename(state.modeFile(CORE.HERDR_PANE_ID))), false)
 })
 // A symlink at the pane's mode file path, pointing at a file of its own.
 test("2pm7: with a symlink planted at the pane's mode file path, the event exits 0, leaves the link's target byte for byte unchanged and leaves a regular mode file holding the mode", () => {

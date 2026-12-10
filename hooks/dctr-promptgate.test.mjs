@@ -141,10 +141,21 @@ test('gate on a marked string prompt with no session_id field in a herdr TUI pan
   assert.deepEqual(gated('pnos'), { session_id: null, at: gated('pnos').at })
 })
 
-test('gate on a marked string prompt in a herdr-core terminal that inherited a pane id whose restore file names its session returns the no-pane block and writes no gated marker', async () => {
-  restore('pcore', 's1')
-  assert.equal(await gate(JSON.stringify({ prompt: RESUME_MARK, session_id: 's1' }), CORE('pcore')), block('this session has no herdr pane'))
+test('gate on a marked string prompt s1 in herdr-core terminal term-1 that inherited pane id pcore, term-1\'s restore file naming s1: returns the empty string and writes no gated marker for term-1 or pcore (E20-R48)', async () => {
+  restore('term-1', 's1')
+  assert.equal(await gate(JSON.stringify({ prompt: RESUME_MARK, session_id: 's1' }), CORE('pcore')), '')
+  assert.equal(gated('term-1'), null)
   assert.equal(gated('pcore'), null)
+  fs.rmSync(restoreFile('term-1'))
+})
+
+test('gate on a marked string prompt s1 in herdr-core terminal term-1 that inherited pane id pcore2, pcore2\'s restore file naming s1 and term-1\'s s-new: returns the another-session block and writes the gated marker for term-1 naming s1, none for pcore2 (E20-R48)', async () => {
+  restore('pcore2', 's1')
+  restore('term-1', 's-new')
+  assert.equal(await gate(JSON.stringify({ prompt: RESUME_MARK, session_id: 's1' }), CORE('pcore2')),
+    block('the auto-cycle\'s /clear started session s-new in this pane, not this one'))
+  assert.deepEqual(gated('term-1'), { session_id: 's1', at: gated('term-1').at })
+  assert.equal(gated('pcore2'), null)
 })
 
 test('fixture proof: restore writes, under this file\'s temp directory, a file naming the session it is given, and gated reads null for a pane gate never ran in', () => {

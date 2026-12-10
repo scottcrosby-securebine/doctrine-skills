@@ -1,5 +1,5 @@
-// node:test suite over hooks/dctr-host.mjs where it reaches a process, ported clause by clause from the old
-// dctr-host.selftest.mjs. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
+// node:test suite over hooks/dctr-host.mjs where it reaches a process. A title starting `clause <id>` whose id the old
+// dctr-host.selftest.mjs carried ports that clause; every other title is a new test and ports no clause. A fake host, dctr-host.fake.mjs, is linked first on PATH as `herdr`, `herdr-app` and `hc`,
 // so one model of spaces, tabs and panes answers whichever CLI a host calls, in that CLI's measured reply shapes, and
 // logs every call; python3 is the real one behind a wrapper that writes down its arguments.
 //
@@ -12,10 +12,12 @@
 // launcher, every row run once per host. Across the table, a row's assertions read some of: the model the fake keeps,
 // its call log, the launcher's status and output, result and count files, markers, the state directory and what a
 // pane printed; and every row asserts each host called only its own CLIs.
+// Part A2, the lane methods laneTab, runLine, laneReading, waitLaneReady and closeTab, one table over both hosts: a title starting
+// `lane <host>:` names the case, the call the fake logs or the model it keeps, and the answer asserted.
 // Then the clause-3 proofs of the fixtures part B stands on, with the fake alone.
 //
-// Tests run serially in file order: the fake's model is shared state, and each test starts from the model the old
-// clause started from, which an earlier test may have set, so a test selected alone by name is not a run of this
+// Tests run serially in file order: the fake's model is shared state, and each ported test starts from the model the
+// old clause started from, which an earlier test may have set, so a test selected alone by name is not a run of this
 // file. A unit call whose answer, against a throw, is the behaviour under test is captured as a value before it is
 // asserted on; any other unit call is made directly, so its throw fails the test as an error. Every
 // child this file spawns directly runs under a timeout that kills it with SIGKILL; the programs the fake runs in panes
@@ -31,7 +33,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { SIDE_CAP, shq } from './dctr-naming.mjs'
+import { SIDE_CAP, shq, tabCreateArgs } from './dctr-naming.mjs'
 
 const LIMIT = { timeout: 30000, killSignal: 'SIGKILL' }
 const HERE = import.meta.dirname
@@ -43,6 +45,8 @@ if (tmpRoot.includes(':')) throw new Error(`the temp directory ${JSON.stringify(
 if (/cat_x/.test(tmpRoot) || /cat_x/.test(HERE)) throw new Error(`the temp directory ${JSON.stringify(tmpRoot)} or the checkout ${JSON.stringify(HERE)} holds cat_x, which clause 1o2 would find in an argument on correct code`)
 const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dctr-host-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+// The session files herdr-core's laneReading reads in this process sit under the config dir, which must never be the real one here.
+process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'cfg')
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
 for (const name of ['herdr', 'herdr-app', 'hc']) {
   fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec node ${shq(path.join(HERE, 'dctr-host.fake.mjs'))} "$0" "$@"\n`)
@@ -109,7 +113,8 @@ const v = (fn) => { try { return fn() } catch (e) { return { threw: e.message } 
 /** The fake called directly, no seam: clause 3's witness. */
 const direct = (name, args, fail = {}) => spawnSync(path.join(bin, name), args, { encoding: 'utf8', env: { ...process.env, DCTR_FAKE_FAIL: JSON.stringify(fail) }, ...LIMIT })
 
-const { herdrHost, hcHost, gateAnswer, hcArgv } = await import('./dctr-host.mjs')
+const { herdrHost, hcHost, gateAnswer, hcArgv, sessionFileOf } = await import('./dctr-host.mjs')
+const { restoreFile } = await import('./dctr-state.mjs')
 const HOST_ENV = {
   herdr: { TERM_PROGRAM: 'herdr', HERDR_ENV: '1', HERDR_WORKSPACE_ID: 'S1', HERDR_PANE_ID: 'P1', HERDR_TAB_ID: 'T1' },
   // The measured herdr-core case: a core first started from a TUI pane leaks that pane's HERDR_* into every terminal.
@@ -667,6 +672,104 @@ for (const [h, host] of Object.entries(HOSTS)) {
     assert.equal(ans({ tabId: 'T404', paneId: 'P2', ...tag }), 'not_found')
     assert.equal(ans({ paneId: 'P2', ...tag }, { [READ[h].pane]: 'transport' }), 'failed')
     assert.equal(ans({ paneId: 'P404', ...foreign }), 'failed')
+  })
+}
+
+// ------------------------------------------------------------------ part A2: the lane methods (S1), one table, both hosts
+// Per host: the CLI call laneTab makes and the one runLine makes, as the fake logs them (bin and argv), and the
+// laneReading fault key.
+const LANE = {
+  herdr: { tab: (space, label, cwd) => ({ bin: 'herdr', args: tabCreateArgs(space, label, cwd) }), run: (id, line) => ({ bin: 'herdr', args: ['pane', 'run', id, line] }), read: 'herdr pane get', create: 'herdr tab create' },
+  hc: { tab: (space, label, cwd, launch) => ({ bin: 'herdr-app', args: ['do', 'tab.new', '--space', space, '--name', label, '--folder', cwd, '--argv', JSON.stringify(hcArgv(cwd, launch)), '--focus', 'false'] }), run: (id, line) => ({ bin: 'hc', args: ['send', id, line] }), read: 'hc get', create: 'herdr-app do tab.new' },
+}
+test('LANE holds a herdr row and an hc row', () => assert.deepStrictEqual(rows(LANE).map(([k]) => k), ['herdr', 'hc']))
+for (const [h, host] of Object.entries(HOSTS)) {
+  const L = LANE[h]
+  let made
+  test(`lane ${h}: laneTab makes tab lbl in S1 with one call, the argv S1 names, and answers { id: its pane (TUI) or terminal (herdr-core), tabId }; no line is typed`, () => {
+    fresh()
+    made = host.laneTab('S1', 'dctr · a', '/w d', 'sh /r/a.sh')
+    const tab = allTabs(model()).find((x) => x.id === made.tabId)
+    assert.equal(tab?.name, 'dctr · a')
+    assert.deepStrictEqual(made, { id: h === 'hc' ? tab?.panes[0]?.terminal : tab?.panes[0]?.pane, tabId: tab?.id })
+    assert.equal(typeof made.id, 'string')
+    assert.deepStrictEqual(calls(), [L.tab('S1', 'dctr · a', '/w d', 'sh /r/a.sh')])
+    if (h === 'hc') assert.deepStrictEqual(tab?.panes[0]?.argv, hcArgv('/w d', 'sh /r/a.sh'))
+  })
+  test(`lane ${h}: runLine types its line with one call, the argv S1 names`, () => {
+    fresh()
+    made = host.laneTab('S1', 'dctr · a', '/w', 'sh /r/a.sh')
+    host.runLine(made.id, 'sh /r/a.sh')
+    assert.deepStrictEqual(calls().slice(1), [L.run(made.id, 'sh /r/a.sh')])
+  })
+  test(`lane ${h}: laneTab whose create answers empty throws noId with no tab id; one whose create failed throws without noId`, () => {
+    fresh()
+    const empty = withFail({ [L.create]: 'empty' }, () => { try { host.laneTab('S1', 'l', '/w', 'x'); return null } catch (e) { return [e.noId, e.tabId] } })
+    const failed = withFail({ [L.create]: 'transport' }, () => { try { host.laneTab('S1', 'l', '/w', 'x'); return null } catch (e) { return [e.noId ?? null, e.tabId ?? null] } })
+    assert.deepStrictEqual(empty, [true, null])
+    assert.deepStrictEqual(failed, [null, null])
+  })
+  test(`lane ${h}: laneReading of a lane tab is a reading with session null, of an id the host does not have { exists: false }, and under a failed read null`, () => {
+    fresh(h === 'hc' ? { hcGet: { status: { app: 'claude-code', state: 'idle' } } } : {})
+    made = host.laneTab('S1', 'l', '/w', 'x')
+    const read = v(() => host.laneReading(made.id))
+    // The fake's TUI pane get carries no agent_status; its hc get carries the status this model merges in.
+    assert.deepStrictEqual(read, h === 'hc' ? { exists: true, status: 'idle', session: null } : { exists: true, status: undefined, session: null })
+    assert.deepStrictEqual(v(() => host.laneReading(h === 'hc' ? 't404' : 'P404')), { exists: false })
+    assert.equal(withFail({ [L.read]: 'transport' }, () => v(() => host.laneReading(made.id))), null)
+  })
+  if (h === 'hc') {
+    test('lane hc: laneReading of a terminal whose hc get carries status null reads unknown', () => {
+      fresh({ hcGet: { status: null } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'unknown', session: null })
+    })
+    test('lane hc: a lane terminal whose hc get reads idle, with no restore file, reads session null with no session file and S-live once its session file names S-live, as the cycle hook writes it for a session never cleared (E20-R51)', () => {
+      fresh({ hcGet: { status: { app: 'claude-code', state: 'idle' } } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      const was = process.env.TMPDIR
+      process.env.TMPDIR = fs.mkdtempSync(path.join(tmp, 'sf-'))
+      try {
+        assert.ok(!fs.existsSync(restoreFile(made.id)))
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: null })
+        fs.mkdirSync(path.dirname(sessionFileOf(made.id)), { recursive: true })
+        fs.writeFileSync(sessionFileOf(made.id), 'S-live\n')
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: 'S-live' })
+      } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; fs.rmSync(sessionFileOf(made.id), { force: true }) }
+    })
+  }
+  test(`lane ${h}: waitLaneReady of an id the host does not have (P404, t404) calls fail with the pane <id> is gone after one read, in each of fresh, after the launch line and for RESUME_LINE`, () => {
+    fresh()
+    const id = h === 'hc' ? 't404' : 'P404'
+    for (const opts of [{ fresh: true }, {}, { resume: true }]) {
+      const n0 = calls().length, said = []
+      const r = v(() => host.waitLaneReady(id, { ...opts, times: { poll: 1, ready: 5000 }, fail: (m) => { said.push(m); throw new Error('stop') } }))
+      assert.deepStrictEqual([r, said], [{ threw: 'stop' }, [`the pane ${id} is gone`]], JSON.stringify(opts))
+      assert.equal(calls().length - n0, 1, JSON.stringify(opts))
+    }
+  })
+  if (h === 'hc') {
+    test('lane hc: a lane terminal whose hc get reads idle is ready after the launch line at once; for RESUME_LINE it waits for its restore file (TMPDIR under this file\'s temp dir), calling fail naming the restore file with none, and is ready once the file names S-new, which laneReading then reports', () => {
+      fresh({ hcGet: { status: { app: 'claude-code', state: 'idle' } } })
+      made = host.laneTab('S1', 'l', '/w', 'x')
+      const was = process.env.TMPDIR
+      process.env.TMPDIR = fs.mkdtempSync(path.join(tmp, 'rf-'))
+      try {
+        const wait = (opts) => v(() => host.waitLaneReady(made.id, { ...opts, times: { poll: 1, ready: 30 }, fail: (m) => { throw new Error(m) } }))
+        assert.equal(wait({}), undefined)
+        assert.deepStrictEqual(wait({ resume: true }), { threw: `the pane ${made.id} did not read ready after /clear, its restore file naming the session herdr reports there, within 30ms` })
+        fs.writeFileSync(restoreFile(made.id), JSON.stringify({ session_id: 'S-new', transcript_path: null }))
+        assert.equal(wait({ resume: true }), undefined)
+        assert.deepStrictEqual(v(() => host.laneReading(made.id)), { exists: true, status: 'idle', session: 'S-new' })
+      } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was }
+    })
+  }
+  test(`lane ${h}: closeTab of the lane tab is closed, again gone, and the tab is out of the model`, () => {
+    fresh()
+    made = host.laneTab('S1', 'l', '/w', 'x')
+    assert.equal(threwOr(() => host.closeTab(made.tabId)), 'closed')
+    assert.equal(threwOr(() => host.closeTab(made.tabId)), 'gone')
+    assert.ok(!allTabs(model()).some((x) => x.id === made.tabId))
   })
 }
 

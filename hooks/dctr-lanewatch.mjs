@@ -1,24 +1,26 @@
 // doctrine — the lane watcher (E15 The lane watcher, Recovery): one process per run, outside every session.
 //
-//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir, and
-//                                          start the watcher in a pane of its own
+//   node hooks/dctr-lanewatch.mjs start    run from the orchestrator: record it in lane.log, write <run>/tmpdir,
+//                                          <run>/configdir and <run>/host, and start the watcher in a pane of its own
 //   node hooks/dctr-lanewatch.mjs stop     end the watcher: the orchestrator's last step of the run
 //   node hooks/dctr-lanewatch.mjs          the watcher itself, as start's pane runs it
 //
 // The run comes from runRoot(). `start` refuses a checkout whose path holds whitespace, which a lane.log line cannot
 // carry, takes <run>/lanewatch.start.lock so two starts never run at once, and refuses while a watcher holds
 // <run>/lanewatch.lock. It writes <run>/lanewatch.sh, `exec env DCTR_CALLER=watcher DCTR_RUN=<run> DCTR_WATCH_TOKEN=<t>
-// PATH=<path> TMPDIR=<tmp> node <this file>`, since a pane does not inherit the environment, makes a tab and runs
+// PATH=<path> TMPDIR=<tmp> CLAUDE_CONFIG_DIR=<cfg> node <this file>`, <cfg> the config dir launchCommand in dctr-run.mjs pins, since a pane does not inherit the environment, makes a tab and runs
 // `sh <that file>` in its pane: the pane refuses a typed line over 1024 bytes, which an inlined PATH passes. The watcher
 // takes <run>/lanewatch.lock itself as its first act (takeRunLock, its token written beside its pid), and refuses while
 // another holds it. start waits up to WAIT_MS for a live holder carrying its own token, and only then writes its TMPDIR
-// to <run>/tmpdir, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
-// `orchestrator`, naming the orchestrator's herdr TUI pane (herdrPane: start refuses without one, in herdr-core too), its checkout and the launch line
+// to <run>/tmpdir, <cfg> to <run>/configdir and the name of the host it runs in (hostFor in dctr-host.mjs: herdr or
+// herdr-core) to <run>/host, which wake-all reads, and appends an orchestrator `create` line to lane.log, under the caller tag
+// `orchestrator`, naming the orchestrator's pane as laneCaller in dctr-host.mjs gives it (its herdr TUI pane, or its herdr-core
+// terminal; start refuses where laneCaller does), its checkout and the launch line
 // `sh <run>/launch/orchestrator.sh`, the file holding the launch command built from its own environment (carrying
 // launchFlags for the mode file of the pane start runs in, read when the file runs, then the file's own arguments), so the line
 // stays short whatever the length of its PATH. A start whose tab, pane or wait fails closes the tab it made, releases
 // its lock, writes neither, and exits 1 with one line. Before each poll the watcher re-reads the lock and renews it,
-// and ends once it no longer names this watcher; herdr( calls renew it too. stop signals only a live holder whose lock
+// and ends once it no longer names this watcher; its host calls (herdr( and hostExec) renew it too. stop signals only a live holder whose lock
 // was renewed within 3 * POLL_MS, waits for it to release the lock, removes a lock only when its holder has exited, says which of these it did, and touches no
 // other. Contained (DCTR_VIEW_REQUEST_DIR set) start and the watcher refuse with no pane call.
 //
@@ -43,10 +45,14 @@
 //                                <name>, the marker dctr-send.mjs leaves for a message it held without a nudge
 //   limit <role> <kind> <L> ...  each new limits.log line: an account line names its reset time and the wake-all
 //                                command, a model line `/model`, an other line its error
-// A pane read that fails or comes back empty is unknown: no exit event, and the watcher types nothing ever. It shows a
-// notification for the first account line of an episode, and none for later ones until events.log holds a woken line
+// Every pane read goes through the host seam in dctr-host.mjs (hostFor): laneReading, a herdr TUI pane's `pane get` or a
+// herdr-core terminal's `hc get`, whose session is the one the terminal's session file or restore file names while hc
+// reports an agent (terminalSession in dctr-host.mjs).
+// A pane read that fails or comes back empty is unknown: no exit event, and the watcher types nothing ever. In the herdr
+// TUI it shows a `herdr notification show` notification for the first account line of an episode, and none for later ones until events.log holds a woken line
 // written after that notification, and one for each unwoken, unfinished or skip line naming the orchestrator; each
-// inside a catch that never sends again, and writes `notified <line index> <word>` for each stall it notified, the
+// inside a catch that never sends again. In herdr-core no notification command is measured, so it shows none, and
+// every events.log line, the notified lines among them, is written as in the TUI. It writes `notified <line index> <word>` for each stall it notified, the
 // stall line's index in events.log. What it has reported survives a restart through events.log: a report, a limit
 // line, an account episode's notification and a stall's notification already there are not raised again, nor a
 // deadline for the same wave line, a held for the same marker, a ready for the same entry, a pause for the same record
@@ -70,14 +76,14 @@ import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { herdr } from './dctr-state.mjs'
 import { restoreFile, modeFile, stateDir, takeRunLock, releaseRunLock, ownsRunLock, runLockHolder, runLockDead, holderAlive, ownPidNs, sameHolder, sleepMs } from './dctr-state.mjs'
 import { laneOf, laneRoles, parseLimits, parseWakeLines, runRoot, laneLogPathRefusal, launchFlags, launchCommand } from './dctr-run.mjs'
 import { followKickoff } from './dctr-kickoff.mjs'
 import { repoOf, standingPauses, ownPauses, pausingStates, pauseCode, lastOnOffEntry, sessionWarned, endsReady, READY_STATUSES } from './dctr-pauses.mjs'
 import { resolveTier, firstUsage, HANDOFF_COST_TOKENS } from './dctr-usage.mjs'
 import { transcriptEntries, entryText } from './dctr-typerstep.mjs'
-import { tabCreateArgs, shq, PREFIX, herdrPane } from './dctr-naming.mjs'
+import { shq, PREFIX } from './dctr-naming.mjs'
+import { hostFor, laneCaller } from './dctr-host.mjs'
 import { bridgeFile } from './dctr-bridge.mjs'
 
 /** WS-1: the poll interval, the ready limit and the bridge expiry. */
@@ -104,7 +110,7 @@ function recordOf(dir) {
 }
 
 /** The watcher's state over one run; `poll()` reads every source once and appends what is new. */
-export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), out = (s) => process.stdout.write(s) } = {}) {
+export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), out = (s) => process.stdout.write(s), host = hostFor(process.env) } = {}) {
   const eventsFile = path.join(run, 'events.log'), name = runName(run)
   // The pane: a line printed while the status row stands ends that row first, so it sits on a row of its own.
   let statusRow = false
@@ -116,7 +122,7 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
     say(line)
     if (waits) loud(text)
   }
-  const notify = (title) => { try { herdr(['notification', 'show', title, '--sound', 'request']) } catch { /* shown or not, never sent again */ } }
+  const notify = (title) => { try { host.notify(title) } catch { /* shown or not, never sent again */ } }
   // An event an earlier watcher raised is not raised again after a restart: `restored` holds the events.log texts (a
   // past-tier line by its prefix), and a raise it holds is dropped once, after which the in-process sets carry it. The
   // texts carry the identity those sets key on: a deadline its wave line, a ready its entry, a pause its record line, an
@@ -179,13 +185,10 @@ export function createWatcher(run, { plugin = path.dirname(path.dirname(SELF)), 
   let paneStatus
   /** The pane's session id, null for a pane with no agent session, undefined when the read failed or came back empty. */
   function paneSession(pane) {
-    let reply
-    try { reply = herdr(['pane', 'get', pane]) } catch { return undefined }
-    const p = reply?.result?.pane
-    if (!p) return undefined
-    paneStatus = p.agent_status
-    const s = p.agent_session?.value
-    return typeof s === 'string' && s !== '' ? s : null
+    const r = host.laneReading(pane)
+    if (!r?.exists) return undefined
+    paneStatus = r.status
+    return typeof r.session === 'string' ? r.session : null
   }
 
   function session(role, lane) {
@@ -314,27 +317,35 @@ const why = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0]
 function start(run) {
   const checkout = repoOf(path.join(process.cwd(), '.git'), fs.existsSync)
   if (laneLogPathRefusal(checkout)) fail(laneLogPathRefusal(checkout))
-  const pane = herdrPane(process.env), workspace = process.env.HERDR_WORKSPACE_ID
-  if (!pane || !workspace) fail('no herdr pane (HERDR_PANE_ID in a herdr TUI session) or no HERDR_WORKSPACE_ID: start runs in the orchestrator\'s pane')
+  const host = hostFor(process.env), caller = laneCaller(process.env, host)
+  if (caller.refusal) fail(`${caller.refusal}: start runs in the orchestrator's pane`)
+  const pane = caller.id
   fs.mkdirSync(run, { recursive: true })
   const lock = path.join(run, 'lanewatch.lock'), startLock = path.join(run, 'lanewatch.start.lock')
   if (!takeRunLock(startLock)) fail(`another start holds ${startLock}`)
   process.on('exit', () => releaseRunLock(startLock))
   if (held(lock)) fail(`a watcher already holds ${lock}`)
   const tmp = process.env.TMPDIR || os.tmpdir(), envPath = process.env.PATH ?? ''
+  // launchCommand's config dir: a herdr-core reader finds a session file under it (sessionFileOf in dctr-host.mjs).
+  const cfg = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
   // The token names this start's watcher: start waits for a lock carrying it, so a watcher launched any other way is
   // never taken for its own.
   const script = path.join(run, 'lanewatch.sh'), token = crypto.randomUUID()
-  fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} node ${shq(SELF)}\n`)
+  fs.writeFileSync(script, `exec env DCTR_CALLER=watcher DCTR_RUN=${shq(run)} DCTR_WATCH_TOKEN=${token} PATH=${shq(envPath)} TMPDIR=${shq(tmp)} CLAUDE_CONFIG_DIR=${shq(cfg)} node ${shq(SELF)}\n`)
   let tab = null
-  const undo = (m) => { if (tab) { try { herdr(['tab', 'close', tab]) } catch { /* gone already */ } } fail(m) }
+  // herdr-lint: closeTab answers a gone tab itself; a failed close is left as it is, and nothing is removed on it.
+  const undo = (m) => { if (tab) { try { host.closeTab(tab) } catch { /* a failed close leaves the tab */ } } fail(m) }
   let made
-  // A failed create is a refusal: no tab is known yet, so it closes nothing. Its reply is read below, outside the try.
-  try { made = herdr(tabCreateArgs(workspace, `${PREFIX} · watcher`, checkout)) } catch (e) { undo(`the watcher's tab was not made: ${why(e)}`) }
-  tab = made?.result?.tab?.tab_id ?? null
-  const watcher = made?.result?.root_pane?.pane_id
-  if (!watcher) undo('no pane was made for the watcher')
-  try { herdr(['pane', 'run', watcher, `sh ${shq(script)}`]) } catch (e) { undo(`the watcher's pane did not run it: ${why(e)}`) }
+  // A failed create is a refusal: no tab is known yet, so it closes nothing; one that answered with no lane id may have
+  // made a tab, which its throw names.
+  const watchLine = `sh ${shq(script)}`
+  try { made = host.laneTab(caller.space, `${PREFIX} · watcher`, checkout, watchLine) } catch (e) {
+    if (e.noId) { tab = e.tabId; undo('no pane was made for the watcher') }
+    undo(`the watcher's tab was not made: ${why(e)}`)
+  }
+  tab = made.tabId
+  const watcher = made.id
+  if (!host.startsAtCreation) try { host.runLine(watcher, watchLine) } catch (e) { undo(`the watcher's pane did not run it: ${why(e)}`) }
   const until = Date.now() + WAIT_MS
   for (;;) {
     const h = runLockHolder(lock)
@@ -343,6 +354,8 @@ function start(run) {
     sleepMs(100)
   }
   fs.writeFileSync(path.join(run, 'tmpdir'), tmp)
+  fs.writeFileSync(path.join(run, 'configdir'), cfg)
+  fs.writeFileSync(path.join(run, 'host'), host.name)
   const launchFile = path.join(run, 'launch', 'orchestrator.sh')
   const launch = launchCommand({ cwd: checkout, role: 'orchestrator', run, model: `"$(cat ${shq(path.join(run, 'model', 'orchestrator'))})"`, flags: launchFlags(modeFile(pane)) })
   fs.mkdirSync(path.dirname(launchFile), { recursive: true })

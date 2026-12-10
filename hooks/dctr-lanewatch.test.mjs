@@ -12,8 +12,13 @@
 // parse; it never reaches a herdr server. Each defect case sits beside its known-good twin. A title starting "clause 2x:"
 // ports that clause of hooks/dctr-lanewatch.selftest.mjs, holding every conjunct of it as its own assertion in that
 // clause's order; it names the case its fixture belongs to and the answer the test asserts for it, nothing beyond those
-// inputs. A title with no clause name ports no clause: the proof that the shim's log marks a typing call as typed, which
-// clause 2e's no-typing assertion rests on, the proof that its log keeps argument boundaries and its reply files keep pane ids apart, the mutant sweep's tests, the direct tests of createWatcher's returned methods and of clearDeadLock, and watch called as start calls it, each naming its cases and the answer asserted. Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
+// inputs. A title with no clause name ports no clause and names its cases and the answer asserted. It is one of: a
+// proof about the shim (that its log marks a typing call as typed, which clause 2e's no-typing assertion rests on, and
+// that its log keeps argument boundaries and its reply files keep pane ids apart) or about every fixture in this file,
+// a mutant sweep test, a direct test of createWatcher's returned methods, of clearDeadLock or of watch called as start
+// calls it, or a herdr-core test (a watcher handed a herdr-core host whose hc get is replaced in process, its lane's
+// session named by a restore file or by the session file the cycle hook writes (E20-R51), the proof of that fixture,
+// and each host's notify). Titles starting "clause 3" prove, without running the watcher, that the fixtures carry what the clause 2
 // tests rest on; clause 3g is split, its held fixture half here and its claude stub half in the integration file.
 // The tests share fixtures, TMPDIR and the shim's state, and run in file order: some read what an earlier test left,
 // and each of those first calls need(), which throws a plain Error, never an assertion, when that earlier test did not
@@ -34,7 +39,7 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dctr-lanewatc
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const T = path.join(tmp, 'T'); fs.mkdirSync(T)
 process.env.TMPDIR = T
-// Nothing here names a mode file, but the config dir must never be the real one.
+// The herdr-core tests write session files under the config dir, which must never be the real one.
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'config')
 for (const k of Object.keys(process.env)) if (/^(DCTR_|HERDR_)/.test(k)) delete process.env[k]
 const write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t) }
@@ -77,6 +82,7 @@ const lanewatch = await import('./dctr-lanewatch.mjs')
 const { createWatcher, POLL_MS, READY_LIMIT_MS, BRIDGE_EXPIRY_MS } = lanewatch
 const { restoreFile, stateDir, takeRunLock, ownsRunLock, releaseRunLock } = await import('./dctr-state.mjs')
 const { bridgeFile } = await import('./dctr-bridge.mjs')
+const { hcHost, herdrHost, sessionFileOf } = await import('./dctr-host.mjs')
 const { pausedLine, pauseReason, pauseCode, standingPauses, pausingStates } = await import('./dctr-pauses.mjs')
 const { parseWakeLines, parseLimits } = await import('./dctr-run.mjs')
 const { parseRecord } = await import('./dctr-record.mjs')
@@ -898,6 +904,69 @@ test('clause 3g (held half): without the watcher: a working pane reads working t
   assert.equal(JSON.parse(g.stdout).result.pane.agent_status, 'working')
   assert.deepEqual(fs.readdirSync(path.join(hm.run, 'pending', 'a')).sort(), ['X1.md', 'X2.md'])
   assert.ok(!fs.existsSync(path.join(hm.run, 'held')))
+})
+
+// ---------------------------------------------------------------- herdr-core (E20-D9c)
+
+// A watcher whose host is herdr-core's, its hc get replaced in process by one answering terminal t5 with `status` (the
+// Claude Code state, or null for no agent), and its own reads of t5 counted. The lane's create line names t5; its
+// session is the one t5's restore file names, written under this file's TMPDIR.
+const coreHost = (status) => {
+  const h = hcHost({ HC_TERMINAL_ID: 't1', TERM_PROGRAM: 'ghostty' })
+  h.asked = []
+  h.hcGet = (id) => { h.asked.push(id); return { state: 'live', status: status === null ? null : { app: 'claude-code', state: status } } }
+  return h
+}
+const coreWatcher = (fx, host) => { process.env.SHIM_DIR = fx.dir; fx.out = ''; return createWatcher(fx.run, { plugin: '/plugin', out: (s) => { fx.out += s }, host }) }
+test('herdr-core watcher, lane a on terminal t5 that hc reports no agent on (status null) though its restore file names S-a: one poll raises exit a t5, reads t5 through hc get once, and makes no herdr call', () => {
+  const fx = fixture({ a: { pane: 't5' } }), h = coreHost(null)
+  write(restoreFile('t5'), JSON.stringify({ session_id: 'S-a', transcript_path: null }))
+  polls(fx, coreWatcher(fx, h))
+  assert.deepEqual(events(fx), ['exit a t5'], show(fx))
+  assert.deepEqual(h.asked, ['t5'])
+  assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('herdr-core watcher, lane a on terminal t5 reading idle, its restore file naming S-a, with a pending marker m1.md: one poll raises held a m1.md and no exit, and makes no herdr call', () => {
+  const fx = fixture({ a: { pane: 't5' } }), h = coreHost('idle')
+  write(restoreFile('t5'), JSON.stringify({ session_id: 'S-a', transcript_path: null }))
+  write(path.join(fx.run, 'pending', 'a', 'm1.md'), '')
+  polls(fx, coreWatcher(fx, h))
+  assert.deepEqual(events(fx), ['held a m1.md'], show(fx))
+  assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('herdr-core watcher, lane a on terminal t6 reading idle, never cleared: no restore file, its session file naming S-a as the cycle hook writes it (E20-R51): one poll raises no event, no exit, and reads t6 through hc get once', () => {
+  const fx = fixture({ a: { pane: 't6' } }), h = coreHost('idle')
+  write(sessionFileOf('t6'), 'S-a\n')
+  polls(fx, coreWatcher(fx, h))
+  assert.deepEqual(events(fx), [], show(fx))
+  assert.deepEqual(h.asked, ['t6'])
+  assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('herdr-core watcher fixture, without the watcher: t6 has no restore file and its session file, under this file\'s CLAUDE_CONFIG_DIR, names S-a', () => {
+  assert.ok(!fs.existsSync(restoreFile('t6')))
+  assert.ok(sessionFileOf('t6').startsWith(process.env.CLAUDE_CONFIG_DIR + path.sep))
+  assert.equal(fs.readFileSync(sessionFileOf('t6'), 'utf8'), 'S-a\n')
+})
+test('herdr-core watcher, an account limit line for a and an unwoken line naming the orchestrator: the limit event and the notified line are written to events.log as in the herdr TUI, with their WAITING ON YOU lines, and no notification is shown: no herdr call at all', () => {
+  const fx = fixture({ a: { pane: 't5' } }), h = coreHost('idle')
+  write(restoreFile('t5'), JSON.stringify({ session_id: 'S-a', transcript_path: null }))
+  write(path.join(fx.run, 'limits.log'), limLine(1, 'a', 'account', RESET) + '\n')
+  write(path.join(fx.run, 'events.log'), `${new Date().toISOString()} unwoken orchestrator 2026-11-09T04:00:00.000Z\n`)
+  polls(fx, coreWatcher(fx, h))
+  const ev = events(fx)
+  assert.equal(ev.filter((e) => e.startsWith('limit a account ')).length, 1, show(fx))
+  assert.ok(ev.includes('notified 0 unwoken'), show(fx))
+  assert.equal((fx.out.match(/>>> WAITING ON YOU: /g) || []).length, 2, fx.out)
+  assert.equal(shimLog(fx).length, 0, show(fx))
+})
+test('the herdr TUI host\'s notify sends herdr notification show <title> --sound request, which the shim logs; herdr-core\'s notify calls nothing', () => {
+  const fx = fixture({ a: {} })
+  process.env.SHIM_DIR = fx.dir
+  try { herdrHost({ TERM_PROGRAM: 'herdr', HERDR_ENV: '1' }).notify('t') } catch { /* the shim answers text that does not parse */ }
+  const h = coreHost('idle')
+  for (const k of ['herdrApp', 'hc', 'hcGet']) h[k] = () => { throw new Error(`${k} called`) }
+  assert.doesNotThrow(() => h.notify('t'))
+  assert.deepEqual(notes(fx).map((e) => e.argv), [['notification', 'show', 't', '--sound', 'request']])
 })
 
 test('clause 3a: without the watcher: the shim answers a null session with no agent_session, a failing pane with exit 1, an empty one with {}, a live one with its session S-up, and a notification with text that does not parse', () => {

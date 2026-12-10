@@ -3,7 +3,8 @@
 // UserPromptSubmit on both hosts (hooks.json, and CODEX_HOOKS in dctr-codexinstall.mjs), beside dctr-cycle.mjs. A payload that
 // does not carry RESUME_MARK, neither in its text nor in any string once decoded (carriesMark: a JSON escape can hide
 // it from the text), is never touched: the gate prints nothing and exits 0 before it imports anything but node's own
-// modules. A marked payload whose `prompt` is not a string is blocked. A marked prompt passes only when this pane's restore file names the
+// modules. A marked payload whose `prompt` is not a string is blocked. A marked prompt passes only when this pane's restore file
+// (sessionPane: its herdr TUI pane, or its herdr-core terminal) names the
 // payload's session_id, so the auto-cycle's resume line runs only in the session its /clear started; otherwise the gate
 // prints a block naming the auto-cycle and writes the pane's gated marker, which the typer reads as the /clear not
 // taking. promptGate in dctr-pauses.mjs owns that decision.
@@ -40,9 +41,9 @@ export async function gate(raw, env) {
   try {
     const payload = JSON.parse(raw)
     const { promptGate } = await import('./dctr-pauses.mjs')
-    const { herdrPane } = await import('./dctr-naming.mjs')
+    const { sessionPane } = await import('./dctr-naming.mjs')
     const { restoreFile, gatedFile, writeMarker } = await import('./dctr-state.mjs')
-    const pane = herdrPane(env)
+    const pane = sessionPane(env)
     let restored = null
     // A restore file that is missing, half-written or unreadable names no session, and the line is blocked.
     if (pane) try { restored = JSON.parse(fs.readFileSync(restoreFile(pane), 'utf8')).session_id ?? null } catch { /* none */ }
