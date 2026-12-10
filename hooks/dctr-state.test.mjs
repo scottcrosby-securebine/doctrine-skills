@@ -1,33 +1,37 @@
-// node:test suite over the exports of hooks/dctr-state.mjs and hooks/dctr-locks.mjs that no other landed test file
-// names, each called in process with the arguments its call sites in hooks/*.mjs pass: the run lock readers
-// (sameHolder, pidAlive, runLockHolder, runLockDead), the directory lock (withDirLock, withPlacementLock, LOCK_TIMEOUT,
-// renewHeldLocks), the codex job reader (codexStateDir, codexJobScan, codexJobRecords), the pane index (paneIndexDir,
-// indexPaneSession, sessionsOfPane), the gate markers (movedGateNames, writeDetachedGate, sideColumnReason,
-// dropGoneGates with an injected answer), and the auto-cycle files (recordLineCount, sessionStartFile,
-// writeSessionStart, sessionStartLine, turnEndFile, writeTurnEnd, turnEndLine, claimHeld, appendPaused,
-// pauseMessageOnce, and alertPaused given no pane). Cases carried from hooks/dctr-cycle.selftest.mjs name the old
-// clause in their title. No process is spawned, git and herdr are never run: every test that writes state points
-// TMPDIR and CLAUDE_CONFIG_DIR at a fresh dir under one temp root, removed at exit. The calls that always exec a binary
-// (herdrText, hostExec, publishToken, waitReady, alertPaused given a pane, standDown's exit, treeHash) and the
-// dropGoneGates lock wait, whose holder is a live child process, are in hooks/dctr-state.integration.test.mjs.
-// "A dead pid" here is 2147483646, above every platform's pid ceiling, proved dead without the unit; "a live pid not
-// ours" is this process's parent. Every return is compared whole; a return whose order is readdir's is sorted first,
-// and the title says so. Every table is read through rows(), which fails on an empty table, and every fixture is
-// proved as data without the unit. Titles name the inputs their test runs and the outcome asserted for them, nothing
-// beyond those inputs.
+// node:test suite over cases of hooks/dctr-state.mjs's own exports, the lock protocol it re-exports from
+// dctr-locks.mjs being tested in hooks/dctr-locks.test.mjs and the files that file's header names. Each export is
+// called in process with the arguments its call sites in hooks/*.mjs pass: the placement lock (withPlacementLock), the
+// codex job reader (codexStateDir, codexJobScan, codexJobRecords), the pane index (paneIndexDir, indexPaneSession,
+// sessionsOfPane), the gate markers (movedGateNames, writeDetachedGate, sideColumnReason, dropGoneGates with an
+// injected answer), and the auto-cycle files (recordLineCount, sessionStartFile, writeSessionStart, sessionStartLine,
+// turnEndFile, writeTurnEnd, turnEndLine, appendPaused given a session or a missing record, and pauseMessageOnce and
+// alertPaused given no pane and a pause tagged with a session). No process is spawned, git and herdr are never run:
+// every test that writes state points TMPDIR and CLAUDE_CONFIG_DIR at a fresh dir under one temp root, removed at
+// exit. The calls that always exec a binary (herdrText, hostExec, publishToken, waitReady, alertPaused given a pane,
+// standDown's exit, treeHash) and the dropGoneGates lock wait, whose holder is a live child process, are in
+// hooks/dctr-state.integration.test.mjs. "A live pid not ours" is this process's parent, proved alive without the
+// unit. Every return is compared whole; a return whose order is readdir's is sorted first, and the title says so.
+// Every loop and fixture proof over a table reads it through rows(), which fails on an empty table, and every fixture
+// is proved as data without the unit. Titles name the inputs their test runs and the outcome asserted for them,
+// nothing beyond those inputs.
 //
-// The other exports of the two files are carried by landed test files (each line names the file, then what it imports):
-//   dctr-pane.test.mjs: acquireLock, breakIfOrphaned, breakStaleLock, HERDR_TIMEOUT_MS, holderAlive, interactivePanes,
-//     isPaneNotFound, liveSeatsPartial, lockHolder, ownPidNs, panesDir, PIDLESS_STALE_FACTOR, PLACEMENT_STALE_MS,
-//     publishNs, publishPid, releaseLock, reserveMarker, seatsDir, sideOccupants, statFields, writeMarker
-//   dctr-pane.integration.test.mjs: herdr, acquireLock, breakIfOrphaned, ownPidNs, panesDir, releaseLock, stateDir
-//   dctr-seat.test.mjs: PLACEMENT_WAIT_MS, SESSION_END_WAIT_MS, SWEEP_WAIT_MS
-//   dctr-seat.integration.test.mjs: liveWork, sideOccupants, sleepMs, ownPidNs, PLACEMENT_STALE_MS
+// hooks/dctr-cycle.selftest.mjs also calls writeSessionStart, sessionStartFile, turnEndFile, writeTurnEnd,
+// appendPaused, claimHeld, alertPaused, pauseMessageOnce and treeHash, and carries these cases in its clauses, which
+// are named here and not copied: 1k (appendPaused on a record with no final newline, and its dedup), 1l (claimHeld),
+// 1m, 1m2, 1n and 1o (treeHash), 1s and 1s2 (alertPaused and pauseMessageOnce behind a recorded session start), 1w
+// (appendPaused behind a turn end) and 2c7 (pauseMessageOnce after a typer pause has been raised).
+//
+// The other exports of dctr-state.mjs are carried by landed test files (each line names the file, then the
+// dctr-state.mjs names it imports that are not dctr-locks.mjs's):
+//   dctr-pane.test.mjs: HERDR_TIMEOUT_MS, interactivePanes, isPaneNotFound, liveSeatsPartial, panesDir, reserveMarker,
+//     seatsDir, sideOccupants, writeMarker
+//   dctr-pane.integration.test.mjs: herdr, panesDir, stateDir
+//   dctr-seat.integration.test.mjs: liveWork, sideOccupants
 //   dctr-gate.test.mjs: movedGatePath
 //   dctr-lane.test.mjs: isTabNotFound, modeFile
 //   dctr-send.test.mjs: autoCycleDir, paneClaimHeld, writeMarker, restoreFile, restored, stateDir, handoffLanded,
-//     appendRecordLine, sleepMs, takeRunLock, releaseRunLock, ownsRunLock
-//   dctr-lanewatch.integration.test.mjs: RUN_LOCK_GATE_MS, takeRunLock, releaseRunLock, ownsRunLock, modeFile
+//     appendRecordLine
+//   dctr-lanewatch.integration.test.mjs: modeFile
 //   dctr-typer.integration.test.mjs: claimFile, reserveMarker, autoCycleDir, paneClaimHeld, gatedFile, restoreFile
 //   dctr-promptgate.test.mjs: gatedFile, restoreFile
 //   dctr-codex.hooks.integration.test.mjs: stateDir, seatsDir, restoreFile, stopFactsFile, stopHeldFile,
@@ -43,14 +47,12 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import {
-  sameHolder, pidAlive, runLockHolder, runLockDead, withDirLock, withPlacementLock, LOCK_TIMEOUT,
+  withPlacementLock, LOCK_TIMEOUT,
   codexStateDir, codexJobScan, codexJobRecords, paneIndexDir, indexPaneSession, sessionsOfPane, movedGateNames,
   writeDetachedGate, sideColumnReason, dropGoneGates, recordLineCount, sessionStartFile, writeSessionStart,
-  sessionStartLine, turnEndFile, writeTurnEnd, turnEndLine, claimHeld, appendPaused, pauseMessageOnce, alertPaused,
-  ownPidNs, stateDir, seatsDir, gatesDir, panesDir,
+  sessionStartLine, turnEndFile, writeTurnEnd, turnEndLine, appendPaused, pauseMessageOnce, alertPaused,
+  stateDir, seatsDir, gatesDir, panesDir,
 } from './dctr-state.mjs'
-// dctr-state.mjs imports renewHeldLocks from dctr-locks.mjs and does not re-export it.
-import { renewHeldLocks } from './dctr-locks.mjs'
 
 // A table's rows, failing when the table is emptied.
 const rows = (t) => { const r = Object.entries(t); assert.ok(r.length > 0, 'the fixture table is empty'); return r }
@@ -74,116 +76,11 @@ const parseError = (text) => { try { JSON.parse(text) } catch (e) { return e.mes
 // The message fs.readdirSync throws for `dir`.
 const readdirError = (dir) => { try { fs.readdirSync(dir) } catch (e) { return e.message } throw new Error('listed') }
 
-const DEAD_PID = '2147483646'
 const LIVE_OTHER = String(process.ppid)
-test('fixture proof: process.kill(2147483646, 0) throws ESRCH and process.kill(<this process\'s parent pid>, 0) does not throw, run without pidAlive', () => {
-  assert.throws(() => process.kill(Number(DEAD_PID), 0), { code: 'ESRCH' })
-  assert.doesNotThrow(() => process.kill(Number(LIVE_OTHER), 0))
-})
 
-// ---------------------------------------------------------------- sameHolder, pidAlive
+// ---------------------------------------------------------------- withPlacementLock
 
-// Pairs of holder readings, as lockHolder and runLockHolder return them, with sameHolder's answer.
-const SAME = {
-  'null and null': [null, null, true],
-  'null and a holder': [null, { pid: '5', ns: null }, false],
-  'undefined and undefined': [undefined, undefined, false],
-  'undefined and a holder': [undefined, { pid: '5', ns: null }, false],
-  'one pid, both namespaces null': [{ pid: '5', ns: null }, { pid: '5', ns: null }, true],
-  'one pid, one namespace': [{ pid: '5', ns: 'pid:[1]@2' }, { pid: '5', ns: 'pid:[1]@2' }, true],
-  'one pid, two namespaces': [{ pid: '5', ns: 'pid:[1]@2' }, { pid: '5', ns: 'pid:[1]@3' }, false],
-  'one pid, a namespace and null': [{ pid: '5', ns: 'pid:[1]@2' }, { pid: '5', ns: null }, false],
-  'two pids, one namespace': [{ pid: '5', ns: null }, { pid: '6', ns: null }, false],
-  'run lock readings with two tokens, one pid and namespace': [{ pid: '5', ns: null, token: 'a' }, { pid: '5', ns: null, token: 'b' }, true],
-}
-test('sameHolder: true for two nulls and for readings with one pid and one namespace whatever their tokens, false for undefined, for null against a holder, and for a pid or namespace that differs', () => {
-  for (const [name, [a, b, want]] of rows(SAME)) assert.equal(sameHolder(a, b), want, name)
-})
-test('fixture proof: the SAME rows expect true for 4 pairs, two nulls and the 3 whose pids and namespaces agree, and false for the other 6, read without sameHolder', () => {
-  assert.deepStrictEqual(rows(SAME).filter(([, [, , w]]) => w).map(([n]) => n), ['null and null', 'one pid, both namespaces null', 'one pid, one namespace', 'run lock readings with two tokens, one pid and namespace'])
-  assert.equal(rows(SAME).length, 10)
-  assert.deepStrictEqual(rows(SAME).filter(([, [a, b]]) => a && b && a.pid === b.pid && a.ns === b.ns).map(([n]) => n),
-    ['one pid, both namespaces null', 'one pid, one namespace', 'run lock readings with two tokens, one pid and namespace'])
-})
-
-// Raw pid readings, as lockHolder, runLockHolder and claimHeld (String(c?.pid ?? '')) pass them, with pidAlive's answer.
-const PIDS = {
-  'this process': [String(process.pid), true],
-  'this process\'s parent': [LIVE_OTHER, true],
-  'pid 1, alive under any user': ['1', true],
-  'a dead pid': [DEAD_PID, false],
-  null: [null, false],
-  'the empty string': ['', false],
-  '0': ['0', false],
-  '-5': ['-5', false],
-  '1.5': ['1.5', false],
-  'abc': ['abc', false],
-}
-test('pidAlive: true for this process, its parent and pid 1, false for a dead pid, null, the empty string, 0, -5, 1.5 and abc', () => {
-  for (const [name, [raw, want]] of rows(PIDS)) assert.equal(pidAlive(raw), want, name)
-})
-
-// ---------------------------------------------------------------- runLockHolder, runLockDead
-
-const NS = ownPidNs()
-// Run lock files, each with what runLockHolder reads from it and what runLockDead decides.
-const RUN_LOCKS = {
-  'a dead pid, ns -': [`pid ${DEAD_PID}\nns -\ntoken t1\n`, { pid: DEAD_PID, ns: null, token: 't1' }, true],
-  'a dead pid in this process\'s namespace': [`pid ${DEAD_PID}\nns ${NS ?? '-'}\ntoken \n`, { pid: DEAD_PID, ns: NS, token: '' }, true],
-  'a dead pid in another namespace': [`pid ${DEAD_PID}\nns pid:[1]@other\ntoken t\n`, { pid: DEAD_PID, ns: 'pid:[1]@other', token: 't' }, false],
-  'this process, ns -': [`pid ${process.pid}\nns -\ntoken t\n`, { pid: String(process.pid), ns: null, token: 't' }, false],
-  'a pid line alone': [`pid ${DEAD_PID}\n`, undefined, false],
-  'an empty file': ['', undefined, false],
-  'no final newline': [`pid ${DEAD_PID}\nns -\ntoken t`, undefined, false],
-}
-test('runLockHolder reads { pid, ns, token } from a whole lock file, ns - as null, and undefined from a pid line alone, an empty file and one with no final newline; runLockDead is true only for a dead pid read as ns - or this process\'s namespace', () => {
-  const dir = fresh()
-  for (const [name, [text, holder, dead]] of rows(RUN_LOCKS)) {
-    const lock = path.join(dir, `${Object.keys(RUN_LOCKS).indexOf(name)}.lock`)
-    fs.writeFileSync(lock, text)
-    assert.deepStrictEqual(runLockHolder(lock), holder, name)
-    assert.equal(runLockDead(lock), dead, name)
-  }
-})
-test('runLockHolder is null and runLockDead false for a missing lock; runLockHolder is undefined and runLockDead false for a directory at the lock path', () => {
-  const dir = fresh()
-  assert.equal(runLockHolder(path.join(dir, 'none.lock')), null)
-  assert.equal(runLockDead(path.join(dir, 'none.lock')), false)
-  fs.mkdirSync(path.join(dir, 'dir.lock'))
-  assert.equal(runLockHolder(path.join(dir, 'dir.lock')), undefined)
-  assert.equal(runLockDead(path.join(dir, 'dir.lock')), false)
-})
-test('fixture proof: each RUN_LOCKS text that reads a holder has the pid, ns and token lines and a final newline, and each that reads undefined lacks one of them, read without runLockHolder', () => {
-  const whole = /^pid \d+\nns .+\ntoken \S*\n$/
-  for (const [name, [text, holder]] of rows(RUN_LOCKS)) assert.equal(whole.test(text), holder !== undefined, name)
-})
-
-// ---------------------------------------------------------------- withDirLock, withPlacementLock, LOCK_TIMEOUT, renewHeldLocks
-
-test('LOCK_TIMEOUT is ELOCKTIMEOUT', () => assert.equal(LOCK_TIMEOUT, 'ELOCKTIMEOUT'))
-
-test('withDirLock on a directory not yet made creates it, runs fn holding <dir>/placement.lock with this process\'s pid, returns fn\'s value, and removes the lock', () => {
-  const dir = path.join(fresh(), 'not-yet')
-  let inside = null
-  const got = withDirLock(dir, () => { inside = fs.readFileSync(path.join(dir, 'placement.lock', 'pid'), 'utf8'); return { placed: 'w1:p2' } })
-  assert.deepStrictEqual(got, { placed: 'w1:p2' })
-  assert.equal(inside, String(process.pid))
-  assert.equal(fs.existsSync(path.join(dir, 'placement.lock')), false)
-})
-test('withDirLock whose fn throws rethrows that same error and removes the lock', () => {
-  const dir = fresh(), boom = new Error('fn failed')
-  assert.throws(() => withDirLock(dir, () => { throw boom }), (e) => e === boom)
-  assert.equal(fs.existsSync(path.join(dir, 'placement.lock')), false)
-})
-
-// Locks already in place, as another holder leaves them: the pid file's contents (none for a pid-less lock) and the
-// lock's age in ms, with whether withDirLock, waiting `wait` ms, breaks it.
-const HELD = {
-  'a live pid not ours, 20s old': [LIVE_OTHER, 20000, false],
-  'a dead pid, 20s old': [DEAD_PID, 20000, true],
-  'a dead pid, just made': [DEAD_PID, 0, false],
-  'no pid file, 20s old': [null, 20000, false],
-}
+// A lock already in place, as another holder leaves it: its pid file holding `pid` (none for null), aged `ageMs`.
 const plantLock = (dir, pid, ageMs) => {
   const lock = path.join(dir, 'placement.lock')
   fs.mkdirSync(lock, { recursive: true })
@@ -192,28 +89,6 @@ const plantLock = (dir, pid, ageMs) => {
   fs.utimesSync(lock, t, t)
   return lock
 }
-test('withDirLock waiting 300ms breaks a lock held by a dead pid 20s old and returns fn\'s value; for a live pid not ours 20s old, a dead pid just made and a pid-less lock 20s old it throws code LOCK_TIMEOUT naming the directory and 300ms, never runs fn, and leaves the lock', () => {
-  for (const [name, [pid, age, breaks]] of rows(HELD)) {
-    const dir = fresh(), lock = plantLock(dir, pid, age)
-    let ran = 0
-    if (breaks) {
-      assert.equal(withDirLock(dir, () => ++ran, 300), 1, name)
-      assert.equal(fs.existsSync(lock), false, name)
-    } else {
-      assert.throws(() => withDirLock(dir, () => ++ran, 300), { code: LOCK_TIMEOUT, message: `lock on ${path.basename(dir)} timed out after 300ms` }, name)
-      assert.equal(ran, 0, name)
-      assert.equal(pid === null ? fs.existsSync(lock) : fs.readFileSync(path.join(lock, 'pid'), 'utf8'), pid ?? true, name)
-    }
-  }
-})
-test('fixture proof: plantLock leaves each HELD lock with its pid file or none, mtime at least its age old, read without withDirLock', () => {
-  for (const [name, [pid, age]] of rows(HELD)) {
-    const lock = plantLock(fresh(), pid, age)
-    assert.equal(fs.existsSync(path.join(lock, 'pid')) ? fs.readFileSync(path.join(lock, 'pid'), 'utf8') : null, pid, name)
-    assert.ok(Date.now() - fs.statSync(lock).mtimeMs >= age, name)
-  }
-})
-
 test('withPlacementLock(session, fn) runs fn holding <TMPDIR>/dctr-<session>/placement.lock and returns its value; with that lock held by a live pid not ours and 300ms it throws code LOCK_TIMEOUT naming dctr-<session>', () => {
   const dir = fresh()
   inState(dir, () => {
@@ -224,28 +99,11 @@ test('withPlacementLock(session, fn) runs fn holding <TMPDIR>/dctr-<session>/pla
     assert.throws(() => withPlacementLock('s2', () => 'never', 300), { code: LOCK_TIMEOUT, message: 'lock on dctr-s2 timed out after 300ms' })
   })
 })
-
-test('renewHeldLocks inside withDirLock sets the held lock\'s mtime, aged an hour, to now, and leaves an hour-old lock this process does not hold as it was', () => {
-  const dir = fresh(), other = plantLock(path.join(dir, 'other'), LIVE_OTHER, 3600000)
-  const otherBefore = fs.statSync(other).mtimeMs
-  let aged = null, renewed = null, t0 = null
-  withDirLock(dir, () => {
-    const lock = path.join(dir, 'placement.lock'), old = new Date(Date.now() - 3600000)
-    fs.utimesSync(lock, old, old)
-    aged = fs.statSync(lock).mtimeMs
-    t0 = Date.now()
-    renewHeldLocks()
-    renewed = fs.statSync(lock).mtimeMs
-  })
-  assert.ok(aged < t0 - 3500000, `aged ${aged}`)
-  assert.ok(renewed >= t0 - 2000, `renewed ${renewed} at ${t0}`)
-  assert.equal(fs.statSync(other).mtimeMs, otherBefore)
-})
-test('renewHeldLocks after withDirLock has released its lock does not throw and does not recreate the lock', () => {
-  const dir = fresh()
-  withDirLock(dir, () => null)
-  renewHeldLocks()
-  assert.equal(fs.existsSync(path.join(dir, 'placement.lock')), false)
+test('fixture proof: process.kill(<this process\'s parent pid>, 0) does not throw, and plantLock(<dir>/dctr-s2, that pid, 0) leaves <dir>/dctr-s2/placement.lock with a pid file holding it, read without withPlacementLock', () => {
+  assert.doesNotThrow(() => process.kill(Number(LIVE_OTHER), 0))
+  const dir = fresh(), lock = plantLock(path.join(dir, 'dctr-s2'), LIVE_OTHER, 0)
+  assert.equal(lock, path.join(dir, 'dctr-s2', 'placement.lock'))
+  assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), LIVE_OTHER)
 })
 
 // ---------------------------------------------------------------- codexStateDir, codexJobScan, codexJobRecords
@@ -265,7 +123,7 @@ const JOBS = {
 }
 const plantJobs = (cfg) => {
   const state = path.join(cfg, 'plugins/data/codex-openai-codex/state')
-  for (const [ws, jobs] of Object.entries(JOBS)) {
+  for (const [ws, jobs] of rows(JOBS)) {
     fs.mkdirSync(path.join(state, ws), { recursive: true })
     if (typeof jobs === 'string') fs.writeFileSync(path.join(state, ws, 'jobs'), jobs)
     else if (jobs) for (const [f, t] of Object.entries(jobs)) write(path.join(state, ws, 'jobs', f), t)
@@ -360,7 +218,7 @@ test('sessionsOfPane is [] with no index dir', () => {
 test('fixture proof: plantIndex leaves 6 index entries, state dirs for every session but s2, s6\'s seats a file and s5\'s marker unparseable, read without sessionsOfPane', () => {
   const dir = fresh()
   plantIndex(dir)
-  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'dctr-by-pane')).sort(), Object.keys(INDEX).sort())
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'dctr-by-pane')).sort(), rows(INDEX).map(([k]) => k).sort())
   assert.deepStrictEqual(['s1', 's2', 's3', 's4', 's5', 's6'].filter((s) => fs.existsSync(path.join(dir, `dctr-${s}`))), ['s1', 's3', 's4', 's5', 's6'])
   assert.equal(fs.statSync(path.join(dir, 'dctr-s6/seats')).isFile(), true)
   assert.throws(() => JSON.parse(fs.readFileSync(path.join(dir, 'dctr-s5/seats/bad.json'), 'utf8')), SyntaxError)
@@ -502,7 +360,7 @@ test('dropGoneGates with a file at the gates dir logs "moved gates could not be 
 test('fixture proof: plantGates writes 4 markers whose answers are 2 not_found, 1 found and 1 failed, the tab gate s2.dctr-gate-1 naming tab w1:t4, read without dropGoneGates', () => {
   inState(fresh(), () => {
     plantGates()
-    assert.deepStrictEqual(fs.readdirSync(gatesDir()).sort(), Object.keys(GATES).sort())
+    assert.deepStrictEqual(fs.readdirSync(gatesDir()).sort(), rows(GATES).map(([k]) => k).sort())
     assert.deepStrictEqual(rows(GATES).map(([, [, a]]) => a).sort(), ['failed', 'found', 'not_found', 'not_found'])
     assert.equal(JSON.parse(fs.readFileSync(path.join(gatesDir(), 's2.dctr-gate-1.json'), 'utf8')).tabId, 'w1:t4')
   })
@@ -513,14 +371,18 @@ test('fixture proof: plantGates writes 4 markers whose answers are 2 not_found, 
 const LINES = { 'a\\nb\\n': ['a\nb\n', 2], 'a\\nb': ['a\nb', 2], 'a\\n\\n': ['a\n\n', 2], '\\n': ['\n', 1], 'the empty string': ['', 1] }
 test('recordLineCount is 2 for a\\nb\\n, a\\nb and a\\n\\n, and 1 for \\n and for the empty string', () => {
   const dir = fresh()
-  for (const [name, [text, n]] of rows(LINES)) {
-    const f = path.join(dir, `${Object.keys(LINES).indexOf(name)}.md`)
+  for (const [i, [name, [text, n]]] of rows(LINES).entries()) {
+    const f = path.join(dir, `${i}.md`)
     fs.writeFileSync(f, text)
     assert.equal(recordLineCount(f), n, name)
   }
 })
 test('recordLineCount throws ENOENT for a missing record', () => {
   assert.throws(() => recordLineCount(path.join(fresh(), 'none.md')), { code: 'ENOENT' })
+})
+test('fixture proof: each LINES row\'s name spells its text with \\n for each newline, and its count is the text\'s newline-separated pieces less a final empty one, read without recordLineCount', () => {
+  assert.deepStrictEqual(rows(LINES).map(([name, [text, n]]) => [name === 'the empty string' ? text === '' : name === text.replaceAll('\n', '\\n'), text.split('\n').length - (text.endsWith('\n') ? 1 : 0) === n]),
+    rows(LINES).map(() => [true, true]))
 })
 
 test('sessionStartFile(record) is <TMPDIR>/dctr-autocycle/start-<first 16 hex of sha1 of the resolved path>, the same for the path given relative to the cwd', () => {
@@ -550,6 +412,11 @@ test('sessionStartLine is 0 for no file, a string "3", 2.5, unparseable text and
       assert.equal(sessionStartLine(rec), 0, name)
     })
   }
+})
+test('fixture proof: the STARTS rows are no file, the JSON string "3", the number 2.5, text JSON.parse refuses and JSON null, none an integer, read without sessionStartLine', () => {
+  assert.deepStrictEqual(rows(STARTS).map(([name, text]) => [name, text === null ? 'no file' : text === '{' ? parseError(text) : JSON.parse(text)]),
+    [['no file', 'no file'], ['a string "3"', '3'], ['2.5', 2.5], ['unparseable', parseError('{')], ['null', null]])
+  assert.throws(() => JSON.parse('{'), SyntaxError)
 })
 test('writeSessionStart for a missing record throws ENOENT and writes no start file', () => {
   const dir = fresh(), rec = path.join(dir, 'none.md')
@@ -587,37 +454,22 @@ test('turnEndLine(s1, r.md) is 4 for a turn end naming r.md at line 4, and 0 for
   }
 })
 
-// ---------------------------------------------------------------- claimHeld (cycle selftest clause 1l)
-
-// Claim files, each with whether claimHeld reads it as held.
-const CLAIMS = {
-  'this process\'s pid': [JSON.stringify({ pid: process.pid, pane: 'w1:p1' }), true],
-  'a dead pid': [JSON.stringify({ pid: Number(DEAD_PID) }), false],
-  'no pid': ['{}', false],
-  'unparseable': ['{', false],
-  'no claim file': [null, false],
-}
-test('claimHeld (cycle selftest clause 1l): held for a claim naming this process\'s pid, not for a dead pid, no pid, unparseable text or no claim file', () => {
-  const dir = fresh()
-  for (const [name, [text, want]] of rows(CLAIMS)) {
-    const f = path.join(dir, `${Object.keys(CLAIMS).indexOf(name)}.claim`)
-    if (text !== null) fs.writeFileSync(f, text)
-    assert.equal(claimHeld(f), want, name)
-  }
+test('fixture proof: of the TURN_ENDS rows for record /r/r.md, the one read 4 names /r/r.md at the integer line 4, and the rest name another record, line 2.5, the string "4", text JSON.parse refuses, or no file, read without turnEndLine', () => {
+  const rec = '/r/r.md'
+  assert.deepStrictEqual(rows(TURN_ENDS).map(([name, [text, want]]) => [name, text ? (name === 'unparseable' ? parseError(text(rec)) : JSON.parse(text(rec))) : 'no file', want]), [
+    ['r.md at line 4', { record: rec, line: 4 }, 4],
+    ['another record at line 4', { record: `${rec}.other`, line: 4 }, 0],
+    ['r.md at line 2.5', { record: rec, line: 2.5 }, 0],
+    ['r.md at line "4"', { record: rec, line: '4' }, 0],
+    ['unparseable', parseError('{'), 0],
+    ['no file', 'no file', 0],
+  ])
 })
 
 // ---------------------------------------------------------------- appendPaused, pauseMessageOnce, alertPaused with no pane
 
 const HEAD = '- State: Open\n- auto-cycle: on cap 10 tier 60%\n- auto-cycle: warned s 60%'
 const R7R = 'waiting for your permission approval'
-test('appendPaused (cycle selftest clause 1k) on a record not ending in a newline: Claude API error: one is written on a line of its own, Claude API error: two is not, x two is', () => {
-  const dir = fresh(), rec = path.join(dir, 'r.md')
-  fs.writeFileSync(rec, HEAD)
-  inState(dir, () => {
-    assert.deepStrictEqual([appendPaused(rec, 'Claude API error: one'), appendPaused(rec, 'Claude API error: two'), appendPaused(rec, 'x two')], [{ written: true }, { written: false }, { written: true }])
-  })
-  assert.equal(fs.readFileSync(rec, 'utf8'), `${HEAD}\n- auto-cycle paused: Claude API error: one\n- auto-cycle paused: x two\n`)
-})
 test('appendPaused given session s1 tags the R7 waiting for your permission approval with [session s1] and leaves the R10 could not cycle: handoff not written untagged', () => {
   const dir = fresh(), rec = path.join(dir, 'r.md')
   fs.writeFileSync(rec, `${HEAD}\n`)
@@ -626,44 +478,11 @@ test('appendPaused given session s1 tags the R7 waiting for your permission appr
   })
   assert.equal(fs.readFileSync(rec, 'utf8'), `${HEAD}\n- auto-cycle paused: ${R7R} [session s1]\n- auto-cycle paused: could not cycle: handoff not written\n`)
 })
-test('appendPaused (cycle selftest clause 1w) for session s-rb62 behind a standing R7: a turn end naming another record at line 99 writes nothing, one written by writeTurnEnd for this record writes the R7', () => {
-  const dir = fresh(), rec = path.join(dir, 'b.md')
-  fs.writeFileSync(rec, `${HEAD}\n- auto-cycle paused: ${R7R}\n`)
-  inState(dir, () => {
-    write(turnEndFile('s-rb62'), JSON.stringify({ record: path.join(dir, 'a.md'), line: 99 }))
-    const other = appendPaused(rec, R7R, 's-rb62')
-    writeTurnEnd('s-rb62', rec)
-    const same = appendPaused(rec, R7R, 's-rb62')
-    assert.deepStrictEqual([other, same], [{ written: false }, { written: true }])
-  })
-  assert.equal(fs.readFileSync(rec, 'utf8'), `${HEAD}\n- auto-cycle paused: ${R7R}\n- auto-cycle paused: ${R7R} [session s-rb62]\n`)
-})
 test('appendPaused throws ENOENT for a missing record', () => {
   const dir = fresh()
   inState(dir, () => assert.throws(() => appendPaused(path.join(dir, 'none.md'), R7R), { code: 'ENOENT' }))
 })
 
-const F1 = `${HEAD}\n- auto-cycle paused: could not cycle: handoff not written\n`
-test('alertPaused with no pane and pauseMessageOnce (cycle selftest clauses 1s and 1s2): behind a session start written after the R10 line, both give nothing; after an R7 line is appended, alertPaused is true and the message is the R7 alone; called again, false and null', () => {
-  const dir = fresh(), rec = path.join(dir, 'r.md')
-  fs.writeFileSync(rec, F1)
-  inState(dir, () => {
-    writeSessionStart(rec)
-    const first = [alertPaused({ recordPath: rec, repo: 'proj', phase: 'e8-fixture', paneId: null }), pauseMessageOnce(rec)]
-    fs.appendFileSync(rec, `- auto-cycle paused: ${R7R}\n`)
-    const second = [alertPaused({ recordPath: rec, repo: 'proj', phase: 'e8-fixture', paneId: null }), pauseMessageOnce(rec)]
-    const third = [alertPaused({ recordPath: rec, repo: 'proj', phase: 'e8-fixture', paneId: null }), pauseMessageOnce(rec)]
-    assert.deepStrictEqual([first, second, third], [[false, null], [true, `doctrine auto-cycle paused: ${R7R}. approve or deny in the pane`], [false, null]])
-  })
-})
-test('pauseMessageOnce (cycle selftest clause 2c7) after alertPaused with no pane has raised the typer\'s pause still shows its message, once', () => {
-  const dir = fresh(), rec = path.join(dir, 'r.md')
-  fs.writeFileSync(rec, `${HEAD}\n- auto-cycle paused: resume typed twice, no reply from the new session\n`)
-  inState(dir, () => {
-    assert.deepStrictEqual([alertPaused({ recordPath: rec, repo: 'proj', phase: 'e8-fixture', paneId: null }), pauseMessageOnce(rec), pauseMessageOnce(rec)],
-      [true, 'doctrine auto-cycle paused: resume typed twice, no reply from the new session. check the pane', null])
-  })
-})
 test('pauseMessageOnce and alertPaused with no pane, given session s1, skip an R7 tagged [session s2]; given s2 they show and raise it', () => {
   const dir = fresh(), rec = path.join(dir, 'r.md')
   fs.writeFileSync(rec, `${HEAD}\n- auto-cycle paused: ${R7R} [session s2]\n`)
@@ -673,8 +492,6 @@ test('pauseMessageOnce and alertPaused with no pane, given session s1, skip an R
     assert.deepStrictEqual([s1, s2], [[false, null], [true, `doctrine auto-cycle paused: ${R7R}. approve or deny in the pane`]])
   })
 })
-test('fixture proof: F1 ends in the R10 paused line, its 4 lines counted without recordLineCount, and HEAD holds no paused line, read without the unit', () => {
-  assert.deepStrictEqual(F1.split('\n').filter(Boolean).length, 4)
-  assert.equal(F1.split('\n').filter(Boolean).at(-1), '- auto-cycle paused: could not cycle: handoff not written')
+test('fixture proof: HEAD holds no paused line, read without the unit', () => {
   assert.equal(HEAD.includes('paused'), false)
 })

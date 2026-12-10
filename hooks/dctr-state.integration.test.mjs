@@ -1,16 +1,20 @@
 // node:test suite over the exports of hooks/dctr-state.mjs that need a real process, git or a stand-in host binary,
-// the rest being tested in process in hooks/dctr-state.test.mjs. The calls that always exec `herdr` or a herdr-core
-// binary (herdrText, hostExec, publishToken, waitReady, and alertPaused given a pane) run in a child node process per
-// case that imports dctr-state.mjs, with a stub first on that child's PATH only, under the names herdr and hc: the stub
-// logs each call as one JSON line { bin, args, stdin } and answers with the reply STUB_REPLIES lists at that call's
-// index (the last one past the end), a reply being { out, err, code }. The child prints its result as JSON, which is
-// compared whole. standDown runs in a child too, since it exits. treeHash runs in process over git repos under the temp
-// dir, with GIT_CEILING_DIRECTORIES at it and no system or global git config; it carries the cases of
-// hooks/dctr-cycle.selftest.mjs clauses 1m, 1m2, 1n and 1o. dropGoneGates' lock wait runs in process against a lock
-// whose holder is a live child, and pidAlive, claimHeld and runLockDead read the pid of a child that has exited. Every
-// HERDR_*, DCTR_* and GIT_* variable, HC_TERMINAL_ID and TERM_PROGRAM is cleared from this process's environment at
-// load, and each child gets TMPDIR and CLAUDE_CONFIG_DIR under a fresh dir. Every fixture is proved as data without the
-// unit. Titles name the inputs their test runs and the outcome asserted for them, nothing beyond those inputs.
+// the rest being tested in process in hooks/dctr-state.test.mjs, and over two exports of hooks/dctr-locks.mjs, pidAlive
+// and runLockDead, reached through dctr-state.mjs's re-export, the rest of them being tested in
+// hooks/dctr-locks.test.mjs. The calls that always exec `herdr` or a herdr-core binary (herdrText, hostExec,
+// publishToken, waitReady, and alertPaused given a pane) run in a child node process per case that imports
+// dctr-state.mjs, with a stub first on that child's PATH only, under the names herdr and hc: the stub logs each call as
+// one JSON line { bin, args, stdin } and answers with the reply STUB_REPLIES lists at that call's index (the last one
+// past the end), a reply being { out, err, code }. The child prints its result as JSON, which is compared whole.
+// standDown runs in a child too, since it exits. treeHash runs in process over a directory under the temp dir, with
+// GIT_CEILING_DIRECTORIES at it and no system or global git config; its cases over repos are hooks/dctr-cycle.selftest.mjs
+// clauses 1m, 1m2, 1n and 1o, named here and not copied, as are the cases of its clauses 1k, 1l, 1s, 1s2, 1w and 2c7
+// (appendPaused, claimHeld, alertPaused and pauseMessageOnce without a pane), but for one: the test that reads the pid
+// of a child that has exited with pidAlive and runLockDead also reads it with claimHeld, as clause 1l does.
+// dropGoneGates' lock wait runs in process against a lock whose holder is a live child. Every HERDR_*, DCTR_* and GIT_*
+// variable, HC_TERMINAL_ID and TERM_PROGRAM is cleared from this process's environment at load, and each child gets
+// TMPDIR and CLAUDE_CONFIG_DIR under a fresh dir. Every fixture is proved as data without the unit. Titles name the
+// inputs their test runs and the outcome asserted for them, nothing beyond those inputs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -19,7 +23,6 @@ import path from 'node:path'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { treeHash, dropGoneGates, gatesDir, pidAlive, claimHeld, runLockDead, autoCycleDir } from './dctr-state.mjs'
-import { treeExcludes } from './dctr-pauses.mjs'
 
 for (const k of Object.keys(process.env)) if (/^(HERDR_|DCTR_|GIT_)/.test(k) || ['HC_TERMINAL_ID', 'TERM_PROGRAM'].includes(k)) delete process.env[k]
 
@@ -143,21 +146,28 @@ test('publishToken(w1:p1, v1) with herdr exiting 1 is false, logs "autocycle tok
 
 const HEAD = '- State: Open\n- auto-cycle: on cap 10 tier 60%\n- auto-cycle: warned s 60%'
 const R7R = 'waiting for your permission approval'
+// The record both alertPaused cases read: HEAD and one standing R7 paused line.
+const STANDING_R7 = `${HEAD}\n- auto-cycle paused: ${R7R}\n`
 const toastArgs = ['notification', 'show', 'proj e8-fixture: doctrine auto-cycle paused', '--body', `${R7R}. approve or deny in the pane`, '--sound', 'request']
 const ALERT = (rec) => `const logs = []\nconst alert = () => S.alertPaused({ recordPath: ${JSON.stringify(rec)}, repo: 'proj', phase: 'e8-fixture', paneId: 'w1:p1', sessionId: null, log: (m) => logs.push(m) })`
 test('alertPaused given pane w1:p1 over a standing R7 publishes the paused token and raises one toast (true), then raises nothing (false, no call)', () => {
   const dir = fresh(), rec = path.join(dir, 'r.md'), env = caseEnv(dir)
-  fs.writeFileSync(rec, `${HEAD}\n- auto-cycle paused: ${R7R}\n`)
+  fs.writeFileSync(rec, STANDING_R7)
   assert.deepStrictEqual(result(child(`${ALERT(rec)}\nout({ r: [alert(), alert()], logs })`, env)), { r: [true, false], logs: [] })
   assert.deepStrictEqual(calls(env.STUB_LOG).map((c) => c.args), [tokenArgs('w1:p1', `auto-cycle paused·${R7R}`), toastArgs])
 })
 test('alertPaused given pane w1:p1 over a standing R7 with herdr exiting 1 is still true and logs the token and the toast failures with each error\'s first line', () => {
   const dir = fresh(), rec = path.join(dir, 'r.md'), env = caseEnv(dir, [{ err: 'no server', code: 1 }])
-  fs.writeFileSync(rec, `${HEAD}\n- auto-cycle paused: ${R7R}\n`)
+  fs.writeFileSync(rec, STANDING_R7)
   assert.deepStrictEqual(result(child(`${ALERT(rec)}\nout({ r: alert(), logs })`, env)), {
     r: true,
     logs: [`autocycle token not published (Command failed: herdr ${tokenArgs('w1:p1', `auto-cycle paused·${R7R}`).join(' ')})`, `auto-cycle toast not raised (Command failed: herdr ${toastArgs.join(' ')})`],
   })
+})
+
+test('fixture proof: STANDING_R7 is HEAD\'s three lines, none a paused line, then the one paused line naming waiting for your permission approval and a final newline, read without the unit', () => {
+  assert.deepStrictEqual(STANDING_R7.split('\n'), ['- State: Open', '- auto-cycle: on cap 10 tier 60%', '- auto-cycle: warned s 60%', '- auto-cycle paused: waiting for your permission approval', ''])
+  assert.equal(HEAD.includes('paused'), false)
 })
 
 // ---------------------------------------------------------------- waitReady
@@ -215,6 +225,7 @@ test('standDown with a session read as null exits 0, prints the stand-down on st
 test('pidAlive, claimHeld and runLockDead read the pid of a child that has exited as dead: false, not held, dead', () => {
   const dir = fresh()
   const pid = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout
+  assert.throws(() => process.kill(Number(pid), 0), { code: 'ESRCH' })
   fs.writeFileSync(path.join(dir, 'c.claim'), JSON.stringify({ pid: Number(pid) }))
   fs.writeFileSync(path.join(dir, 'run.lock'), `pid ${pid}\nns -\ntoken t\n`)
   assert.deepStrictEqual([pidAlive(pid), claimHeld(path.join(dir, 'c.claim')), runLockDead(path.join(dir, 'run.lock'))], [false, false, true])
@@ -232,7 +243,7 @@ test('dropGoneGates with the gates lock held by a live child, 20s old, logs "mov
       const lock = path.join(gatesDir(), 'placement.lock')
       fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'pid'), String(holder.pid))
       const old = new Date(Date.now() - 20000); fs.utimesSync(lock, old, old)
-      assert.equal(pidAlive(String(holder.pid)), true)
+      assert.doesNotThrow(() => process.kill(holder.pid, 0))
       const logs = []
       dropGoneGates((m) => logs.push(m), () => 'not_found')
       assert.deepStrictEqual(logs, ['moved gates not dropped (lock on dctr-gates timed out after 5000ms); they stay'])
@@ -241,62 +252,12 @@ test('dropGoneGates with the gates lock held by a live child, 20s old, logs "mov
   } finally { holder.kill('SIGKILL') }
 })
 
-// ---------------------------------------------------------------- treeHash (cycle selftest clauses 1m, 1m2, 1n, 1o)
+// ---------------------------------------------------------------- treeHash over a directory in no repo
 
 const GIT_ENV = { GIT_CEILING_DIRECTORIES: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 Object.assign(process.env, GIT_ENV)
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const repo = (dir, ignore) => {
-  fs.mkdirSync(dir, { recursive: true })
-  git(dir, 'init', '-q')
-  write(path.join(dir, 'src.txt'), 'one\n'); write(path.join(dir, '.gitignore'), ignore)
-  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'init')
-  return dir
-}
-const EX = (r) => treeExcludes(path.join(r, '.doctrine/records/r.md'), r)
 
-test('treeHash (clauses 1m, 1m2, 1n, 1o) over one repo: a commit of the memory file, a handoff, the record, its run-state file and a removed stop file changes nothing; an edit changes it, as do a same-size same-mtime edit and a notes/run-state.md; the real index is left as it was; two repos give the sha1 of both ids, no git object in either; the repo named twice gives the one repo\'s id', () => {
-  const tmp = fresh()
-  withEnv({ TMPDIR: tmp }, () => {
-    const h1 = repo(path.join(tmp, 'hash1'), '')
-    write(path.join(h1, 'SESSION_MEMORY.md'), 'm1'); write(path.join(h1, 'docs/handoffs/a.md'), 'h1'); write(path.join(h1, '.doctrine/records/r.md'), 'r1')
-    git(h1, 'add', '-A'); git(h1, 'commit', '-q', '-m', 'docs(session): one')
-    write(path.join(h1, 'leftover.txt'), 'dirty')
-    const indexView = () => `${git(h1, 'status', '--porcelain')}|${git(h1, 'diff', '--cached', '--name-only')}|${git(h1, 'ls-files', '--stage')}`
-    const viewBefore = indexView()
-    const hA = treeHash([h1], EX)
-    const viewAfter = indexView()
-    write(path.join(h1, 'SESSION_MEMORY.md'), 'm2'); write(path.join(h1, 'docs/handoffs/b.md'), 'h2'); write(path.join(h1, '.doctrine/records/r.md'), 'r2')
-    write(path.join(h1, '.doctrine/auto-cycle.stop'), ''); write(path.join(h1, '.doctrine/records/r-run-state.md'), 'c')
-    git(h1, 'add', '-A'); git(h1, 'commit', '-q', '-m', 'docs(session): two'); fs.rmSync(path.join(h1, '.doctrine/auto-cycle.stop'))
-    const hB = treeHash([h1], EX)
-    write(path.join(h1, 'src.txt'), 'two\n'); fs.utimesSync(path.join(h1, 'src.txt'), 1700000000, 1700000000)
-    const hC = treeHash([h1], EX)
-    git(h1, 'config', 'core.trustctime', 'false'); git(h1, 'add', 'src.txt')
-    const srcStat = fs.statSync(path.join(h1, 'src.txt'))
-    write(path.join(h1, 'src.txt'), 'six\n'); fs.utimesSync(path.join(h1, 'src.txt'), 1700000000, 1700000000)
-    const hD = treeHash([h1], EX)
-    write(path.join(h1, 'notes/run-state.md'), 'real work')
-    const hE = treeHash([h1], EX)
-    const h2 = repo(path.join(tmp, 'hash2'), 'SESSION_MEMORY.md\ndocs/handoffs/\n')
-    const hTwo = treeHash([h1, h2], EX), hSecond = treeHash([h2], () => []), hTwice = treeHash([h1, h1], EX)
-    const isObject = (r, id) => { try { git(r, 'cat-file', '-e', id); return true } catch { return false } }
-    // clause 1m
-    assert.match(hA, /^[0-9a-f]{40}$/)
-    assert.deepStrictEqual([hA === hB, hB === hC], [true, false])
-    // clause 1m2, with the fixture's same size and mtime checked
-    assert.deepStrictEqual([hD === hC, hE === hD], [false, false])
-    assert.deepStrictEqual([fs.statSync(path.join(h1, 'src.txt')).mtimeMs, fs.statSync(path.join(h1, 'src.txt')).size], [srcStat.mtimeMs, srcStat.size])
-    // clause 1n
-    assert.equal(viewAfter, viewBefore)
-    assert.ok(viewBefore.startsWith('?? leftover.txt|'), viewBefore)
-    // clause 1o
-    assert.match(hTwo, /^[0-9a-f]{40}$/)
-    assert.deepStrictEqual([hTwo === hE, hTwo === hSecond, isObject(h1, hTwo), isObject(h2, hTwo), isObject(h1, hE)], [false, false, false, false, true])
-    assert.equal(hTwice, hE)
-    assert.deepStrictEqual(fs.readdirSync(autoCycleDir()).filter((f) => f.startsWith('index.')), [])
-  })
-})
 test('treeHash over a directory in no repo throws, and leaves no temporary index in the autocycle dir', () => {
   const tmp = fresh(), plain = path.join(tmp, 'plain')
   fs.mkdirSync(plain)
@@ -305,9 +266,8 @@ test('treeHash over a directory in no repo throws, and leaves no temporary index
     assert.deepStrictEqual(fs.readdirSync(autoCycleDir()).filter((f) => f.startsWith('index.')), [])
   })
 })
-test('fixture proof: a repo made by repo() has one commit and a clean status, and a dir beside it under the ceiling is in no repo, read without treeHash', () => {
-  const tmp = fresh(), r = repo(path.join(tmp, 'r'), ''), plain = path.join(tmp, 'plain')
+test('fixture proof: a dir under the temp root, with GIT_CEILING_DIRECTORIES at that root, is in no repo, read without treeHash', () => {
+  const plain = path.join(fresh(), 'plain')
   fs.mkdirSync(plain)
-  assert.deepStrictEqual([git(r, 'rev-list', '--count', 'HEAD'), git(r, 'status', '--porcelain')], ['1', ''])
   assert.throws(() => git(plain, 'rev-parse', '--show-toplevel'))
 })
