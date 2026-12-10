@@ -334,6 +334,10 @@ jobs:
         # start, stop and the watcher, and runs the run lock under every schedule of two and three contenders.
         run: node --test hooks/dctr-lanewatch.test.mjs hooks/dctr-lanewatch.integration.test.mjs
 
+      - name: lane drive tests
+        # tools/lane-drive.mjs under a stub dctr that logs each call and plays the lane; no real dctr, herdr or session.
+        run: node --test tools/lane-drive.test.mjs
+
       - name: Codex seams tests
         # hooks/dctr-codex.test.mjs, which spawns nothing: the Codex host's pure readers and decisions (transcripts,
         # usage, the typer's steps, the watcher's observations) on fixtures cut from real Codex 0.156.1 and 0.160.0
