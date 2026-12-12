@@ -8,16 +8,16 @@
 - Repo and GitHub state: `doctrine-resume` step 2's batch and the open-issue count; missing: record the `gh` error (SKILL.md step 1).
 - The session's own work and the project's documented law: pasted into the red team's brief; missing: the brief says so (SKILL.md step 5).
 - The plan: the epic record or the open issues the work touches; missing: the brief says so (SKILL.md step 5).
-- Role and auto-cycle: `DCTR_ROLE` and the record's auto-cycle line (SKILL.md lines 16-25).
+- Role and auto-cycle: `DCTR_ROLE` and the record's auto-cycle line; auto-cycle off or no record: ask (SKILL.md lines 16-25).
 
 ## Produces
 
 - `SESSION_MEMORY.md`: the memory file with its machine-shaped kickoff line; read next by: `doctrine-resume` and `doctrine-primer` (SKILL.md step 3).
-- A conformed repo: memory file and handoffs at the standard paths; read next by: the next backup and the loaders (SKILL.md step 0).
+- A conformed repo: memory file and handoffs at the standard paths, moved with `git mv`, or plain `mv` when untracked; read next by: the next backup and the loaders (SKILL.md step 0).
 - A handoff, when Gotchas overflow and this run wrote none; read next by: the next session (SKILL.md step 2).
 - A pause line in the record, in place of a question under auto-cycle; read next by: the user (SKILL.md lines 21-25).
 - The red-team report: findings, fixes and rejections; read next by: the user (SKILL.md step 5).
-- A local commit by pathspec, never pushed, checked first with `wc` and `grep`; its paths are as SKILL.md:224-231 names them (SKILL.md step 6).
+- A local commit by pathspec, never pushed, checked first with `wc`, `grep` and `head -1`; its paths are as SKILL.md:224-231 names them (SKILL.md step 6).
 
 ## Calls
 
@@ -29,7 +29,7 @@
 | `handoff` | Its `handoff/SKILL.md`, handed whole to the red team where found (SKILL.md step 5). | Hand the seat the rest without it (SKILL.md step 5, "where it finds one"). |
 | `gh` | Repo visibility, the open-issue count and issue text (SKILL.md steps 0, 1 and 5). | Treat the repo as public, record the error, or hand the seat the issue numbers (SKILL.md steps 0, 1 and 5). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `claude -p` | On Codex, its out-file and `exit=N` result (hub references/codex.md:32-42). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `git` | The repo root, moves, ignore checks, the log since the last backup and a pathspec commit (SKILL.md steps 0, 5 and 6). | Outside a git repo, stop with "NOT A GIT REPO" (SKILL.md step 6). |
 
 ## Cases

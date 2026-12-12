@@ -8,7 +8,7 @@
 - The session's role: `DCTR_ROLE` and `DCTR_RUN` from the launch line; another role: refuse (SKILL.md:21, 27).
 - The owner's run answers: model id, tier and cycle cap per role, and the time budget (SKILL.md:39).
 - The epic record: its Members and Coverage lines naming the lane phases (SKILL.md:52, 91).
-- The run folder: `<run>` and its files (SKILL.md:27); `events.log` is read through the cursor (SKILL.md:69).
+- The run folder: `<run>` and its files (SKILL.md:27); `events.log` is read through the cursor, by a Monitor on `tail -n +<cursor + 1> -F` armed after a `touch` of the file (SKILL.md:69).
 - The lane watcher's events: `held`, `stalled` and `limit` events (SKILL.md:71, 73, 80, 85); a `stalled` event goes to the owner (SKILL.md:73).
 - Lane and merge reports: `question`, `request` and `report` messages, and the merge session's landed report (SKILL.md:60-62, 89-90).
 
@@ -33,23 +33,24 @@
 | `doctrine-backup` | Its orchestrator profile's copy of each unanswered question (SKILL.md:77). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
 | `dctr orchestrate start` | The line `dctr-orchestrate: started the orchestrator in` naming the pane (SKILL.md:21). | Skip it and name it in the turn and record (hub references/claude-code.md:25). Other output goes to the owner (SKILL.md:21). |
 | `dctr orchestrate capacity` | One verdict, `accept` or `refuse` (SKILL.md:40, 57). | Skip it and name it in the turn and record (hub references/claude-code.md:25). Capacity is never computed by hand (SKILL.md:40). |
-| `node -p` | The role's transcript path from its pane's restore file (SKILL.md:57). | SKILL.md states none: a lane sends the output as a `question` report (SKILL.md:57). |
+| `node -p` | The role's transcript path from its pane's restore file (SKILL.md:57). | SKILL.md states none: without node `dctr` cannot run either (`bin/dctr` runs on node), so stop and tell the owner. |
 | `dctr lanewatch start` | The lane watcher running (SKILL.md:43). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr lanewatch stop` | The watcher stopped as the run's last step (SKILL.md:101). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr lane create` | Exit 0, or a `refused` or `create failed` line (SKILL.md:44). | Skip it and name it in the turn and record (hub references/claude-code.md:25). Failures follow SKILL.md:44. |
-| `dctr lane reset` | The lane reset, its earlier work on a side branch (SKILL.md:92). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No reset by hand (SKILL.md:55). |
+| `dctr lane reset` | The lane reset, its earlier work on a side branch (SKILL.md:92). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No reset by hand, except the merge session's rollback (SKILL.md:55). |
 | `dctr lane archive` | The lane's worktree archived (SKILL.md:55). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No transition by hand (SKILL.md:55). |
 | `dctr lane remove` | The archived worktree removed (SKILL.md:55). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No transition by hand (SKILL.md:55). |
 | `dctr project board` | `board.md`, one row per lane phase (SKILL.md:27). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
-| `dctr project check` | A clean check before a lifecycle write commits (`doctrine-project`'s rule, SKILL.md:61). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
+| `dctr project check` | A clean check before a lifecycle write commits (doctrine-project SKILL.md:42). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr send send` | The `held` and `nudged` lines (SKILL.md:80, branches 1 to 5). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No text typed by hand (SKILL.md:29). |
-| `dctr send wake` | A `woke` line or a warned line (SKILL.md:70-71). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No hand-typed wake (SKILL.md:67). |
+| `dctr send wake` | A `woke` line or a warned line (SKILL.md:70, 80, 85). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No hand-typed wake (SKILL.md:67). |
 | `dctr send wake-all` | Sessions restarted and woken, with `unfinished`, `unwoken` or `skip` lines (SKILL.md:85). | SKILL.md states none: put the stop to the owner and wake no session by hand (SKILL.md:85). |
 | `dctr send report` | A lane's report delivered to the orchestrator (SKILL.md:60, 62). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr gate` | The merge gate's `.result` reading `exit=0` with no `capture=incomplete` (SKILL.md:89). | Write the gate files by hand (hub references/claude-code.md:24). |
 | `git rev-parse` | `HEAD` printed into the merge gate's transcript (SKILL.md:89). | SKILL.md states none: without git there is nothing to merge. Stop and report it. |
 | `git check-ignore` | All three paths printed in every repo of the run (SKILL.md:38). | SKILL.md states none: without git there is no repo to run in. Stop and report it. |
 | `git merge --no-ff` | One lane merged at the integration branch's tip (SKILL.md:89). | SKILL.md states none: without git there is nothing to merge. Stop and report it. |
+| `git reset` | The merge session's rollback: the integration branch reset to the commit before a merge whose gate did not pass (SKILL.md:55, 89, 115). | SKILL.md states none: without git there is nothing to merge. Stop and report it. |
 
 ## Cases
 

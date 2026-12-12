@@ -22,7 +22,7 @@
 | `doctrine` | The loaded posture this skill maps onto (SKILL.md line 10). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
 | `writing-clearly-and-concisely` | The absolute path of its `elements-of-style.md`, handed to the clarity lens and red team (SKILL.md line 13). | Hand both seats Strunk's core rules inline and say which they got (SKILL.md line 13). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `claude -p` | On Codex, its out-file and `exit=N` result (hub references/codex.md:32-42). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 
 ## Cases
 

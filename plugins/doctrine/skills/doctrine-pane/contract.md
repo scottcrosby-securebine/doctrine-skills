@@ -23,7 +23,7 @@
 
 | Calls | Expects back | Fallback when absent |
 |---|---|---|
-| `dctr pane` | The pane and tee path from `open`, unread bytes from `read`, success or a refusal line from the rest (SKILL.md "The launcher" and "The loop"). | Skip it and say so (hub references/claude-code.md:25), never start the session another way (SKILL.md lines 155-158). |
+| `dctr pane` | `open`: the pane and tee path. `read`: unread bytes. `type`: the echo to judge before a separate `enter`, or a refusal line. `profile`, `own` and `enter`: success or a refusal line (SKILL.md lines 42-50 and 119-121). | Skip it and say so (hub references/claude-code.md:25), never start the session another way (SKILL.md lines 155-158). |
 
 ## Cases
 

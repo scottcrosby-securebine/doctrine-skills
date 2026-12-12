@@ -25,9 +25,9 @@
 |---|---|---|
 | `doctrine:<wrapper>` | The open phase's wrapper loaded (SKILL.md step 1b). | Say so in the Handoff line and continue (SKILL.md step 1b). |
 | `doctrine:doctrine` | The doctrine posture loaded (SKILL.md step 1b). | Say so in the Handoff line and continue (SKILL.md step 1b). |
-| `git` | Branch, dirty count, recent commits and the backup-commit checks (SKILL.md steps 1b and 2). | SKILL.md states none: report the git checks as unrun, never Drift as none. |
+| `git` | Branch, the tracked-only dirty count through `grep -v '^??'`, recent commits and the backup-commit checks (SKILL.md steps 1b and 2). | SKILL.md states none: report the git checks as unrun, never Drift as none. |
 | `gh` | Open PRs, build runs and each bare `#N` cell's title and state (SKILL.md steps 2 and 3). | Say so once and continue git-only (SKILL.md step 2). |
-| `doctrine-backup` | The memory file rewritten in place and committed (SKILL.md step 5). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
+| `doctrine-backup` | The memory file updated in place (SKILL.md step 5), committed as its step 6 allows, which can commit nothing (doctrine-backup SKILL.md:224-231). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
 
 ## Cases
 

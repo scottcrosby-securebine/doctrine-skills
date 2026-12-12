@@ -25,7 +25,7 @@
 | `doctrine-pane` | A live pane the user can watch and take over (SKILL.md step 2b). | Run non-interactively and record the step as not run (SKILL.md step 2b). |
 | `matts-code-review` | A Standards and Spec report on the fix diff from the pinned fixed point (SKILL.md line 10). | `/code-review` or two subagents (hub Fallbacks: matts-code-review). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `claude -p` | On Codex, its out-file and `exit=N` result (hub references/codex.md:32-42). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `git rev-parse` | The SHA the fix phase started from (SKILL.md line 10). | SKILL.md states none: stop before writing the regression test and report it. |
 | `git show` | Each standards file at the fixed point (SKILL.md line 10). | A worktree kept at the fixed point (SKILL.md line 10). |
 
