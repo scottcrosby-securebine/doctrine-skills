@@ -1,43 +1,34 @@
 # Contract: doctrine-resume
 
-<!-- A sidecar for the people who change this skill and the skills that call it. It is never loaded into
-an agent's prompt: what an agent must do belongs in SKILL.md. -->
-
 ## Given
 
-- The memory file: `SESSION_MEMORY.md` at the repo root, or the one other name `ls` shows, the unqualified one where several exist. When none exists, the skill says so and stops, pointing at `doctrine-primer`.
-- The kickoff's first line: `handoff: <path> | state: <open|none>` in the memory file's Next Session Kickoff. A kickoff with no such line is quoted and the missing line named.
-- The handoff: the file the kickoff's first line names, read in full by that path. A named handoff missing on disk is reported as drift.
-- The record: the file the handoff's `record:` header line names, resolved as written, then from the repo root, then from its parent. Its last `State:` line and last `wrapper:` line decide what loads. When none resolves, the kickoff's `state:` decides instead and the Handoff line says why.
-- Restore-hook facts: anything a restore hook put in the session's context. They are a hint and never outrank the record.
-- The repo and GitHub: git state, open PRs, the build workflow's runs and the Active Work table's issue numbers. When `gh` errors, the drift check continues git-only.
-- Auto-cycle state: on or off as doctrine step 5 defines it. When on, the drift question is not asked and the turn carries on with the phase.
+- The memory file: found with `ls` at the repo root; missing: say so and stop (SKILL.md step 1).
+- The kickoff's first line: `handoff: <path> | state: <open|none>`; missing: quote the kickoff and say the line is missing (SKILL.md step 1b).
+- The handoff: the file the kickoff names; missing on disk: drift, reported in step 4 (SKILL.md step 1b).
+- The record: the file the handoff's `record:` line names; missing: the kickoff's `state:` decides (SKILL.md step 1b).
+- Restore-hook facts: "a hint and never outrank the record" (SKILL.md step 1b).
+- The repo and GitHub: git state, PRs, build runs and issue cells; missing `gh`: continue git-only (SKILL.md steps 2 and 3).
+- Auto-cycle state: as doctrine step 5 defines it (SKILL.md steps 5 and 6).
 
 ## Produces
 
-- The Session Restored report: step 4's skeleton with Resume and Kickoff verbatim, the Handoff line, Drift and the hydrated Active Work table. The user reads it, and `doctrine-primer` puts it at the top of its reply.
-- Loaded skills: the phase's wrapper and then `doctrine:doctrine` when the record reads Open or Blocked. The session then works under them.
-- A pause line in the record: `- auto-cycle paused: first action ambiguous: ...` appended when the handoff's first action may already have run. The auto-cycle hooks and the user read it.
-- A drift line in the record: with auto-cycle on, one prose line naming the drift in the orchestrator-only part. The backup the cycle's handoff runs reads it.
-- A resynced memory file: through `doctrine-backup` when the user says yes to a resync, or without asking in the interrupted-backup case. The next session reads it.
-- Phase work under auto-cycle: the first action taken when due, or the phase continued from where the record and handoff place it, in the same turn.
+- The Session Restored report; read next by: the user, and `doctrine-primer` (SKILL.md step 4).
+- Loaded skills: the phase's wrapper and the doctrine, "When the record reads Open or Blocked" (SKILL.md step 1b).
+- A pause line in the record, for an ambiguous first action; read next by: the user (SKILL.md step 1b, "First action").
+- A drift line in the record under auto-cycle; read next by: the cycle's backup (SKILL.md step 5).
+- A resynced memory file through `doctrine-backup`; read next by: the next session (SKILL.md step 5).
+- Phase work under auto-cycle, in the same turn (SKILL.md step 6).
 
 ## Calls
 
-<!-- Each skill or command this skill calls by name, what it expects back, and the fallback when it is
-not installed. A call with no fallback is a defect. -->
-
 | Calls | Expects back | Fallback when absent |
 |---|---|---|
-| `doctrine:<wrapper>` | The open phase's wrapper loaded, the one the record's last `wrapper:` line names, else the handoff header's `wrapper:` line, so the session resumes under its task shape and it in turn loads the doctrine. | Step 1b: say in the Handoff line that the skill is not installed and continue. The handoff's Suggested skills section names what to load instead. |
-| `doctrine:doctrine` | The doctrine posture loaded. When the record reads Open or Blocked it loads right after the wrapper, unless the wrapper already invoked it, and alone with `wrapper: none` or no wrapper line. With no record read and the kickoff at `state: open`, it loads before any other call. | Step 1b: say in the Handoff line that the doctrine is not installed and continue, using what the handoff's Suggested skills section names. |
-| `git` | Branch and ahead/behind, the tracked-only dirty list, recent commits, and for the backup checks the memory file's diff against HEAD, its tracked status, ancestry of the recorded SHA and the files in HEAD. | SKILL.md states none: report the git checks as unrun with that reason, never Drift as none. The file checks still run: a named handoff missing on disk is drift, and a handoff under `docs/handoffs/` whose `supersedes:` names the kickoff's handoff is the interrupted case. |
-| `gh` | Open PRs, the workflow list and the build workflow's last runs with `headSha` and `conclusion`, and each bare `#N` or `N` cell's issue title and state. | Step 2: if `gh` errors, say so once and continue git-only. Active Work cells then go unhydrated and are named as skipped. |
-| `doctrine-backup` | The memory file rewritten in place, carrying forward Gotchas and unresolved 🔴 rows, committed locally unless every path is ignored or left for its owner, which it reports instead: steps 3 to 6 in the interrupted case, the whole skill on a resync. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it, leaving the drift named in the report. |
+| `doctrine:<wrapper>` | The open phase's wrapper loaded (SKILL.md step 1b). | Say so in the Handoff line and continue (SKILL.md step 1b). |
+| `doctrine:doctrine` | The doctrine posture loaded (SKILL.md step 1b). | Say so in the Handoff line and continue (SKILL.md step 1b). |
+| `git` | Branch, dirty count, recent commits and the backup-commit checks (SKILL.md steps 1b and 2). | SKILL.md states none: report the git checks as unrun, never Drift as none. |
+| `gh` | Open PRs, build runs and each bare `#N` cell's title and state (SKILL.md steps 2 and 3). | Say so once and continue git-only (SKILL.md step 2). |
+| `doctrine-backup` | The memory file rewritten in place and committed (SKILL.md step 5). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
 
 ## Cases
-
-<!-- Scenario cases live in evals/ beside this file, one folder per case: a prompt.md and its graders
-under graders/, the layout `claude plugin eval init --bare` writes for a skill folder. -->
 
 - `evals/fires-on-request/`: a request to resume the session reads `SESSION_MEMORY.md` and the handoff its kickoff names, and returns the Session Restored report with drift named and no codebase tour.

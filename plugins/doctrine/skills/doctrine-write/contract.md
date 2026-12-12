@@ -2,27 +2,27 @@
 
 ## Given
 
-- The writing request: the user asks for a document written or rewritten. Without one the skill does not start.
-- The anchor: the user's words for the audience and what the reader should know or do afterward, plus any Done means items the phase serves. Asked in step 1 when the request leaves it open.
-- Register, format and length: the user's step 1 answers. The length bound is recorded in one unit, words where the user names none.
-- Source material: supplied by the user or found in the repo. A fact with no source becomes an explicit unknown in the doc. Web sources are used only when the user authorizes them.
-- The original text: in rewrite mode, the user's existing text, which enters as draft 1 and goes to the accuracy lens and the red team for the drift diff.
-- The destination: agreed in step 1. That agreement is the authorization to write there.
-- The destination's own gates: the checks the project documents for where the doc lands, read from its `CLAUDE.md`, README, review doc or task runner. Where it has none, the docs-diff form alone is the native check.
+- The request: a user asks for a document written or rewritten (SKILL.md description).
+- The anchor, register, format, length bound, sources and destination: the user's answers; missing: asked in step 1 (SKILL.md step 1).
+- Source material: from the user or the repo; missing fact: an explicit unknown in the doc (SKILL.md step 2).
+- The original text: in rewrite mode, draft 1 (SKILL.md line 8, step 3).
+- The destination's gates: the checks the project documents; missing: the docs-diff form is the whole of native checks (SKILL.md line 12).
 
 ## Produces
 
-- The document: written to the agreed destination and committed per the repo's delivery norm, or handed over as a diff where the norm is patch handoff. The user's intended reader reads it.
-- The anchor and claim ledger: one file beside the doc with a `-ledger` suffix, or in the project's working-notes location, or in the scratchpad. It ends in a `## Run state (orchestrator only)` block. Every lens, the red team and any judge panel get its contents pasted, never the run state. At delivery the user decides whether it ships.
-- Length records: the original's and each draft's measured length, each beside the exact command that produced it (`wc -w` for words), so a rerun gives the same count. The length check and the user read them.
-- The chat line: the doc's one-line thrust and anything that needs the user's judgment, including each refuted claim corrected in a rewrite.
+- The document: at the agreed destination, committed or handed over per the repo's delivery norm; read next by: the user's intended reader (SKILL.md step 7).
+- The anchor and claim ledger: `<doc>-ledger.md` or a fallback location; read next by: every lens, the red team and any judge panel, pasted (SKILL.md "The anchor and the claim ledger").
+- Length records: each measured length beside its command, `wc -w` for words; read next by: the structure lens and the user (SKILL.md step 1).
+- The chat line: the doc's thrust and what needs the user's judgment; read next by: the user (SKILL.md step 7).
 
 ## Calls
 
 | Calls | Expects back | Fallback when absent |
 |---|---|---|
-| `doctrine` | The loaded posture: the three-part gate, the red team rule, the prose-deliverable exit adopted by name in step 6, simplification order and the delivery norm. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it. |
-| `writing-clearly-and-concisely` | The absolute path of its installed `elements-of-style.md`, located before dispatch, which the clarity lens and the red team are told to Read. | Hand the clarity lens and the red team Strunk's core rules inline (omit needless words, active voice, definite concrete language, one idea per paragraph), and say in the report which of the two they got. |
+| `doctrine` | The loaded posture this skill maps onto (SKILL.md line 10). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
+| `writing-clearly-and-concisely` | The absolute path of its `elements-of-style.md`, handed to the clarity lens and red team (SKILL.md line 13). | Hand both seats Strunk's core rules inline and say which they got (SKILL.md line 13). |
+| `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `claude -p` | On Codex, its out-file and `exit=N` result (hub references/codex.md:32-42). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
 
 ## Cases
 

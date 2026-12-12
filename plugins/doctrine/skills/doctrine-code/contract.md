@@ -2,34 +2,35 @@
 
 ## Given
 
-- The coding request: from the user, a spec, tickets, or nothing. With no spec the skill runs a brainstorm to settle requirements.
-- The open questions the spec leaves: answered by the user before wave 1, including the test seams. With no agreement on seams the wave agents each guess, so the skill asks.
-- The repo's delivery norm: its AGENTS.md, CLAUDE.md or history, read before wave 1. Where nothing documents one, the skill commits locally and asks.
-- The project's standards sources: read from the tree at the fixed point. SKILL.md states none for their absence: the review then has no documented standard to grade against and says so.
-- The project's launch command, on UI work: from the project. Where authenticated UI cannot run locally, the documented post-deploy verification path is used once after integration.
+- The coding request: from the user, with a spec, tickets or neither (SKILL.md description, step 1).
+- The open questions and test seams: the user's answers before wave 1 (SKILL.md steps 1 and 2).
+- The repo's delivery norm: read before wave 1; missing: commit locally and ask (SKILL.md steps 2 and 5).
+- The standards sources: as they read at the fixed point (SKILL.md line 14).
+- The project's launch command, on UI work: from the project; missing: the post-deploy path (SKILL.md "UI work").
 
 ## Produces
 
-- The requirements file: the spec's own path or a new file under `docs/`, `specs/` or `.scratch/`, written before wave 1. Every review and the red team read it as it stood at wave 1.
-- The run record: where `doctrine-project` says, else under `.doctrine/records/` with that path added to the repo's `info/exclude`. The orchestrator and a resumed session read it.
-- The fixed point: the SHA from `git rev-parse HEAD` before wave 1. The designated review and red team diff against it.
-- Wave agent prompts: each carrying its owned seams, test-first, and on UI work the reuse rule with the resolved launch command, or, where authenticated UI cannot run locally, a line deferring the visual check to integration. The wave agents read them.
-- The committed code change: on the branch the delivery norm names, with every repair and simplification committed before the gate pass reads it. The user, and a PR where the norm or the user says so, read it next.
-- The reuse grep and visual check output, on UI work: each wave agent returns its grep, and the visual check output comes from each wave agent or, where the check was deferred, from the orchestrator's one post-deploy check after integration. The red team reads them.
+- The requirements file: the spec's path or a new file under `docs/`, `specs/` or `.scratch/`; read next by: every review and the red team (SKILL.md step 1).
+- The run record: where `doctrine-project` says, else `.doctrine/records/`; read next by: a resumed session (SKILL.md step 1).
+- Wave agent prompts: read next by: the wave agents (SKILL.md steps 2 and 3, "UI work").
+- The committed change: on the branch the delivery norm names; read next by: the gate pass and the user (SKILL.md steps 2 and 5).
+- The reuse grep and visual check output, on UI work: read next by: the red team (SKILL.md "UI work").
 
 ## Calls
 
 | Calls | Expects back | Fallback when absent |
 |---|---|---|
-| `doctrine` | The loaded posture: phases and waves, the red-team gate, the phase exit gate, simplification, and the Fallbacks table. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it. |
-| `superpowers:brainstorming` | An interview with the user whose answers become the settled requirements written to the requirements file. | The hub's superpowers row: interview the user before designing. |
-| `implement` | Its SKILL.md text, read from the host's skill directory, as the execution method the wave agents follow. | The inline fallback this skill states, and the default: `tdd` at test seams named and agreed before wave 1. |
-| `tdd` | Test-first work at the agreed seams, written by each wave agent in its own tree. | The hub's row: inline red-green-refactor. |
-| `matts-code-review` | A two-axis report, Standards and Spec, on `git diff` from the pinned fixed point, graded by doctrine step 5's buckets. Its installed SKILL.md path also gives the red team the smell baseline. | Per the hub's Fallbacks row, run `/code-review`. Or dispatch two parallel subagents, Standards and Spec. Each gets the fixed point, the spec, the diff command and the commit list. Each also gets the standards sources, and the smell baseline where its file exists. Without that file the seat uses documented standards and says so. |
-| `run` | The app launched so the UI change can be seen rendered, as the visual check before claiming done. | Browser tools, or where authenticated UI cannot run locally, the project's documented post-deploy verification path. The visual check is never skipped. |
-| `doctrine-project` | Where the run record goes and how it stays out of version control, where a project file tracks the phase. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it. |
-| `git rev-parse` | The SHA the phase started from, pinned as the fixed point, and the path of the repo's `info/exclude` file. | SKILL.md states none: no git repo means no fixed point to pin. Stop and report it before wave 1. |
-| `git show` | Each standards file's content as it reads at the fixed point, kept as a snapshot outside the diff. | Paste the standards sources' contents as they read at the fixed point into the review brief instead. |
+| `doctrine` | The loaded posture and its Fallbacks table (SKILL.md line 10). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
+| `superpowers:brainstorming` | The interview whose answers become the requirements file (SKILL.md step 1). | Interview the user before designing (hub Fallbacks: superpowers). |
+| `implement` | Its SKILL.md text as the execution method (SKILL.md step 2). | `tdd` at the agreed seams (SKILL.md step 2). |
+| `tdd` | Test-first work at the agreed seams (SKILL.md step 2). | Inline red-green-refactor (hub Fallbacks: Matt's `tdd`). |
+| `matts-code-review` | A Standards and Spec report on the diff from the pinned fixed point (SKILL.md lines 10-15, step 4). | `/code-review` or two subagents (hub Fallbacks: matts-code-review). |
+| `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `claude -p` | On Codex, its out-file and `exit=N` result (hub references/codex.md:32-42). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `run` | The app launched, for the visual check (SKILL.md "UI work"). | Browser tools, or the documented post-deploy path (SKILL.md "UI work"). |
+| `doctrine-project` | Where the run record goes (SKILL.md step 1). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
+| `git rev-parse` | The fixed point SHA, and the path of `info/exclude` (SKILL.md lines 12 and 21). | SKILL.md states none: with no fixed point, stop before wave 1 and report it. |
+| `git show` | Each standards file at the fixed point, as a snapshot (SKILL.md line 14). | Paste the standards contents into the brief instead (SKILL.md line 14). |
 
 ## Cases
 
