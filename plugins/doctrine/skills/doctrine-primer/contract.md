@@ -26,7 +26,7 @@ not installed. A call with no fallback is a defect. -->
 |---|---|---|
 | `doctrine-resume` | Loaded first, its steps 1 to 4 run as written, giving the Session Restored report with the phase's wrapper and the doctrine loaded where the record reads Open or Blocked, and its step 5 on drift or an interrupted backup. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it. |
 | `gh` | `gh issue list --state open --limit 200 --json number --jq 'length'` printing the open-issue count, written "200+" when it prints 200, plus titles for the issues the kickoff names. | SKILL.md states none for this call. When `gh` errors, report the open-issue count as unknown with the error instead of a number, and still cover every step 3 bullet. |
-| `tree` | A directory tree of the project, used only after `command -v tree` finds it. | Step 2: `command -v tree` first, since many hosts lack it. When it is absent, `ls` the root and the two or three real source directories it shows. |
+| `tree` | A directory tree of the project, used only after `command -v tree` finds it. | Step 2: `command -v tree` first, since many hosts lack it, and skip the tree when it is absent. The `ls` of the root and of its two or three real source directories runs either way. |
 
 ## Cases
 

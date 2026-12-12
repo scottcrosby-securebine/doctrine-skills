@@ -15,7 +15,7 @@
 - Filed issues for code bugs found: on the project's tracker, numbered in the annotation. Where unfiled, listed in the summary.
 - The red team brief: the diff and each edited doc whole, the cleared findings, the command and history evidence, the named axes, the rules, the clarity method, and the scope rulings. The red team reads it and doubles as the designated review.
 - The sweep summary: docs touched, stale claims fixed, gaps filled, bugs filed and not filed, with edits to CLAUDE.md or AGENTS.md flagged separately. The user or PR reviewers read it.
-- The delivery: a PR, a patch handoff, or a local commit, per the repo's norm.
+- The delivery: a PR, a patch handoff, or a local commit, per the repo's norm. The user, or the PR reviewers where it is a PR, take it next.
 
 ## Calls
 

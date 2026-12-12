@@ -14,7 +14,7 @@
 
 - The document: written to the agreed destination and committed per the repo's delivery norm, or handed over as a diff where the norm is patch handoff. The user's intended reader reads it.
 - The anchor and claim ledger: one file beside the doc with a `-ledger` suffix, or in the project's working-notes location, or in the scratchpad. It ends in a `## Run state (orchestrator only)` block. Every lens, the red team and any judge panel get its contents pasted, never the run state. At delivery the user decides whether it ships.
-- Length records: each measured length beside the exact command that produced it, kept in the ledger.
+- Length records: the original's and each draft's measured length, each beside the exact command that produced it (`wc -w` for words), so a rerun gives the same count. The length check and the user read them.
 - The chat line: the doc's one-line thrust and anything that needs the user's judgment, including each refuted claim corrected in a rewrite.
 
 ## Calls
@@ -23,7 +23,6 @@
 |---|---|---|
 | `doctrine` | The loaded posture: the three-part gate, the red team rule, the prose-deliverable exit adopted by name in step 6, simplification order and the delivery norm. | Ships in this plugin beside this skill. If it is missing the install is broken: stop and report it. |
 | `writing-clearly-and-concisely` | The absolute path of its installed `elements-of-style.md`, located before dispatch, which the clarity lens and the red team are told to Read. | Hand the clarity lens and the red team Strunk's core rules inline (omit needless words, active voice, definite concrete language, one idea per paragraph), and say in the report which of the two they got. |
-| `wc -w` | A word count of the named file, recorded beside the exact command so a rerun gives the same count. | Measure with another command that counts the same unit and record that exact command beside the count. |
 
 ## Cases
 
