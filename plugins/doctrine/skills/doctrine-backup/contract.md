@@ -29,7 +29,7 @@
 | `handoff` | Its `handoff/SKILL.md`, handed whole to the red team where found (SKILL.md step 5). | Hand the seat the rest without it (SKILL.md step 5, "where it finds one"). |
 | `gh` | Repo visibility, the open-issue count and issue text (SKILL.md steps 0, 1 and 5). | Treat the repo as public, record the error, or hand the seat the issue numbers (SKILL.md steps 0, 1 and 5). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `git` | The repo root, moves, ignore checks, the log since the last backup and a pathspec commit (SKILL.md steps 0, 5 and 6). | Outside a git repo, stop with "NOT A GIT REPO" (SKILL.md step 6). |
 
 ## Cases

@@ -12,6 +12,7 @@
 - The lane watcher's events: `held`, `stalled` and `limit` events (SKILL.md:71, 73, 80, 85); a `stalled` event goes to the owner (SKILL.md:73).
 - Lane and merge reports: `question`, `request` and `report` messages, and the merge session's landed report (SKILL.md:60-62, 89-90).
 - The owner's `dctr send wake-all <run>`, run from the owner's own shell after an account-limit stop: restarts and wakes the sessions that stop left idle; until then the orchestrator sends nothing and wakes nothing (SKILL.md:85).
+- The owner's `/model` switch after a per-model limit: the owner types it in the role's pane and says so; until then the role gets no message (SKILL.md:80).
 
 ## Produces
 
@@ -43,7 +44,7 @@
 | `dctr lane remove` | The archived worktree removed (SKILL.md:55). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No transition by hand (SKILL.md:55). |
 | `dctr project board` | `board.md`, one row per lane phase (SKILL.md:27). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr project check` | A clean check before a lifecycle write commits (doctrine-project SKILL.md:42). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
-| `dctr send send` | The `held` and `nudged` lines (SKILL.md:80, branches 1 to 5). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No text typed by hand (SKILL.md:29). |
+| `dctr send send` | A `held` line and at most a `nudged` line (SKILL.md:66), each present or absent, read by SKILL.md:80's branches 1 to 5. | Skip it and name it in the turn and record (hub references/claude-code.md:25). No text typed by hand (SKILL.md:29). |
 | `dctr send wake` | A `woke` line or a warned line (SKILL.md:70, 80, 85). | Skip it and name it in the turn and record (hub references/claude-code.md:25). No hand-typed wake (SKILL.md:67). |
 | `dctr send report` | A lane's report delivered to the orchestrator (SKILL.md:60, 62). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `dctr gate` | The merge gate, run as `sh -c` with `date -u` stamps around `git rev-parse HEAD` and the tests, and its `.result` reading `exit=0` with no `capture=incomplete` (SKILL.md:89). | Write the gate files by hand (hub references/claude-code.md:24). |

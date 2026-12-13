@@ -26,7 +26,7 @@
 | `diagnosing-bugs` | The evidence behind each non-obvious root cause (SKILL.md step 5). | Inline repro first (hub Fallbacks: Matt's `diagnosing-bugs`). |
 | `improve-codebase-architecture` | Its SKILL.md text as the refactor method (SKILL.md line 24). | File the refactor as a tracker issue (SKILL.md line 24). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `gh` | A real issue number for each filed item (SKILL.md step 5). | Ask, else carry the list in the report unfiled (SKILL.md step 5). |
 | `git rev-parse` | The SHA the fix phase started from (SKILL.md line 10). | SKILL.md states none: no SHA to pin, so stop and report it. |
 

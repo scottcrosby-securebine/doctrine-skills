@@ -34,7 +34,7 @@
 | `PushNotification` | On Claude Code, the pause text shown to the user (references/claude-code.md:58). | Say in the turn what alerts the user instead (references/claude-code.md:58). |
 | `dctr notify` | On Codex, the pause text as a herdr notification (references/codex.md:23). | Say in the turn that no notification was sent (references/codex.md:23). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (references/claude-code.md:29-37). | Same-model red team (SKILL.md Fallbacks: red-team seat from the other model family). |
-| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (references/codex.md:39-42). | No `dctr`: references/claude-code.md:24. Otherwise retry or substitute as routed (references/codex.md:76), then the SKILL.md Fallbacks row. |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (references/codex.md:39, 46). | No `dctr`: references/claude-code.md:24. Otherwise retry or substitute as routed (references/codex.md:76), then the SKILL.md Fallbacks row. |
 | `/ponytail-review` | A simplification review before the certifying pass (SKILL.md:102). | `/simplify` or a manual YAGNI pass (SKILL.md Fallbacks: ponytail). |
 | `/simplify` | Over-engineering removed from the phase's own diff (SKILL.md:102). | A manual YAGNI pass (SKILL.md:102). |
 | `matts-code-review` | Standards and Spec findings, handed the spec path (SKILL.md:82). | `/code-review` or two parallel subagents (SKILL.md Fallbacks: matts-code-review). |

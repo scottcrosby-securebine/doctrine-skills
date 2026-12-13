@@ -22,7 +22,7 @@
 | `Workflow({name: 'deep-research'})` | On Claude Code, engine 1's sourced answer (hub references/claude-code.md:47). | Parallel web-search seats (SKILL.md step 2). |
 | `codex:codex-rescue` | On Claude Code, engine 2's tagged answer and the red team's return (hub references/claude-code.md:29-37 and 49-52). | Engine 2 late: unavailable, absent: a web-capable subagent (SKILL.md step 2). Red team: same-model (hub Fallbacks: red-team seat from the other model family). |
 | `/codex:status` | The result behind a returned job handle (hub references/claude-code.md:52). | SKILL.md states none: no result means engine 2 is unavailable (SKILL.md step 2). |
-| `dctr gate` running `claude -p` | On Codex, engine 2's tagged answer and the red team's return, in the out-file (hub references/codex.md:39-42 and 82). | No `dctr`: hub references/claude-code.md:24. Engine 2 late: unavailable, absent: a web-capable subagent (SKILL.md step 2). Red team: same-model (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, engine 2's tagged answer and the red team's return, in the out-file (hub references/codex.md:39-42 and 82). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. Engine 2 late: unavailable, absent: a web-capable subagent (SKILL.md step 2). Red team: same-model (hub Fallbacks: red-team seat from the other model family). |
 
 ## Cases
 

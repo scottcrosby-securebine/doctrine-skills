@@ -23,7 +23,7 @@
 | `doctrine` | The loaded posture and its gate (SKILL.md line 10). | SKILL.md states none: it ships in this plugin. Stop and report the broken install. |
 | `writing-clearly-and-concisely` | Its clarity method, and the path of its `elements-of-style.md` (SKILL.md steps 4 and 5). | Strunk's core rules, inline (SKILL.md step 4). |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `gh` | A real issue number, and the sweep's PR where that is the norm (SKILL.md line 8, step 6). | Annotate unfiled, or commit locally and ask (SKILL.md line 8, step 6). |
 
 ## Cases

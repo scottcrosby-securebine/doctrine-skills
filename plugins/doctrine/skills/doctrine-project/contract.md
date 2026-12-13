@@ -32,7 +32,7 @@
 | `dctr token` | The counters published as herdr tokens (SKILL.md "The sidebar"). | Skip it and name it in the turn and record (hub references/claude-code.md:25). |
 | `git rev-parse` | The path of the exclude file, from `--git-path info/exclude` (SKILL.md line 15). | SKILL.md states none: without git there is no repo to exclude from. Stop and report it. |
 | `codex:codex-rescue` | On Claude Code, its job record and result (hub references/claude-code.md:29-37). | Same-model red team (hub Fallbacks: red-team seat from the other model family). |
-| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the out-file and `exit=N` result. The launcher writes both (hub references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 
 ## Cases
 

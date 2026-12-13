@@ -29,7 +29,7 @@
 | `node harness/floor.mjs` | Renders, report lines and a verdict exit code (floor.md "Output"). | Use the project's harness, else stop and tell the user (SKILL.md lines 328 and 348). |
 | `harness/round.workflow.mjs` | Through the Workflow tool, a run id with the round's result (workflow.md "Invocation"). | The prose flow is the round (SKILL.md line 42). |
 | `node harness/round.codex.mjs` | Exit 3 with pending files, or exit 0 with the round's result (workflow.md "On Codex"). | The prose flow is the round (SKILL.md line 42). |
-| `dctr gate` running `claude -p` | On Codex, the visual red team's review of the renders, in the out-file (tools.md "Codex — as a visual red team", hub references/codex.md:39-42). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
+| `dctr gate` running `claude -p` | On Codex, the visual red team's review of the renders, in the out-file (tools.md "Codex — as a visual red team", hub references/codex.md:39-42). It runs under `env -u`, with `claude -p` in `sh -c` (codex.md:39, 46). | No `dctr`: hub references/claude-code.md:24. No Claude: same-model red team (hub Fallbacks: red-team seat from the other model family). |
 | `codex exec` | Generated image files, and on Claude Code the visual red team's review (tools.md "Codex — generating images", "On Claude Code"). | Native art or the user's assets, and the hub Fallbacks red team (SKILL.md line 358). |
 | `DesignSync` | Project discovery at ladder rung 4, and at sync the write sequence (SKILL.md line 197, tools.md:113-117), deleting only as tools.md:119-126 allows. | Skip the sync and deliver from git (SKILL.md line 359). |
 
