@@ -12,7 +12,7 @@
 
 - The document: at the agreed destination, committed or handed over per the repo's delivery norm; read next by: the user's intended reader (SKILL.md step 7).
 - The anchor and claim ledger: `<doc>-ledger.md` or a fallback location; read next by: every lens, the red team and any judge panel, pasted (SKILL.md "The anchor and the claim ledger").
-- Length records: each measured length beside its command, `wc -w` for words; read next by: the structure lens and the user (SKILL.md step 1).
+- Length records: each measured length beside the command that produced it, `wc -w` for words (SKILL.md step 1).
 - The chat line: the doc's thrust and what needs the user's judgment; read next by: the user (SKILL.md step 7).
 
 ## Calls

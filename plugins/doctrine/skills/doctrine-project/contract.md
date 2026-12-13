@@ -4,7 +4,8 @@
 
 - The mode: start, adopt, or the lifecycle procedure, from the request and the repo's state (SKILL.md "Modes", "Lifecycle procedure").
 - The repo's existing project file and run records; found: the restart and collision rule applies (SKILL.md line 34).
-- The owner's interview answers and rulings: written into the run record verbatim (SKILL.md line 12, "States and who moves them").
+- The owner's interview questions and answers: written into the run record verbatim (SKILL.md line 12).
+- The owner's rulings: entries in `docs/PROJECT.md` or the epic's own record, by kind (formats.md "Entries"; SKILL.md "States and who moves them"); missing: the state does not move.
 - The repo's instructions and tracker reads; unreadable tracker: the no-tracker branch (SKILL.md line 36).
 - Each item's Check and Control runs: the item's admission evidence, kept under `Records:` (SKILL.md line 81).
 - The exit seat's return: per-item results with evidence (SKILL.md "Exit passes" steps 3 and 4).

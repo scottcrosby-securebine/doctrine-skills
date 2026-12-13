@@ -17,7 +17,7 @@
 - The DNA at `docs/design-dna.md` or the fallback location; read next by: builders and briefed critics (SKILL.md flow step 4).
 - The polish docket: an existing one in either repo, else `docs/design-docket.md`, else the scratchpad; read next by: the user at delivery, with the diff and renders; taste calls go to the arbiter instead (SKILL.md lines 38 and 308).
 - Renders and crops; read next by: the critics and the red team (SKILL.md "The red team brief").
-- Round reports, with each builder's returned `grep` and each round's `grep` of the diff against a structural contract (SKILL.md lines 70 and 231); read next by: the user and the ledger's run state (SKILL.md line 54).
+- Round reports, carrying each builder's returned inventory `grep` where a system is bound (SKILL.md line 70); read next by: the user. Where a structural contract was found, each round also greps the diff against it (SKILL.md lines 36 and 231).
 - A Claude Design sync, only where a Design project is bound; read next by: the user (SKILL.md flow step 9, line 359).
 
 ## Calls
