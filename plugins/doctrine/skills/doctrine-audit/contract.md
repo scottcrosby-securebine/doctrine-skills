@@ -32,4 +32,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for a bug hunt with the doctrine loads this skill and it asks the scope questions, report-first and read-only among them, before wave 1.
+- `evals/fires-on-request/`: a request for a bug hunt with the doctrine loads this skill and it asks about the audit's scope before wave 1.
