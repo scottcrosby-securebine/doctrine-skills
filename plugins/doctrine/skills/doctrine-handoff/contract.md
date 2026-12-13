@@ -25,4 +25,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for a backup and a handoff before clearing the session loads this skill and it writes a new file under `docs/handoffs/` and then runs the backup.
+- `evals/fires-on-request/`: a request for a backup and a handoff before clearing the session loads this skill, and where no tool can write files it reports the handoff unwritten rather than claiming it.
