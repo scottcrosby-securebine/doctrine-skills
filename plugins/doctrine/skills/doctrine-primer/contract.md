@@ -23,4 +23,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to prime on a repo with no memory file reports that first and then explains only what the listing really shows.
+- `evals/fires-on-request/`: a request to prime on a repo whose saved state it cannot restore says so first and then explains only what the listing really shows.
