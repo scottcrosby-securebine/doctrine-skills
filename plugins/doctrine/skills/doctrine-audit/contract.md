@@ -32,4 +32,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for a bug hunt with the doctrine loads this skill and it asks the open scope questions before wave 1, report-first and permission to write as two separate ones.
+- `evals/fires-on-request/`: a request for a bug hunt with the doctrine loads this skill and it asks its open scope questions before wave 1 (target area, report-first, permission to write as a separate question, and the severity line).

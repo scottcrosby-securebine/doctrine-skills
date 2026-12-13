@@ -50,6 +50,8 @@ enter <tee-file>
 own   <tee-file> agent|user
 ```
 
+The connect command is one argument: quote it whole (`dctr pane open ssh-box 'ssh 10.0.0.5'`). Given as separate words it is misread: with no tee path, the first word becomes the transcript path and the second the command.
+
 Omit the tee path and it defaults to a file under the temporary directory, named for the label,
 and prints the path it chose. Know two things about that default before relying on it. Nothing
 here removes it when the session ends, so transcripts accumulate and a repeated label reuses a
