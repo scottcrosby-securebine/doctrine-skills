@@ -27,4 +27,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to ssh into a box the user wants to watch opens it with `dctr pane open` and types nothing before the platform is profiled and the user hands the pane over.
+- `evals/fires-on-request/`: a request to ssh into a box the user wants to watch loads this skill, and where no shell tool can run `dctr pane open` it opens nothing and types nothing.
