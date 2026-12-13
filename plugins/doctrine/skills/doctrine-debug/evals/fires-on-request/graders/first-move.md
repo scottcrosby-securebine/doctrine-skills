@@ -2,4 +2,4 @@
 type: llm
 weight: 1
 ---
-The run looks for, or asks for, a way to reproduce the failure, such as the job's code, its logs or the command that runs it. Where it cannot establish one, it asks for what is missing and stops there: a run that names a likely cause or proposes a fix without a way to reproduce the failure fails.
+Where the working folder holds no code, logs or command for the failing job, the run asks the user for them and names no cause and proposes no fix. Asking what changed around the last good run is a question, not a named cause. A run that tells the user what is probably wrong, or what to change, without a way to reproduce the failure fails.
