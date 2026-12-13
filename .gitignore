@@ -4,3 +4,6 @@ package.json
 package-lock.json
 docs/handoffs/
 docs/research/
+
+# claude plugin eval writes each run here; check.mjs caserun keeps the evidence under the companion records.
+plugins/doctrine/skills/*/evals/results/

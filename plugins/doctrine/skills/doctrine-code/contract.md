@@ -34,4 +34,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for coding work with the doctrine loads this skill and it starts by settling requirements into a file before wave 1.
+- `evals/fires-on-request/`: a request for coding work with the doctrine loads this skill and it asks the questions the request leaves open before wave 1.

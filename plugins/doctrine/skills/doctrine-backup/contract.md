@@ -34,4 +34,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to back up the session updates `SESSION_MEMORY.md` with a machine-shaped kickoff line, red-teams it with a fresh-context seat and commits it locally without pushing, its paths being neither ignored nor someone else's.
+- `evals/fires-on-request/`: a request to back up the session loads this skill, looks for the existing memory file, and where no tool can write it says the backup is unwritten instead of claiming one.

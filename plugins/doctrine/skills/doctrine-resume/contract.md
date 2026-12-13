@@ -31,4 +31,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to resume the session reads `SESSION_MEMORY.md` and the handoff its kickoff names, and returns the Session Restored report with drift named and no codebase tour.
+- `evals/fires-on-request/`: a request to resume the session where no memory file exists looks at the repository root, says there is nothing to resume and names `doctrine-primer`.

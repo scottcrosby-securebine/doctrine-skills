@@ -31,4 +31,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a report that something is broken, asking for it fixed with the doctrine, loads this skill and it builds a feedback loop before any hypothesis.
+- `evals/fires-on-request/`: a report that something is broken, asking for it fixed with the doctrine, loads this skill and it seeks a way to reproduce the failure, stopping to ask where it has none, before any hypothesis.
