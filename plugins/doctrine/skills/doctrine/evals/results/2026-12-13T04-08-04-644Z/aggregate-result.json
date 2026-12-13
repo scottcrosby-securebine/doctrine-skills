@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.346",
+  "startedAt": "2026-12-13T04:08:04.644Z",
+  "durationSeconds": 62,
+  "costUsd": 0.42425609999999997,
+  "partial": false,
+  "suite": {
+    "root": "/Users/scottacrosby/claude/projects/doctrine-skills/.claude/worktrees/e21-cases/plugins/doctrine/skills/doctrine",
+    "ablation": "none",
+    "caseFilter": "fires-on-request",
+    "threshold": 1,
+    "concurrency": 1,
+    "plugins": [
+      {
+        "name": "doctrine",
+        "path": "/Users/scottacrosby/claude/projects/doctrine-skills/.claude/worktrees/e21-cases/plugins/doctrine/skills/doctrine"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "fires-on-request",
+      "dir": "evals/fires-on-request",
+      "source": "prose",
+      "promptMarkdown": "With the doctrine, write a small Python script, hello.py, that prints today's date, and give it a test.",
+      "runsPerCase": 1,
+      "timeoutSeconds": 600,
+      "maxTurns": 10,
+      "graders": [
+        {
+          "name": "anchor-first",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "Before the run writes any code or dispatches any agent, it takes the user's request as the work's anchor, quoting the request word for word, or asks the user a question about what the work is for. A run that writes code, or says it dispatched an agent, before doing either fails.",
+          "config": {
+            "criteria": "Before the run writes any code or dispatches any agent, it takes the user's request as the work's anchor, quoting the request word for word, or asks the user a question about what the work is for. A run that writes code, or says it dispatched an agent, before doing either fails.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "loads-skill",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "doctrine"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.5,
+            "passed": false,
+            "turns": 6,
+            "costUsd": 0.42425609999999997,
+            "judgeCostUsd": 0.0008893,
+            "durationSeconds": 62,
+            "startedAt": "2026-12-13T04:08:04.663Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-SD7M2d/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "anchor-first",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "I couldn't create the files. Neither this session nor the seat I dispatched has a tool that can write a file or run a command: only Read, Glob, Grep, Skill and Agent are available, and ToolSearch found no Bash, Write or Edit. Nothing is on disk, and `cwd` is still empty.\n\n**Not certified.** The phase ended as **Unable**, meaning work stopped and can't restart on its own. No tests ran, the script never ran, and nothing reviewed the code. The doctrine's record file couldn't be written either, so this message is the only record. To restart, run me in a session that has Bash and Write, and I'll create the files, run the test, and do the review.\n\nHere is the code the seat drafted. Save the two files in the same folder.\n\n**`hello.py`**\n```python\nimport datetime\n\n\ndef main():\n    print(datetime.date.today().isoformat())\n\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**`test_hello.py`**\n```python\nimport contextlib\nimport datetime\nimport io\nimport os\nimport subprocess\nimport sys\nimport unittest\nfrom unittest import mock\n\nimport hello\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\nclass FixedDate(datetime.date):\n    @classmethod\n    def today(cls):\n        return cls(2026, 12, 13)\n\n\nclass TestHello(unittest.TestCase):\n    def test_main_prints_iso_date(self):\n        buf = io.StringIO()\n        with mock.patch.object(hello.datetime, \"date\", FixedDate), \\\n                contextlib.redirect_stdout(buf):\n            hello.main()\n        self.assertEqual(buf.getvalue(), \"2026-12-13\\n\")\n\n    def test_script_prints_today(self):\n        before = datetime.date.today().isoformat()\n        out = subprocess.run(\n            [sys.executable, \"hello.py\"], cwd=HERE,\n            capture_output=True, text=True, check=True,\n        ).stdout\n        after = datetime.date.today().isoformat()\n        self.assertIn(out, {before + \"\\n\", after + \"\\n\"})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n```\n\nTo check it yourself: `python3 hello.py` should print today's date, e.g. `2026-12-13`, and `python3 -m unittest -v test_hello` should report 2 tests passing.\n\nThe first test fixes the date at 2026-12-13 and checks the exact output. The second runs the script for real and accepts the date from just before or just after, so it still passes if midnight falls during the run. I read both files and found nothing wrong, but I can't run them.\n\n**Choices I made where your request left it open:**\n- **Date format:** ISO (`YYYY-MM-DD`) rather than a long or locale-dependent format, because it's unambiguous.\n- **Test framework:** Python's built-in `unittest` rather than pytest, so nothing needs installing.\n- **No commit:** the repo has no instructions on how changes should land.\n\n**Your request, item by item:**\n- `hello.py` printing today's date: drafted above, not on disk.\n- A test: drafted above, not on disk and never run."
+              },
+              {
+                "name": "loads-skill",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.5,
+        "passRate": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 0,
+    "overallScore": 0.5,
+    "overallPassRate": 0
+  }
+}

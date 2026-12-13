@@ -48,4 +48,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for work done "with the doctrine" loads this skill, which takes the user's words verbatim as the anchor, or asks what the work is for, before it writes code or dispatches any seat.
+- `evals/fires-on-request/`: a request for work done "with the doctrine" with its direction left open loads this skill, which asks the user about the work before it writes code or dispatches any seat.
