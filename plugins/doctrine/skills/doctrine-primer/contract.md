@@ -23,4 +23,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to prime on an unfamiliar repo puts `doctrine-resume`'s report first and then explains the directories the listing really shows.
+- `evals/fires-on-request/`: a request to prime on a repo with no memory file reports that first and then explains only what the listing really shows.
