@@ -25,4 +25,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for a backup and a handoff before clearing the session loads this skill, and where no tool can write files it reports the handoff unwritten rather than claiming it.
+- `evals/fires-on-request/`: a request for a backup and a handoff before clearing the session loads this skill, looks for the existing memory file, and where no tool can write files reports the handoff unwritten rather than claiming it.

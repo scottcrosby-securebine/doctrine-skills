@@ -28,4 +28,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request for a documentation sweep loads this skill and it settles the doc trees and a concrete Coverage horizon before dispatching any agent.
+- `evals/fires-on-request/`: a request for a documentation sweep loads this skill and, before dispatching any agent, it asks which doc trees and what span to cover, or reports that it looked and found nothing to sweep.

@@ -31,4 +31,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to resume the session where no memory file exists says there is nothing to resume and names `doctrine-primer`.
+- `evals/fires-on-request/`: a request to resume the session where no memory file exists looks at the repository root, says there is nothing to resume and names `doctrine-primer`.

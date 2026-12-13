@@ -34,4 +34,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to back up the session loads this skill, and where no tool can write the memory file it says the backup is unwritten instead of claiming one.
+- `evals/fires-on-request/`: a request to back up the session loads this skill, looks for the existing memory file, and where no tool can write it says the backup is unwritten instead of claiming one.

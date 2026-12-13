@@ -35,4 +35,4 @@
 
 ## Cases
 
-- `evals/fires-on-request/`: a request to build or restyle a page with the gauntlet loads this skill and asks the mode before building.
+- `evals/fires-on-request/`: a request to restyle a page with the gauntlet loads this skill, and where it finds no page it asks for one, choosing no mode itself, before building.
